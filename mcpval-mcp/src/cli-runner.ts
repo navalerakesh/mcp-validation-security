@@ -4,7 +4,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { config } from "./config.js";
@@ -309,7 +309,7 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
   if (invocation.configFile !== undefined && invocation.configJson !== undefined)
     return { exitCode: 64, stdout: "", stderr: "Only one CLI configuration source may be supplied." };
   const cliPath = invocation.cliPath ?? resolveCliPath();
-  const tempRoot = realpathSync(await mkdtemp(join(tmpdir(), "mcpval-mcp-")));
+  const tempRoot = await realpath(await mkdtemp(join(tmpdir(), "mcpval-mcp-")));
   const outputDir = join(tempRoot, "artifacts");
   const configPath = invocation.configFile ?? (invocation.configJson ? join(tempRoot, "config.json") : undefined);
 

@@ -1,5 +1,7 @@
 # Release Verification
 
+The required **Build & Test** job waits for Windows native supervision and SDK/CLI integration qualification before starting its expensive build/mutation work. A failed Windows prerequisite explicitly fails Build & Test rather than leaving a skipped check that could be mistaken for merge readiness.
+
 Every published artifact must identify the same exact version from `Directory.Build.props` and originate from the same tested commit.
 
 ## Standalone binaries

@@ -155,6 +155,7 @@ function runnerHarness(options: {
     "defaultTimeoutMs" | "maximumCliOutputBytes">>;
   environment?: Record<string, string>;
   now?: () => number;
+  canonicalRoot?: string;
 } = {}) {
   const scheduler = new Scheduler();
   const children: OwnedChild[] = [];
@@ -166,6 +167,7 @@ function runnerHarness(options: {
   const probes: number[] = [];
   const supervisorSpawns: { file: string; args: string[] }[] = [];
   const childEnvironments: NodeJS.ProcessEnv[] = [];
+  const cliArguments: string[][] = [];
   let artifactReads = 0;
   const timers = { setTimeout: scheduler.setTimeout, clearTimeout: scheduler.clearTimeout };
   const windowsSupervisor = loadActual<typeof WindowsSupervisor>("windows-supervisor", {
@@ -195,6 +197,12 @@ function runnerHarness(options: {
       constants: { F_OK: 0, X_OK: 1 },
     },
     "node:fs/promises": {
+      realpath: async (path: string) => {
+        if (!options.canonicalRoot) return path;
+        directories.delete(path);
+        directories.add(options.canonicalRoot);
+        return options.canonicalRoot;
+      },
       mkdtemp: async (prefix: string) => {
         const root = `${prefix}${created.length + 1}`;
         created.push(root);
@@ -228,6 +236,7 @@ function runnerHarness(options: {
       spawn: (_file: string, _args: string[], spawnOptions: { env: NodeJS.ProcessEnv }) => {
         assert.notEqual(options.platform, "win32", "Windows must not fall back to ordinary CLI spawn");
         childEnvironments.push(spawnOptions.env);
+        cliArguments.push(_args);
         const child = new OwnedChild(4000 + children.length);
         children.push(child);
         groups.add(child.pid);
@@ -250,11 +259,30 @@ function runnerHarness(options: {
     },
     ...timers,
   });
-  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, childEnvironments, artifactReads: () => artifactReads };
+  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, childEnvironments, cliArguments, artifactReads: () => artifactReads };
 }
 
 const cleanupError = /Owned CLI process or artifact cleanup failed after all cleanup tasks drained/;
 const artifactCleanupError = /Owned CLI artifact cleanup failed; artifacts are retained and further launches are blocked/;
+
+test("runner uses native canonical paths even when legacy realpath preserves an alias", async () => {
+  const canonicalRoot = "/canonical/expanded-temporary-directory";
+  const harness = runnerHarness({ canonicalRoot });
+  const operation = observe(harness.runner.runCli({
+    command: "validate", configJson: { server: { endpoint: "https://example.test/mcp" } }, captureResultJson: true,
+  }));
+  await checkpoint();
+  assert.notEqual(harness.created[0], canonicalRoot);
+  const args = harness.cliArguments[0];
+  assert.equal(args[args.indexOf("--config") + 1], join(canonicalRoot, "config.json"));
+  assert.equal(args[args.indexOf("--output") + 1], join(canonicalRoot, "artifacts"));
+  harness.groups.clear();
+  harness.children[0].close(0);
+  await operation.done;
+  assert.equal(operation.state.value?.exitCode, 0);
+  assert.deepEqual(harness.removed, [canonicalRoot]);
+  assert.equal(harness.directories.size, 0);
+});
 
 test("configured wrapper worker deadline is independent of stronger CLI arguments", async () => {
   const harness = runnerHarness({ limits: { defaultTimeoutMs: 150_000 } });
