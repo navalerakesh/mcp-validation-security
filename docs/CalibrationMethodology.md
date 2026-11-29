@@ -86,6 +86,8 @@ The protected-target controls keep one server configuration throughout protocol 
 
 The targets are deterministic local fixtures. Live endpoints are unsuitable as golden fixtures because availability, deployment, and policy change independently of validator code.
 
+Corpus revision `2.0.1` corrects the throttled control's descriptive score from 60 to 0 after unavailable attack probes stopped receiving successful-defense credit. Its expected evidence remains inconclusive, with no observed defense. This changes an incorrect golden observation, not the coverage thresholds or the requirement for admitted positive evidence.
+
 ## Owned Same-Target Comprehensive Qualification
 
 The [2026-11-28 local reference receipt](Resources/Acceptance/comprehensive-reference-local-receipt.json) records complete end-to-end CLI assessment against one owned live HTTP deployment per run: all 50 pinned official scenarios, signed identity controls, native tool/prompt/resource execution and operational evidence were collected for matching target/run identities.
@@ -105,6 +107,12 @@ This used an explicitly adapted reference server, exact positive arguments and f
 - Snapshot tests certify stable human and machine representations.
 
 ## False-Positive Review
+
+Schema advice under rule catalog `2026-11-28.1` no longer treats a choice-like prefix in a resource selector (for example, `actionUrl` or `actionPath`) as evidence of a closed choice set. Choice hints use the terminal name/title token and abstain for structured identifiers or metadata describing dynamic/discovery-supplied selectors. This is conservative metadata interpretation, not proof of accepted runtime values or measured agent task success. Genuinely fixed choices still receive explicit-choice guidance.
+
+Format advice must preserve the accepted input grammar. Relative URI references can use `uri-reference`; `uri` is appropriate only for absolute URIs. A path or parameter name alone does not authorize narrowing valid inputs. This distinction follows JSON Schema Draft 2020-12 Validation, [section 7.3.5](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.3.5), published 2022-06-16. The recommendation remains advisory; it does not change protocol schema validation.
+
+Control interpretation revision `2026-11-28.1` separates confirmation-related wording from human participation. Metadata can declare guidance, including automatic confirmation, but cannot establish that a human approved or could deny the operation. The human-control observation remains `NotObservable`, while the separate wording/guidance record remains available. Declared audit/confirmation text no longer lowers enterprise/internal heuristic risk; actual authorization/state evidence remains in its separately admitted lane. These are review-only signals, not a natural-language proof of enforcement.
 
 Reviewed false-positive controls include:
 

@@ -21,7 +21,7 @@ public sealed class CalibrationCorpusTests
     {
         var corpus = LoadCorpus();
 
-        corpus.Version.Should().Be("2.0.0");
+        corpus.Version.Should().Be("2.0.1");
         corpus.Cases.Select(testCase => testCase.Kind).Should().BeEquivalentTo(
             "compliant", "vulnerable", "malformed", "unavailable", "throttled", "auth-protected");
     }

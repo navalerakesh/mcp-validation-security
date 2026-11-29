@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import fc from "fast-check";
 import { config } from "../src/config.js";
-import { normalizeCliExitCode, runCli } from "../src/cli-runner.js";
+import { getCliAvailability, normalizeCliExitCode, resolveCliPath, runCli } from "../src/cli-runner.js";
 
 const temporaryRoots: string[] = [];
 after(async () => Promise.all(temporaryRoots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -16,6 +16,22 @@ const canonicalResult = {
   documentSchemaVersion: "3.4.0",
   assurance: { profile: { profileId: "inventory" }, certificateEligibility: { status: "ineligible" } },
 };
+
+test("an explicit invalid CLI override fails without falling back", async () => {
+  const previous = process.env[config.cliPathEnvVar];
+  try {
+    for (const value of ["", "/nonexistent/mcpval-configured-executable"]) {
+      process.env[config.cliPathEnvVar] = value;
+      assert.throws(() => resolveCliPath(), /MCPVAL_CLI_PATH/);
+      const availability = await getCliAvailability();
+      assert.equal(availability.exitCode, 70);
+      assert.match(availability.stderr, /MCPVAL_CLI_PATH/);
+    }
+  } finally {
+    if (previous === undefined) delete process.env[config.cliPathEnvVar];
+    else process.env[config.cliPathEnvVar] = previous;
+  }
+});
 
 const runnerScript = `#!/usr/bin/env node
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -58,7 +74,8 @@ if (outputIndex >= 0) {
 }
 
 process.stdout.write(JSON.stringify(payload));
-const exitCode = Number(process.env.MOCK_EXIT_CODE ?? "0");
+const exitCodeIndex = args.indexOf("--mock-exit-code");
+const exitCode = exitCodeIndex < 0 ? 0 : Number(args[exitCodeIndex + 1]);
 process.exit(exitCode);
 `;
 
@@ -70,6 +87,75 @@ async function createMockCli(): Promise<string> {
   await chmod(scriptPath, 0o755);
   return scriptPath;
 }
+
+test("real CLI probes omit ambient credentials while assessment receives the explicit token", async () => {
+  const cli = await createMockCli();
+  await writeFile(cli, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  runtimeAvailable: Boolean(process.env.PATH && process.execPath),
+  unrelatedPresent: Object.hasOwn(process.env, "AMBIENT_CREDENTIAL_CANARY"),
+  tokenPresent: Object.hasOwn(process.env, "MCPVAL_TOKEN"),
+  explicitToken: process.env.MCPVAL_TOKEN === "synthetic-explicit",
+  signingPresent: Object.hasOwn(process.env, "MCPVAL_ATTESTATION_PRIVATE_KEY_PEM")
+}));
+`, "utf8");
+  const environment = {
+    [config.cliPathEnvVar]: cli,
+    AMBIENT_CREDENTIAL_CANARY: "synthetic-unrelated",
+    MCPVAL_TOKEN: "synthetic-ambient",
+    MCPVAL_ATTESTATION_PRIVATE_KEY_PEM: "synthetic-signing",
+  };
+  const previous = new Map(Object.keys(environment).map(key => [key, process.env[key]]));
+  Object.assign(process.env, environment);
+  try {
+    const probe = await getCliAvailability();
+    assert.equal(probe.exitCode, 0);
+    assert.deepEqual(JSON.parse(probe.stdout), {
+      runtimeAvailable: true, unrelatedPresent: false, tokenPresent: false, explicitToken: false, signingPresent: false,
+    });
+    const assessment = await runCli({ command: "validate", cliPath: probe.cliPath }, { MCPVAL_TOKEN: "synthetic-explicit" });
+    assert.equal(assessment.exitCode, 0);
+    assert.deepEqual(JSON.parse(assessment.stdout), {
+      runtimeAvailable: true, unrelatedPresent: false, tokenPresent: true, explicitToken: true, signingPresent: true,
+    });
+    assert.ok(process.env.MCPVAL_TOKEN === "synthetic-ambient");
+    const health = await runCli({ command: "health-check", cliPath: probe.cliPath });
+    assert.equal(health.exitCode, 0);
+    assert.deepEqual(JSON.parse(health.stdout), {
+      runtimeAvailable: true, unrelatedPresent: false, tokenPresent: true, explicitToken: false, signingPresent: false,
+    });
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("CLI availability binds an absolute executable despite a later override change", async () => {
+  const cli = await createMockCli();
+  const previous = process.env[config.cliPathEnvVar];
+  try {
+    process.env[config.cliPathEnvVar] = cli;
+    const availability = await getCliAvailability();
+    assert.equal(availability.exitCode, 0);
+    assert.ok(availability.cliPath);
+    process.env[config.cliPathEnvVar] = "/nonexistent/replacement";
+    const result = await runCli({ command: "health-check", cliPath: availability.cliPath });
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(JSON.parse(result.stdout).args, ["health-check"]);
+    process.env[config.cliPathEnvVar] = dirname(cli);
+    assert.throws(() => resolveCliPath(), /MCPVAL_CLI_PATH/);
+    if (process.platform !== "win32") {
+      process.env[config.cliPathEnvVar] = cli;
+      await chmod(cli, 0o644);
+      assert.throws(() => resolveCliPath(), /MCPVAL_CLI_PATH/);
+    }
+  } finally {
+    if (previous === undefined) delete process.env[config.cliPathEnvVar];
+    else process.env[config.cliPathEnvVar] = previous;
+  }
+});
 
 for (const layout of ["flat", "bundle", "staging", "multiple", "missing", "exact-limit", "oversized", "hidden", "empty-object", "unrelated", "future-major", "invalid-version", "legacy-v1", "legacy-2"]) {
   test(`runCli admits only one completed result: ${layout}`, async () => {
@@ -222,6 +308,7 @@ test("runCli preserves result artifacts on non-zero validate exit", async () => 
     const result = await runCli(
       {
         command: "validate",
+        args: ["--mock-exit-code", "2"],
         configJson: {
           server: {
             endpoint: "https://example.test/mcp",
@@ -229,7 +316,6 @@ test("runCli preserves result artifacts on non-zero validate exit", async () => 
         },
         captureResultJson: true,
       },
-      { MOCK_EXIT_CODE: "2" },
     );
 
     assert.equal(result.exitCode, 2);

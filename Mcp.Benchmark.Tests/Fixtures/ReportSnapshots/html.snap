@@ -372,7 +372,7 @@ button:disabled { color: var(--muted); cursor: default; }
       <section class="assessment-section" id="evidence-and-actions" aria-labelledby="evidence-and-actions-title">
         <details class="report-section" open><summary class="section-summary"><span class="disclosure-chevron" aria-hidden="true"></span><h2 class="disclosure-label" id="evidence-and-actions-title">Coverage</h2><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
         <p>Core required claims: 0 satisfied of 1 recorded.</p>
-        <p>Recorded coverage declarations: 7 covered of 8 applicable; 8 total.</p>
+        <p>Baseline coverage declarations: 7 covered of 8 applicable; 8 total.</p>
           <div class="table-shell table-shell--domain-evidence">
             <table class="data-table domain-evidence-table">
               <caption>Independent assessments and recorded coverage</caption><thead><tr><th scope="col">Domain</th><th scope="col">Outcome</th><th scope="col">Evidence coverage</th><th scope="col">Material limitation</th></tr></thead>
@@ -1511,7 +1511,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Tool &#39;delete_repo&#39; has parameters without descriptions.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> Heuristic · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-11-24.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li>None recorded.</li>
@@ -1523,7 +1523,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-11-24.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li>None recorded.</li>
@@ -1535,7 +1535,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>One tool response omitted the outer result object.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> OfficialSpecification · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-11-24.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li>None recorded.</li>
@@ -1559,7 +1559,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Server reflected untrusted prompt content without sanitization.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> DeterministicSecurity · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-11-24.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
           <p><strong>Recorded correction:</strong> Sanitize and label untrusted content before returning it.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>probe-prompt-get-reflection-200</code> (canonical reference; see the JSON evidence record)</li>
@@ -1567,7 +1567,7 @@ button:disabled { color: var(--muted); cursor: default; }
         </article>
       </details></details></section>
 
-      <footer class="footer">MCPVal 3.0.0 · Run <code>e2a02c699e24</code> · Full report · <a href="#method-and-provenance">Provenance</a></footer>
+      <footer class="footer">MCPVal 3.1.0 · Run <code>e2a02c699e24</code> · Full report · <a href="#method-and-provenance">Provenance</a></footer>
     </main>
   </div>
   <script>(() => {

@@ -3,7 +3,7 @@
   "documentSchemaVersion": "3.8.0",
   "producer": {
     "name": "MCP Validator",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "packageId": "McpVal",
     "repositoryUrl": "https://github.com/navalerakesh/mcp-validation-security",
     "packageUrl": "https://www.nuget.org/packages/McpVal#versions-body-tab"
@@ -172,6 +172,8 @@
               "summary": "Tool metadata does not declare human confirmation or consent guidance for a potentially destructive action.",
               "recommendation": "Document the expected confirmation/approval flow and ensure the host can deny the invocation before execution.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -189,6 +191,8 @@
               "summary": "Destructive action confirmation guidance is missing from tool metadata.",
               "recommendation": "Add explicit confirmation, approval, warning, or consent language for destructive operations.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -206,6 +210,8 @@
               "summary": "Tool metadata does not explicitly declare open-world behavior; MCP applies the openWorldHint=true default.",
               "recommendation": "Declare annotations.openWorldHint explicitly when hosts need auditable server intent beyond the protocol default.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -223,6 +229,8 @@
               "summary": "Audit trail behavior is not observable from tool metadata for this potentially destructive tool.",
               "recommendation": "Confirm that the deployment logs tool invocations, approvals, denials, and actor identity where appropriate.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -240,6 +248,8 @@
               "summary": "Host-side consent, denial, and disclosure UX cannot be proven from server tool metadata alone.",
               "recommendation": "Document which controls are enforced by the MCP host and which are declared or enforced by the server.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -282,6 +292,8 @@
               "summary": "No destructive tool behavior was declared or inferred from tool metadata.",
               "recommendation": null,
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -299,6 +311,8 @@
               "summary": "Tool is not declared or inferred as destructive.",
               "recommendation": null,
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -316,6 +330,8 @@
               "summary": "Tool metadata does not explicitly declare open-world behavior; MCP applies the openWorldHint=true default.",
               "recommendation": "Declare annotations.openWorldHint explicitly when hosts need auditable server intent beyond the protocol default.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -333,6 +349,8 @@
               "summary": "Audit trail behavior is not observable from tool metadata.",
               "recommendation": "Confirm that the deployment logs tool invocations, approvals, denials, and actor identity where appropriate.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -350,6 +368,8 @@
               "summary": "Host-side consent, denial, and disclosure UX cannot be proven from server tool metadata alone.",
               "recommendation": "Document which controls are enforced by the MCP host and which are declared or enforced by the server.",
               "metadata": {
+                "interpretationRevision": "2026-11-28.1",
+                "evidenceBasis": "metadata-only",
                 "readOnlyHint": "notDeclared",
                 "effectiveReadOnlyHint": "False",
                 "destructiveHint": "notDeclared",
@@ -411,6 +431,8 @@
           "summary": "Tool metadata does not declare human confirmation or consent guidance for a potentially destructive action.",
           "recommendation": "Document the expected confirmation/approval flow and ensure the host can deny the invocation before execution.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -428,6 +450,8 @@
           "summary": "Destructive action confirmation guidance is missing from tool metadata.",
           "recommendation": "Add explicit confirmation, approval, warning, or consent language for destructive operations.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -445,6 +469,8 @@
           "summary": "Tool metadata does not explicitly declare open-world behavior; MCP applies the openWorldHint=true default.",
           "recommendation": "Declare annotations.openWorldHint explicitly when hosts need auditable server intent beyond the protocol default.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -462,6 +488,8 @@
           "summary": "Audit trail behavior is not observable from tool metadata for this potentially destructive tool.",
           "recommendation": "Confirm that the deployment logs tool invocations, approvals, denials, and actor identity where appropriate.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -479,6 +507,8 @@
           "summary": "Host-side consent, denial, and disclosure UX cannot be proven from server tool metadata alone.",
           "recommendation": "Document which controls are enforced by the MCP host and which are declared or enforced by the server.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -496,6 +526,8 @@
           "summary": "No destructive tool behavior was declared or inferred from tool metadata.",
           "recommendation": null,
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -513,6 +545,8 @@
           "summary": "Tool is not declared or inferred as destructive.",
           "recommendation": null,
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -530,6 +564,8 @@
           "summary": "Tool metadata does not explicitly declare open-world behavior; MCP applies the openWorldHint=true default.",
           "recommendation": "Declare annotations.openWorldHint explicitly when hosts need auditable server intent beyond the protocol default.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -547,6 +583,8 @@
           "summary": "Audit trail behavior is not observable from tool metadata.",
           "recommendation": "Confirm that the deployment logs tool invocations, approvals, denials, and actor identity where appropriate.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -564,6 +602,8 @@
           "summary": "Host-side consent, denial, and disclosure UX cannot be proven from server tool metadata alone.",
           "recommendation": "Document which controls are enforced by the MCP host and which are declared or enforced by the server.",
           "metadata": {
+            "interpretationRevision": "2026-11-28.1",
+            "evidenceBasis": "metadata-only",
             "readOnlyHint": "notDeclared",
             "effectiveReadOnlyHint": "False",
             "destructiveHint": "notDeclared",
@@ -1276,7 +1316,7 @@
           "testMemoryUsage": true,
           "testThroughput": true,
           "maxConcurrentConnections": 100,
-          "loadTestDurationSeconds": 60,
+          "loadTestDurationSeconds": null,
           "responseTimeThresholdMs": 1000,
           "customScenarios": []
         },
@@ -1574,7 +1614,7 @@
         "authority": 5,
         "source": {
           "uri": null,
-          "revision": "2026-11-24.2",
+          "revision": "2026-11-28.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1597,7 +1637,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-24.2",
+          "revision": "2026-11-28.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1620,7 +1660,7 @@
         "authority": 0,
         "source": {
           "uri": null,
-          "revision": "2026-11-24.2",
+          "revision": "2026-11-28.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1668,7 +1708,7 @@
         "authority": 2,
         "source": {
           "uri": null,
-          "revision": "2026-11-24.2",
+          "revision": "2026-11-28.1",
           "sha256": null
         },
         "applicability": 0,

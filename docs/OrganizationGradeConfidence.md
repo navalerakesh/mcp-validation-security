@@ -72,6 +72,8 @@ The organization-confidence change set includes:
 
 ## Observed Local Readiness Receipt
 
+**Historical 2.0.0 qualification:** the table below records that earlier source and local platform only. It is not an exact-source receipt for 3.0.0 or later changes. The [3.0.0 protected build](https://github.com/navalerakesh/mcp-validation-security/actions/runs/46129759174) and [owned-reference receipt](Resources/Acceptance/comprehensive-reference-local-receipt.json) have their own source, platform, and assessment boundaries.
+
 Observed on macOS arm64 with .NET SDK `8.0.419`, .NET runtime `8.0.25`, Node.js `24.19.0`, npm `11`, and Docker Desktop. Commands used checked-in scripts and the exact workflow pins where available.
 
 | Evidence | Observed result |

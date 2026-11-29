@@ -1,4 +1,5 @@
 using Mcp.Benchmark.CLI.Models;
+using Mcp.Benchmark.CLI;
 using Mcp.Benchmark.CLI.Services;
 using Mcp.Benchmark.CLI.Utilities;
 using Mcp.Benchmark.Core.Models;
@@ -7,6 +8,57 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class ExecutionGovernanceDigestTests : IDisposable
 {
+    [Fact]
+    public void InvocationPlan_ShouldBindPrivateInputsWithoutPublishingTheirValues()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Server.Endpoint = "https://example.test/mcp";
+        configuration.Execution!.DryRun = true;
+        configuration.Validation.Categories.ToolTesting.CustomScenarios =
+            [new() { ToolName = "owned", Parameters = new() { ["value"] = "private-first-canary" } }];
+        var governance = new ExecutionGovernanceService();
+        var first = governance.BuildValidationPlan(new CliSessionContext("selection"), configuration, null);
+        configuration.Validation.Categories.ToolTesting.CustomScenarios[0].Parameters!["value"] = "private-second-canary";
+        var second = governance.BuildValidationPlan(new CliSessionContext("selection"), configuration, null);
+
+        first.ConfigDigest.Should().Be(second.ConfigDigest);
+        first.InvocationSelections.Should().ContainSingle().Which.Identities.Should().Equal("owned");
+        first.InvocationSelections[0].ExplicitInputsOnly.Should().BeTrue();
+        first.InvocationSelections[0].InputsSha256.Should().NotBe(second.InvocationSelections[0].InputsSha256);
+        ValidateCommand.ComputeProviderExecutionPlanDigest(first)
+            .Should().NotBe(ValidateCommand.ComputeProviderExecutionPlanDigest(second));
+        var audit = governance.BuildAuditManifest(first, null, [], null);
+        audit.InvocationSelections.Should().Equal(first.InvocationSelections);
+        System.Text.Json.JsonSerializer.Serialize(audit).Should().NotContain("private-first-canary").And.NotContain("private-second-canary");
+    }
+
+    [Fact]
+    public void InvocationPlanDigest_ShouldRemainUsableWhenLeavingDryRun()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Server.Endpoint = "https://example.test/mcp";
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        configuration.Execution.DryRun = true;
+        configuration.Validation.Categories.ToolTesting.SpecificTools = ["owned"];
+        var governance = new ExecutionGovernanceService();
+        var planned = governance.BuildValidationPlan(new CliSessionContext("planned"), configuration, null);
+        configuration.Execution.DryRun = false;
+        var execution = governance.BuildValidationPlan(new CliSessionContext("execution"), configuration, null);
+        planned.ConfigDigest.Should().NotBe(execution.ConfigDigest);
+        ValidateCommand.ComputeProviderExecutionPlanDigest(planned)
+            .Should().Be(ValidateCommand.ComputeProviderExecutionPlanDigest(execution));
+    }
+
+    [Fact]
+    public void InvalidOperationSelection_ShouldFailAsUsageBeforePlanningTargetWork()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Server.Endpoint = "https://example.test/mcp";
+        configuration.Validation.Categories.ToolTesting.SpecificTools = ["owned", "owned"];
+        var createPlan = () => new ExecutionGovernanceService().BuildValidationPlan(new CliSessionContext("selection"), configuration, null);
+        createPlan.Should().Throw<Mcp.Benchmark.CLI.Exceptions.CliUsageException>();
+    }
+
     [Theory]
     [InlineData("comprehensive")]
     [InlineData("inventory")]

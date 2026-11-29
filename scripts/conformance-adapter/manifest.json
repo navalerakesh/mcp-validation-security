@@ -1,0 +1,88 @@
+{
+  "id": "mcpval.pinned-http-conformance",
+  "revision": "1.0.1",
+  "execution": "adapted",
+  "blockedEvidenceContract": {
+    "notStarted": "scenario invocation was not admitted; no scenario checks permitted",
+    "partial": "scenario invocation admitted; safe observed checks may be retained",
+    "completedRunCredit": false
+  },
+  "upstreamSourceCommit": "f44482ba17df816d3176962a11cdf36aec9bda00",
+  "upstreamBundleSha256": "b56fb575e61edaac83c2008af40a6a78b47815c4038a02a9b04cd336d38832a0",
+  "requirementSetSha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",
+  "limits": {
+    "maxRequests": 2048,
+    "maxConcurrency": 8,
+    "maxResponseBytes": 16777216,
+    "maxOutputBytes": 262144,
+    "maxEvidenceBytes": 8388608,
+    "scenarioTimeoutMs": 30000,
+    "runTimeoutMs": 600000
+  },
+  "responseHeaderBytes": 16384,
+  "tls": {
+    "maxCaCertificateBytes": 65536,
+    "maxCaCertificates": 8,
+    "certificateVerification": "required; native physical-target identity check",
+    "caReference": "operator-owned non-writable PEM file; exact target binding; no private keys",
+    "authority": "https://nodejs.org/download/release/v24.19.0/docs/api/tls.html#tlscheckserveridentityhostname-cert",
+    "globalTrustMutation": false
+  },
+  "entrypoint": {
+    "cutBefore": "const Nu=new e;Nu.name(",
+    "exportBinding": "Rc",
+    "sourceSymbol": "src/runner/server.ts#runServerConformanceTest",
+    "protocolVersionArgument": "pin.requirementSet.revision",
+    "scenarioVersionInference": false,
+    "moduleOverrides": {
+      "http": "runner-http.mjs",
+      "node:http": "runner-http.mjs"
+    },
+    "moduleOverrideScope": "only imports whose parent is the hash-verified official runner bundle",
+    "httpsAdaptation": "restore selected target scheme lost by sendRawRequest; delegate request/get to native HTTP(S); preserve assertion bytes and original headers",
+    "outputDirectory": false
+  },
+  "requestPathAudit": {
+    "revision": "f44482ba17df816d3176962a11cdf36aec9bda00",
+    "supported": [
+      "src/connection/stateless.ts: native fetch",
+      "src/connection/sdk-client.ts: SDK StreamableHTTPClientTransport and native fetch cleanup",
+      "src/scenarios/server/stateless.ts: native fetch",
+      "src/scenarios/server/sse-multiple-streams.ts: SDK and native fetch",
+      "remaining pinned server scenarios: connection helpers above",
+      "src/scenarios/server/http-standard-headers.ts: bundle-scoped native HTTP(S) routing, Node request-created diagnostics and Agent.createConnection",
+      "src/scenarios/server/dns-rebinding.ts: Undici request; credential-free omit on loopback HTTP(S) with physical-target TLS verification"
+    ],
+    "conditional": [
+      { "scenarioId": "dns-rebinding-protection", "kind": "credential-free-host-override" },
+      { "scenarioId": "http-header-validation", "kind": "node-http" },
+      { "scenarioId": "http-custom-header-server-validation", "kind": "node-http" }
+    ]
+  },
+  "nodeHttpHooks": {
+    "qualifiedRuntimeVersions": ["24.19.0"],
+    "channel": "http.client.request.created",
+    "channelStability": "experimental",
+    "authority": "https://nodejs.org/download/release/v24.19.0/docs/api/diagnostics_channel.html",
+    "agentAuthority": "https://nodejs.org/download/release/v24.19.0/docs/api/http.html#agentcreateconnectionoptions-callback",
+    "unsupported": ["agent:false", "custom-agent", "createConnection-option", "socketPath", "post-construction-header-mutation"]
+  },
+  "credentialDetection": [
+    "literal",
+    "JSON.stringify-string-escaped",
+    "encodeURIComponent",
+    "base64",
+    "base64url"
+  ],
+  "codeFiles": [
+    "../run-official-conformance.mjs",
+    "adapter.mjs",
+    "ca-certificate.mjs",
+    "boundary.mjs",
+    "dispatcher.mjs",
+    "node-http.mjs",
+    "policy.mjs",
+    "runner-http.mjs",
+    "worker.mjs"
+  ]
+}

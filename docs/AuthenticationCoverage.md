@@ -30,6 +30,21 @@ This matrix separates credential acquisition from server conformance. Acquiring 
 
 ## Evidence Rules
 
+### Signed identity challenge models
+
+The controlled identity baseline supports distinct challenge models rather than requiring every server to expose a caller-identity argument:
+
+| Model | Contract | Paired control |
+| --- | --- | --- |
+| Caller assertion | Existing `1.1.0` | Change an assertion-bearing argument while holding the admitted actor and object fixed; observe enforcement independently |
+| Authenticated principal | Explicit opt-in `1.2.0` | Use a different authenticated/effective principal with the same object and arguments; observe the expected denial and actual actor binding |
+
+The token-bound model uses identity role `authenticatedPrincipal` and challenge `authenticatedPrincipalSubstitution`. The binding's actor alias represents the independently observed authenticated principal, not a client-supplied name or locally decoded token claim. The expected effective actor must correspond to that principal for this non-delegated model.
+
+Contract and evidence document revisions must both explicitly select `1.2.0`; existing producers default to `1.1.0`. The new role/challenge cannot be used under older signed revisions. Positive controls must precede denial observations. Exact run, target, route, object, input, observer, signature and freshness requirements remain enforced.
+
+Owned HTTP tests cover correct enforcement, deliberately broken actor binding, and an unavailable observer without adding fictional identity arguments to the operation. This is not an external identity-provider or enterprise certification. Delegated/on-behalf-of identity remains a separate unsupported baseline model until its delegation relationship can be independently bound and observed; a `delegationReference` predicate alone is not a verified delegation chain.
+
 - Missing credentials produce acquisition or coverage evidence, never an automatic server failure.
 - Metadata blocked by governed egress is reported as blocked coverage, not invalid server metadata.
 - Secret references may be persisted; resolved values may not.

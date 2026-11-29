@@ -37,6 +37,9 @@ public enum OfficialConformanceScoringDisposition
 
 public sealed class OfficialConformanceEvidenceDocument
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OfficialConformanceAdapterRecord? Adapter { get; init; }
+
     public string DocumentType { get; init; } = ArtifactContracts.OfficialConformanceEvidenceDocumentType;
 
     public string DocumentSchemaVersion { get; init; } = ArtifactContracts.OfficialConformanceEvidenceSchemaVersion;
@@ -149,6 +152,9 @@ public sealed class OfficialConformanceSpecReference
 
 public sealed class OfficialConformanceAssessment : System.Text.Json.Serialization.IJsonOnDeserialized
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OfficialConformanceAdapterAssessment? Adapter { get; init; }
+
     void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized() =>
         Mcp.Benchmark.Core.Constants.OfficialConformanceContract.ValidateRetainedAssessment(this);
 
@@ -264,6 +270,8 @@ public sealed class OfficialConformanceImportResult
 
 public sealed class OfficialConformanceImportContext
 {
+    public string? ExpectedValidationId { get; init; }
+
     public string? ExpectedTargetIdentitySha256 { get; init; }
 
     public string? ExpectedProtocolVersion { get; init; }

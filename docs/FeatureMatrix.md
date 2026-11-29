@@ -2,7 +2,7 @@
 
 This document summarizes the current product surface for the public `mcpval` CLI.
 
-This matrix describes the 3.0.0 codebase, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
+This matrix describes the 3.1.0 codebase, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
 
 ## Command Surface
 
@@ -62,7 +62,7 @@ Tool input/output schemas and returned `structuredContent` are evaluated with JS
 | Tools | Bounded `tools/list` pagination and exact observed counts; annotations; bounded local-reference/composition guidance; schema-validated synthetic candidates under execution policy |
 | Prompts | `prompts/list` and `prompts/get` structure, metadata quality, argument guidance, and prompt-safety checks |
 | Resources | `resources/list`, `resources/read`, `resources/templates/list`, URI clarity, MIME guidance, and template ergonomics |
-| Official conformance | Isolated pinned companion, exact transitive dependency lock, runner/requirement/raw-scenario digest verification, frozen scenario completeness, target binding, separate evidence coverage, and explicit evidence-conflict review decisions |
+| Official conformance | Original pinned companion/import plus explicit `--collect-conformance` adapted collection with separate code provenance, run/target binding, credential intentions, aggregate budgets and retained partial debt. Applicability and qualified runtime/path limits remain explicit; ordinary validation does not launch a runner. |
 | MCP Apps | Stable passive tool/UI linkage and settings checks; standard-mode bounded `resources/read` plus HTML5, CSP origin, permission, and executable-content analysis |
 | MCP Skills | Beta Preview catalog, manifest, URI, collision, digest/size, and risk-bearing frontmatter checks; explicitly authorized bounded SKILL.md integrity/frontmatter/content analysis |
 | Security | Authentication behavior, access-aware enforcement, content safety analysis, and attack simulation coverage |
@@ -126,6 +126,8 @@ When profile evaluation is enabled, `validate` also emits `*-profile-summary.jso
 The main transport gap in the public CLI is still `discover` for STDIO targets. The command returns a clear not-supported error instead of crashing, but process-backed capability discovery has not been implemented yet.
 
 The local MCP wrapper accepts remote endpoints by default. Agent-triggered local STDIO commands require the operator to restart the wrapper with explicit local-execution authority in an isolated environment.
+
+The 3.1.0 wrapper adds bounded aggregate admission, exact-target credential aliases and expiring, single-use operator contexts. Health and JSON discovery return native typed results rather than requiring console-text parsing. Optional durable storage uses a private single-operator root: all clients admitted to that instance share access, while opaque IDs, expiry and integrity checks constrain artifact lookup. Different client trust boundaries require separate instances and roots. See the [wrapper setup and limits](../mcpval-mcp/README.md).
 
 Target memory, buffer-overflow and resource-exhaustion qualification require an operator-owned observer or isolated harness that is not supplied by generic load measurement; selecting these additional comprehensive requirements fails closed. Validator allocation budgets and diagnostic timing workloads are documented in [BenchmarkBaseline.md](BenchmarkBaseline.md). Schema-catalog timing remains variable in the measured shared-host runs; allocation guards are not universal latency guarantees.
 

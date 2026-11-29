@@ -84,6 +84,16 @@ internal static class BoundedArtifactReader
                     schemaObject["$schema"] = "https://json-schema.org/draft/2020-12/schema";
                 }
 
+                if (context.TypeInfo.Type == typeof(PerformanceTestingConfig) &&
+                    properties[nameof(PerformanceTestingConfig.LoadTestDurationSeconds)] is JsonObject duration)
+                {
+                    duration["minimum"] = 1;
+                    duration["maximum"] = PerformanceTestingConfig.MaximumLoadTestDurationSeconds;
+                    duration["default"] = null;
+                    duration["description"] = "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries.";
+                    properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 0;
+                }
+
                 var aliases = new JsonObject();
                 foreach (var property in properties)
                 {
@@ -122,6 +132,8 @@ internal static class BoundedArtifactReader
             ValidateConfigurationValue(document.RootElement, typeof(McpValidatorConfiguration), "$", new NullabilityInfoContext(), suppliedSettings);
             var configuration = JsonSerializer.Deserialize<McpValidatorConfiguration>(json, ConfigurationOptions)
                 ?? throw new CliUsageException("Configuration must not be null.");
+            try { configuration.Validation.Categories.PerformanceTesting.ValidateSupportedWorkload(); }
+            catch (NotSupportedException exception) { throw new CliUsageException(exception.Message); }
             VisitEffectiveConfigurationSettings(configuration, (location, setting) =>
             {
                 if (setting is Enum selection && !Enum.IsDefined(selection.GetType(), selection))
@@ -136,6 +148,10 @@ internal static class BoundedArtifactReader
         catch (JsonException)
         {
             throw new CliUsageException("Configuration contains invalid JSON or a value incompatible with the configuration contract.");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new CliUsageException("Configuration contains a value outside the supported range.");
         }
     }
 

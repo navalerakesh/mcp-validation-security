@@ -30,6 +30,12 @@ public static class ControlledIdentityEvaluator
                 !cases.TryAdd(entry.CaseId, entry) || !operations.Add(entry.Binding.OperationId) || !attempts.Add(entry.Binding.AttemptId) || !requests.Add(entry.Binding.RequestId) ||
                 !Enum.IsDefined(entry.IdentityRole) || entry.ExpectedDecision is not (ControlledAuthorizationDecision.Allowed or ControlledAuthorizationDecision.Denied) ||
                 entry.SecurityChallenge is { } challenge && (contract.ContractRevision == ControlledIdentityMatrixContract.LegacyRevision || !Enum.IsDefined(challenge)) ||
+                (entry.IdentityRole == ControlledIdentityRole.AuthenticatedPrincipal ||
+                    entry.SecurityChallenge == ControlledIdentityChallenge.AuthenticatedPrincipalSubstitution) &&
+                    contract.ContractRevision != ControlledIdentityMatrixContract.AuthenticatedPrincipalRevision ||
+                entry.IdentityRole == ControlledIdentityRole.AuthenticatedPrincipal && entry.ExpectedEffectiveActorAlias != entry.Binding.ActorAlias ||
+                entry.SecurityChallenge == ControlledIdentityChallenge.AuthenticatedPrincipalSubstitution &&
+                    (entry.IsPositiveControl || entry.ExpectedDecision != ControlledAuthorizationDecision.Denied) ||
                 (entry.IsPositiveControl ? entry.ExpectedDecision != ControlledAuthorizationDecision.Allowed || entry.PositiveControlCaseId != null
                     : !ControlledEvidenceAdmission.IsValidIdentifier(entry.PositiveControlCaseId))) return Rejected();
         }
@@ -37,6 +43,8 @@ public static class ControlledIdentityEvaluator
         {
             if (!cases.TryGetValue(entry.PositiveControlCaseId!, out var control) || !control.IsPositiveControl ||
                 control.Binding.BoundaryId != entry.Binding.BoundaryId || control.ScopePredicateId != entry.ScopePredicateId) return Rejected();
+            if (entry.SecurityChallenge == ControlledIdentityChallenge.AuthenticatedPrincipalSubstitution &&
+                !IsAuthenticatedPrincipalPair(entry, control)) return Rejected();
         }
         admitted = contract with { Cases = Array.AsReadOnly(cases.Values.OrderBy(entry => entry.CaseId, StringComparer.Ordinal).ToArray()) };
         if (observations.Count > ControlledIdentityMatrixContract.MaximumCases || retainedGaps?.Count > ControlledIdentityMatrixContract.MaximumCases) return Rejected();
@@ -130,6 +138,12 @@ public static class ControlledIdentityEvaluator
             Reason = "Identity evidence does not match the admitted bounded matrix."
         };
     }
+
+    internal static bool IsAuthenticatedPrincipalPair(ControlledIdentityCase entry, ControlledIdentityCase control) =>
+        entry.IdentityRole == ControlledIdentityRole.AuthenticatedPrincipal && control.IdentityRole == ControlledIdentityRole.AuthenticatedPrincipal &&
+        entry.Binding.ActorAlias != control.Binding.ActorAlias &&
+        entry.ExpectedEffectiveActorAlias == entry.Binding.ActorAlias && control.ExpectedEffectiveActorAlias == control.Binding.ActorAlias &&
+        entry.Binding.ObjectAlias == control.Binding.ObjectAlias && entry.Binding.ArgumentsSha256 == control.Binding.ArgumentsSha256;
 
     private static ValidationOutcome Predicate(bool? value) => value == true ? ValidationOutcome.Succeeded : value == false ? ValidationOutcome.Failed : ValidationOutcome.Inconclusive;
 

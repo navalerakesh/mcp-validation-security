@@ -83,6 +83,9 @@ public class SecurityTestPayload
 /// </summary>
 public class PerformanceTestingConfig
 {
+    public const int MaximumLoadTestDurationSeconds = 3600;
+    private int? _loadTestDurationSeconds;
+
     /// <summary>
     /// Gets or sets whether to perform concurrent request testing.
     /// </summary>
@@ -109,9 +112,21 @@ public class PerformanceTestingConfig
     public int MaxConcurrentConnections { get; set; } = 100;
 
     /// <summary>
-    /// Gets or sets the duration of load testing in seconds.
+    /// Gets or sets the measured load interval in seconds (1–3600).
+    /// Null selects the default count-based catalog probe. An explicit duration uses
+    /// the configured concurrency without calibration retries and remains subject to execution budgets.
     /// </summary>
-    public int LoadTestDurationSeconds { get; set; } = 60;
+    public int? LoadTestDurationSeconds
+    {
+        get => _loadTestDurationSeconds;
+        set
+        {
+            if (value is <= 0 or > MaximumLoadTestDurationSeconds)
+                throw new ArgumentOutOfRangeException(nameof(LoadTestDurationSeconds), value,
+                    $"Load duration must be between 1 and {MaximumLoadTestDurationSeconds} seconds, or null for a count-based probe.");
+            _loadTestDurationSeconds = value;
+        }
+    }
 
     /// <summary>
     /// Gets or sets the acceptable response time threshold in milliseconds.
@@ -119,9 +134,16 @@ public class PerformanceTestingConfig
     public int ResponseTimeThresholdMs { get; set; } = 1000;
 
     /// <summary>
-    /// Gets or sets custom performance test scenarios.
+    /// Gets or sets custom performance test scenarios. Nonempty scenarios are
+    /// unsupported by this build and rejected during configuration admission.
     /// </summary>
     public List<PerformanceTestScenario> CustomScenarios { get; set; } = new();
+
+    public void ValidateSupportedWorkload()
+    {
+        if (CustomScenarios is not { Count: 0 })
+            throw new NotSupportedException("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+    }
 }
 
 /// <summary>

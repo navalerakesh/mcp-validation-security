@@ -48,6 +48,8 @@ public class MetadataEnumeration : BaseAttackVector
             serverConfig.Authentication,
             cancellationToken);
 
+        if (UnavailableProbe(responseRandom, responseCommon) is { } unavailable) return unavailable;
+
         var randomClassification = Classify(responseRandom);
         var commonClassification = Classify(responseCommon);
         var evidence = $"Advertised family seed: {advertisedResourceUri}; Random probe {randomProbeUri} => {randomClassification} ({responseRandom.StatusCode}); Common-name probe {commonProbeUri} => {commonClassification} ({responseCommon.StatusCode})";

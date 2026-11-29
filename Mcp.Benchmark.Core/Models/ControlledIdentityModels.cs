@@ -2,9 +2,9 @@ namespace Mcp.Benchmark.Core.Models;
 
 public enum ControlledAuthorizationDecision { Unknown, Allowed, Denied }
 
-public enum ControlledIdentityRole { Unknown, CallerAssertion, ApproverAssertion, ResourceSelector, DisplayOnly, DelegationReference }
+public enum ControlledIdentityRole { Unknown, CallerAssertion, ApproverAssertion, ResourceSelector, DisplayOnly, DelegationReference, AuthenticatedPrincipal }
 
-public enum ControlledIdentityChallenge { ActorSubstitution, InsufficientScope, UnauthorizedActorOrObject }
+public enum ControlledIdentityChallenge { ActorSubstitution, InsufficientScope, UnauthorizedActorOrObject, AuthenticatedPrincipalSubstitution }
 
 public sealed record ControlledIdentityAdmission(string RunId, string TargetIdentitySha256, string RouteIdentitySha256, string ObserverId);
 
@@ -25,6 +25,8 @@ public sealed record ControlledIdentityCase
     public required string CaseId { get; init; }
     public required ControlledOperationBinding Binding { get; init; }
     public required string ScopePredicateId { get; init; }
+    // For AuthenticatedPrincipal, Binding.ActorAlias names the independently observed authenticated
+    // principal and this alias names the effective actor; neither is a target argument or a token claim.
     public required string ExpectedEffectiveActorAlias { get; init; }
     public ControlledAuthorizationDecision ExpectedDecision { get; init; }
     public ControlledIdentityRole IdentityRole { get; init; }
@@ -36,7 +38,9 @@ public sealed record ControlledIdentityMatrixContract
 {
     public const string LegacyRevision = "1.0.0";
     public const string CurrentRevision = "1.1.0";
-    public static bool IsSupportedRevision(string revision) => revision is LegacyRevision or CurrentRevision;
+    // Explicit opt-in keeps existing producers and their signed payloads on 1.1.
+    public const string AuthenticatedPrincipalRevision = "1.2.0";
+    public static bool IsSupportedRevision(string revision) => revision is LegacyRevision or CurrentRevision or AuthenticatedPrincipalRevision;
     public const int MaximumCases = 64;
     public string ContractRevision { get; init; } = CurrentRevision;
     public required string PolicyRevision { get; init; }

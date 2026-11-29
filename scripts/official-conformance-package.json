@@ -3,6 +3,8 @@
   "private": true,
   "version": "0.0.0",
   "dependencies": {
-    "@modelcontextprotocol/conformance": "0.2.0-alpha.12"
+    "@modelcontextprotocol/conformance": "0.2.0-alpha.12",
+    "ipaddr.js": "2.2.0",
+    "undici": "7.30.2"
   }
 }

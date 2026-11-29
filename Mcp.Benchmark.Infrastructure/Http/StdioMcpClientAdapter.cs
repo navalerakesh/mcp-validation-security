@@ -209,6 +209,7 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
                 await SendInitializedNotificationCoreAsync(cancellationToken);
             }
 
+            ValidationInvocationScope.EnsureAllowed(json);
             AdmitOutboundMessage(method, cancellationToken);
             ValidationObservability.RecordRequestStarted(method);
             requestStopwatch = Stopwatch.StartNew();
@@ -664,6 +665,7 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
     {
         var protocolVersion = _protocolVersion;
         var (method, requestId, isNotification) = TryReadProbeIdentity(rawJson);
+        ValidationInvocationScope.EnsureAllowed(rawJson);
         EnforceExecutionPolicy(method, activeProbe: true);
 
         var serverProcess = _serverProcess;
@@ -789,6 +791,7 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
         }
 
         var (method, requestId, _) = TryReadProbeIdentity(request.RawMessage);
+        ValidationInvocationScope.EnsureAllowed(request.RawMessage);
         var timeout = TimeSpan.FromMilliseconds(Math.Max(1, request.ResponseTimeoutMs));
 
         await WaitForObservedLockAsync(cancellationToken);

@@ -320,7 +320,7 @@ public class ValidationResult
                 InitializationHandshake = SanitizeInitializationHandshake(InitializationHandshake),
                 CapabilitySnapshot = SanitizeCapabilitySnapshot(CapabilitySnapshot),
                 ModernDiscovery = SanitizeModernDiscovery(ModernDiscovery),
-                BootstrapHealth = SanitizeBootstrapHealth(BootstrapHealth),
+                BootstrapHealth = BootstrapHealth?.CloneWithoutSecrets(),
                 OperationalMetrics = Run.OperationalMetrics?.CloneWithoutSecrets()
             },
             Assessments = SanitizeAssessments(Assessments),
@@ -462,23 +462,7 @@ public class ValidationResult
         }
     }
 
-    private static HealthCheckResult? SanitizeBootstrapHealth(HealthCheckResult? source)
-    {
-        if (source == null) return null;
-        return new HealthCheckResult
-        {
-            IsHealthy = source.IsHealthy,
-            Disposition = source.Disposition,
-            ResponseTimeMs = source.ResponseTimeMs,
-            ServerVersion = source.ServerVersion,
-            ProtocolVersion = source.ProtocolVersion,
-            ErrorMessage = source.IsHealthy ? null : "Bootstrap health did not complete successfully.",
-            ServerMetadata = new Dictionary<string, object>(),
-            InitializationDetails = SanitizeInitializationHandshake(source.InitializationDetails)
-        };
-    }
-
-    private static TransportResult<InitializeResult>? SanitizeInitializationHandshake(TransportResult<InitializeResult>? source)
+    internal static TransportResult<InitializeResult>? SanitizeInitializationHandshake(TransportResult<InitializeResult>? source)
     {
         if (source == null) return null;
         return new TransportResult<InitializeResult>
@@ -639,6 +623,18 @@ public class ValidationProducerInfo
 /// </summary>
 public class HealthCheckResult
 {
+    public HealthCheckResult CloneWithoutSecrets() => new()
+    {
+        IsHealthy = IsHealthy,
+        Disposition = Disposition,
+        ResponseTimeMs = ResponseTimeMs,
+        ServerVersion = ServerVersion,
+        ProtocolVersion = ProtocolVersion,
+        ErrorMessage = IsHealthy ? null : "Bootstrap health did not complete successfully.",
+        ServerMetadata = new Dictionary<string, object>(),
+        InitializationDetails = ValidationResult.SanitizeInitializationHandshake(InitializationDetails)
+    };
+
     /// <summary>
     /// Gets or sets whether the server is healthy and responsive.
     /// </summary>

@@ -118,6 +118,7 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
     public async Task<PromptTestResult> ValidatePromptDiscoveryAsync(McpServerConfig serverConfig, PromptTestingConfig config, CancellationToken cancellationToken = default)
     {
         var explicitInputs = ToolScenarioInputs.CapturePromptScenarios(config);
+        var selection = InvocationSelection.Capture(explicitInputs.Count > 0 ? explicitInputs.Keys : config.SpecificPrompts);
         var completed = await ExecuteValidationAsync<PromptTestResult>(serverConfig, "Prompt Discovery", async (result, ct) =>
         {
             var capabilitySnapshot = config.CapabilitySnapshot;
@@ -171,13 +172,14 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
             var rawJson = response.RawJson ?? "{}";
             result.CatalogEnumeration = new CatalogEnumerationEvidence();
             result.DiscoveredPromptNames = [];
-            var ambiguousNames = new HashSet<string>(StringComparer.Ordinal);
+            var selectionResolved = !selection.IsRestricted;
             {
                 var catalog = BoundedCatalogReader.ReadAsync(response, "prompts", CatalogEnumerationLimits.MaximumItems,
                     result.CatalogEnumeration, result.Issues,
                     (cursor, token) => _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.PromptsList,
                         new { cursor }, serverConfig.Authentication, token), ct);
-                await foreach (var prompt in PreparePromptCatalogAsync(catalog, explicitInputs.Count > 0, ambiguousNames, ct))
+                await foreach (var prompt in SelectedCatalogReader.ReadAsync(catalog, selection, "name", ValidationConstants.Methods.PromptsGet,
+                    result.CatalogEnumeration, resolved => selectionResolved = resolved, ct))
                 {
                     result.PromptsDiscovered = checked((int)result.CatalogEnumeration.RawItemsObserved);
                     ct.ThrowIfCancellationRequested();
@@ -312,13 +314,23 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
 
                     promptResult.Status = promptResult.MetadataValid ? TestStatus.Passed : TestStatus.Failed;
 
+                    if (!selectionResolved || !selection.Includes(promptResult.PromptName))
+                    {
+                        if (promptResult.MetadataValid)
+                            promptResult.Status = selectionResolved ? TestStatus.Skipped : TestStatus.Inconclusive;
+                        promptResult.Issues.Add(selectionResolved
+                            ? "Prompt metadata was inspected; retrieval is outside the selected identities."
+                            : "Prompt selection requires a complete catalog with one entry for every selected identity.");
+                        continue;
+                    }
+
                     // EXECUTION: prompts/get — actually retrieve the prompt messages
                     if (config.TestPromptExecution && promptResult.MetadataValid && !string.IsNullOrEmpty(promptResult.PromptName))
                     {
                         try
                         {
                             explicitInputs.TryGetValue(promptResult.PromptName, out var supplied);
-                            if (supplied != null && (!result.CatalogEnumeration.IsComplete || ambiguousNames.Contains(promptResult.PromptName)))
+                            if (supplied != null && !result.CatalogEnumeration.IsComplete)
                             {
                                 promptResult.Status = TestStatus.Inconclusive;
                                 promptResult.Issues.Add("Explicit prompt inputs require a complete, unambiguous catalog before dispatch.");
@@ -605,6 +617,8 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                     ? TestStatus.AuthRequired : TestStatus.Inconclusive;
                 result.Message = "Prompt catalog enumeration is incomplete; retained results cover the observed portion.";
             }
+            if (!selectionResolved && result.Status is TestStatus.Passed or TestStatus.NotRun)
+                result.Status = TestStatus.Inconclusive;
 
             // Calculate Score using Strategy
             result.Score = _scoringStrategy.CalculateScore(result);
@@ -619,7 +633,7 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
 
             return result;
         }, cancellationToken);
-        foreach (var name in explicitInputs.Keys)
+        foreach (var name in selection.Identities)
         {
             var matching = completed.PromptResults.Where(prompt => prompt.PromptName == name).ToArray();
             if (matching.Length == 0)
@@ -636,30 +650,9 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                     prompt.ExecutionSuccessful = false;
                 }
         }
-        if (explicitInputs.Count > 0 && completed.Status == TestStatus.Passed)
+        if (selection.IsRestricted && completed.Status == TestStatus.Passed)
             completed.Status = ContentExecutionEvidence.Aggregate(completed.PromptResults.Select(prompt => prompt.Status));
         return completed;
-    }
-
-    private static async IAsyncEnumerable<JsonElement> PreparePromptCatalogAsync(IAsyncEnumerable<JsonElement> source,
-        bool explicitInputs, HashSet<string> ambiguousNames,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        if (!explicitInputs)
-        {
-            await foreach (var item in source.WithCancellation(cancellationToken)) yield return item;
-            yield break;
-        }
-        var entries = new List<JsonElement>();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        await foreach (var item in source.WithCancellation(cancellationToken))
-        {
-            entries.Add(item.Clone());
-            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("name", out var name) &&
-                name.ValueKind == JsonValueKind.String && !names.Add(name.GetString()!))
-                ambiguousNames.Add(name.GetString()!);
-        }
-        foreach (var item in entries) yield return item;
     }
 
     public async Task<PromptTestResult> ValidatePromptExecutionAsync(McpServerConfig serverConfig, PromptTestingConfig config, CancellationToken cancellationToken = default)

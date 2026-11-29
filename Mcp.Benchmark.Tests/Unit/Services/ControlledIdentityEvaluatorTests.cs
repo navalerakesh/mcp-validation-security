@@ -14,6 +14,32 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 public sealed class ControlledIdentityEvaluatorTests
 {
     [Theory]
+    [InlineData("1.0.0", false)]
+    [InlineData("1.1.0", false)]
+    [InlineData("1.2.0", true)]
+    public void AuthenticatedPrincipalChallenge_ShouldRequireExplicitRevision(string revision, bool accepted)
+    {
+        var control = Control() with { IdentityRole = ControlledIdentityRole.AuthenticatedPrincipal };
+        var probe = Probe() with
+        {
+            IdentityRole = ControlledIdentityRole.AuthenticatedPrincipal,
+            SecurityChallenge = ControlledIdentityChallenge.AuthenticatedPrincipalSubstitution,
+            ExpectedEffectiveActorAlias = "actor-b",
+            Binding = Probe().Binding with { ActorAlias = "actor-b", ObjectAlias = control.Binding.ObjectAlias }
+        };
+        var contract = Contract() with { ContractRevision = revision, Cases = [control, probe] };
+        var result = Evaluate(contract, [Observation(control), Observation(probe)]);
+        result.Outcome.Should().Be(accepted ? ValidationOutcome.Succeeded : ValidationOutcome.Blocked);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var document = SignedDocument(key, false) with
+        { Contract = contract, DocumentSchemaVersion = revision, Observations = [Observation(control), Observation(probe)] };
+        document = document with { SignatureBase64 = Convert.ToBase64String(key.SignHash(Convert.FromHexString(document.ComputePayloadDigest()), DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) };
+        var import = () => new ControlledIdentityEvidenceImporter().Import(SerializeDocument(document), contract, Admission(), key.ExportSubjectPublicKeyInfoPem(), Clock);
+        if (accepted) import().Outcome.Should().Be(ValidationOutcome.Succeeded);
+        else import.Should().Throw<InvalidDataException>();
+    }
+
+    [Theory]
     [InlineData("maximum", true)]
     [InlineData("too-many", false)]
     [InlineData("empty", false)]
@@ -862,7 +888,7 @@ public sealed class ControlledIdentityEvaluatorTests
     internal static void AddSecurityBaseline(ValidationResult result, bool actorViolation = false,
         string? runId = null, string? targetDigest = null, DateTimeOffset? assessedAt = null, string? allowedChallenge = null,
         Func<ControlledIdentityCase, ControlledIdentityCase>? transformCase = null,
-        Func<ControlledIdentityObservation, ControlledIdentityObservation>? transformObservation = null)
+        Func<ControlledIdentityObservation, ControlledIdentityObservation>? transformObservation = null, string? contractRevision = null)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var clock = assessedAt ?? Clock;
@@ -889,13 +915,14 @@ public sealed class ControlledIdentityEvaluatorTests
         {
             Binding = entry.Binding with { RunId = runId ?? Binding.RunId, TargetIdentitySha256 = targetDigest ?? Binding.TargetIdentitySha256 }
         }).Select(entry => transformCase?.Invoke(entry) ?? entry).ToArray();
-        var contract = Contract() with { Cases = entries };
+        var contract = Contract() with { Cases = entries, ContractRevision = contractRevision ?? ControlledIdentityMatrixContract.CurrentRevision };
         var admission = new ControlledIdentityAdmission(runId ?? Binding.RunId, targetDigest ?? Binding.TargetIdentitySha256,
             Binding.RouteIdentitySha256, contract.ObserverId);
         var original = SignedDocument(key, false);
         var document = original with
         {
             Contract = contract,
+            DocumentSchemaVersion = contract.ContractRevision,
             IssuedAt = original.IssuedAt + offset, ExpiresAt = original.ExpiresAt + offset,
             Observations = entries.Select(entry =>
             {

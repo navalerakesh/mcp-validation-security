@@ -4,9 +4,10 @@ public static class ArtifactContracts
 {
     public const string SchemaVersion = "1.0.0";
     public const string ValidationResultSchemaVersion = "3.8.0";
-    public const string AuditManifestSchemaVersion = "2.4.0";
+    public const string AuditManifestSchemaVersion = "2.5.0";
     public const string ClientProfileSummarySchemaVersion = "2.1.0";
     public const string OfficialConformanceEvidenceSchemaVersion = "1.0.0";
+    public const string AdaptedConformanceEvidenceSchemaVersion = "2.0.0";
     public const string ProviderHarnessSchemaVersion = "2.0.0";
     public const string CommandManifestSchemaVersion = "1.0.0";
     public const string CommandManifestDocumentType = "mcpval.command-manifest";
@@ -40,6 +41,10 @@ public static class ArtifactContracts
             CliResultDocumentType or CliErrorDocumentType or ValidationAttestationDocumentType => SchemaVersion,
             _ => null
         };
+
+        if (documentType == OfficialConformanceEvidenceDocumentType &&
+            schemaVersion == AdaptedConformanceEvidenceSchemaVersion)
+            return true;
 
         return currentVersion != null &&
             TryParseVersion(currentVersion, out var currentMajor) &&

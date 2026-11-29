@@ -75,6 +75,9 @@ public sealed record ConfigurationSettingOrigin(
 
 public sealed class ExecutionPlan
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConformanceCollectionPlan? ConformanceCollection { get; set; }
+
     public string ValidationId { get; set; } = string.Empty;
 
     public string AssuranceProfile { get; init; } = AssuranceProfileCatalog.Inventory.ProfileId;
@@ -89,6 +92,8 @@ public sealed class ExecutionPlan
     public string TargetDigest { get; init; } = string.Empty;
 
     public string ProviderExecutionPlanSha256 { get; set; } = string.Empty;
+
+    public IReadOnlyList<Mcp.Benchmark.Core.Services.InvocationSelectionPlan> InvocationSelections { get; init; } = [];
 
     public string CommandName { get; init; } = "validate";
 
@@ -161,6 +166,11 @@ public sealed class ExecutionPlan
 
 public sealed class AuditManifest
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConformanceCollectionPlan? ConformanceCollection { get; init; }
+
+    public IReadOnlyList<Mcp.Benchmark.Core.Services.InvocationSelectionPlan> InvocationSelections { get; init; } = [];
+
     public ValidationOutcome? RunTerminationOutcome { get; init; }
 
     public int? RecommendedExitCode { get; init; }

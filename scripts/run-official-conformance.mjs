@@ -2,8 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdtemp, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -22,7 +21,7 @@ function usage() {
   return `Usage: node scripts/run-official-conformance.mjs --url <https-url> --output <wrapper.json> [options]
 
 Runs the pinned official MCP server conformance requirement set and emits a
-mcpval provenance wrapper. The validator never invokes this companion itself.
+mcpval provenance wrapper. Execution and download require explicit invocation.
 
 Options:
   --url <url>                   MCP Streamable HTTP endpoint (required)
@@ -30,26 +29,42 @@ Options:
   --results-dir <path>          Preserve raw official scenario results
   --scenario-timeout-ms <ms>    Per-scenario timeout (default: 30000)
   --run-timeout-ms <ms>         Whole-run timeout (default: 600000)
+  --adapter-config <path>       Opt-in adapted execution with nonsecret target-bound
+                                credential references and explicit auth intentions;
+                                replaces --url and timeout options; emits v2 evidence
+  --adapter-readiness           With --adapter-config, emit source-backed readiness
+                                without contacting the target
   --help                        Show this help
 `;
 }
 
-function parseArguments(argv) {
+export function parseArguments(argv) {
   const options = {};
+  const supportedOptions = new Set(['url', 'output', 'results-dir', 'scenario-timeout-ms', 'run-timeout-ms', 'adapter-config']);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--help' || argument === '-h') {
       options.help = true;
       continue;
     }
-    if (!argument.startsWith('--')) {
-      throw new Error(`Unexpected argument: ${argument}`);
+    if (argument === '--adapter-readiness') {
+      if (options['adapter-readiness']) throw new Error('Duplicate companion option; each option must be supplied once.');
+      options['adapter-readiness'] = true;
+      continue;
     }
+    if (!argument.startsWith('--')) {
+      throw new Error('Unexpected positional argument; use --help for supported options.');
+    }
+    const name = argument.slice(2);
+    if (!supportedOptions.has(name))
+      throw new Error('Unsupported companion option; credentials and arbitrary runner arguments are not accepted. Use --help.');
+    if (Object.hasOwn(options, name))
+      throw new Error('Duplicate companion option; each option must be supplied once.');
     const value = argv[index + 1];
     if (!value || value.startsWith('--')) {
       throw new Error(`Missing value for ${argument}.`);
     }
-    options[argument.slice(2)] = value;
+    options[name] = value;
     index += 1;
   }
   return options;
@@ -280,15 +295,37 @@ function isolatedEnvironment(homeDirectory) {
 
 function spawnProcess(command, arguments_, options = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(command, arguments_, options);
+    const { signal: cancellation, ...spawnOptions } = options;
+    if (cancellation?.aborted) { rejectPromise(new Error('Companion execution cancelled.')); return; }
+    const child = spawn(command, arguments_, spawnOptions);
     let stdout = '';
     let stderr = '';
+    let bytes = 0;
+    let rejected = false;
+    let spawnError;
+    const cancel = () => { rejected = true; child.kill('SIGKILL'); };
+    cancellation?.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(() => {
+      rejected = true;
+      child.kill('SIGKILL');
+    }, 120_000);
     if (options.stdio === 'pipe') {
-      child.stdout.on('data', chunk => { stdout += chunk; });
-      child.stderr.on('data', chunk => { stderr += chunk; });
+      const capture = (chunk, isError) => {
+        bytes += chunk.length;
+        if (bytes > 1024 * 1024) { rejected = true; child.kill('SIGKILL'); return; }
+        if (isError) stderr += chunk;
+        else stdout += chunk;
+      };
+      child.stdout.on('data', chunk => capture(chunk, false));
+      child.stderr.on('data', chunk => capture(chunk, true));
     }
-    child.once('error', rejectPromise);
-    child.once('close', (code, signal) => resolvePromise({ code: code ?? 1, signal, stdout, stderr }));
+    child.once('error', error => { spawnError = error; });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      cancellation?.removeEventListener('abort', cancel);
+      if (spawnError) { rejectPromise(spawnError); return; }
+      resolvePromise({ code: rejected ? 1 : code ?? 1, signal, stdout, stderr });
+    });
   });
 }
 
@@ -320,8 +357,15 @@ async function writeAtomic(path, value) {
   if (Buffer.byteLength(json) > MAX_EVIDENCE_BYTES) {
     throw new Error('Generated official conformance wrapper exceeds the supported evidence size.');
   }
-  await writeFile(temporaryPath, json, { encoding: 'utf8', mode: 0o600 });
-  await rename(temporaryPath, path);
+  const file = await open(temporaryPath, 'wx', 0o600);
+  try {
+    await file.writeFile(json, { encoding: 'utf8' });
+    await file.close();
+    await rename(temporaryPath, path);
+  } finally {
+    await file.close();
+    await rm(temporaryPath, { force: true });
+  }
 }
 
 async function ensureEmptyDirectory(path) {
@@ -337,26 +381,40 @@ async function main() {
     process.stdout.write(usage());
     return;
   }
-  if (!options.url || !options.output) {
-    throw new Error('--url and --output are required.');
+  const adapted = options['adapter-config'] !== undefined;
+  if ((!options.url && !adapted) || !options.output) {
+    throw new Error('--url (or --adapter-config) and --output are required.');
   }
-  const target = validateTarget(options.url);
+  if ((options['adapter-readiness'] && !adapted) ||
+      (adapted && ['url', 'results-dir', 'scenario-timeout-ms', 'run-timeout-ms'].some(key => options[key] !== undefined))) {
+    throw new Error('Adapter configuration cannot be combined with legacy execution options.');
+  }
+  const pin = await loadConformancePin();
+  const adapterModule = adapted ? await import('./conformance-adapter/adapter.mjs') : undefined;
+  const config = adapted ? await adapterModule.readAdapterConfig(resolve(options['adapter-config']), pin) : undefined;
+  const target = adapted ? config.target : validateTarget(options.url);
   const outputPath = resolve(options.output);
   const scenarioTimeoutMs = parsePositiveInteger(options['scenario-timeout-ms'], DEFAULT_SCENARIO_TIMEOUT_MS, '--scenario-timeout-ms');
   const runTimeoutMs = parsePositiveInteger(options['run-timeout-ms'], DEFAULT_RUN_TIMEOUT_MS, '--run-timeout-ms');
-  const pin = await loadConformancePin();
   await verifyDependencyLock(pin);
-  const temporaryRoot = await mkdtemp(join(tmpdir(), 'mcpval-conformance-'));
+  const temporaryRoot = await mkdtemp(join(process.cwd(), '.mcpval-conformance-'));
   const resultsDirectory = options['results-dir'] ? resolve(options['results-dir']) : join(temporaryRoot, 'results');
-  await ensureEmptyDirectory(resultsDirectory);
   const environment = isolatedEnvironment(join(temporaryRoot, 'home'));
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (adapted) {
+    process.once('SIGTERM', cancel);
+    process.once('SIGINT', cancel);
+  }
 
   try {
-    const pack = await spawnProcess(npm, ['pack', '--json', '--pack-destination', temporaryRoot, `${pin.packageName}@${pin.version}`], {
+    await ensureEmptyDirectory(resultsDirectory);
+    const pack = await spawnProcess(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', temporaryRoot, `${pin.packageName}@${pin.version}`], {
       cwd: temporaryRoot,
       env: environment,
-      stdio: 'pipe'
+      stdio: 'pipe',
+      signal: adapted ? controller.signal : undefined
     });
     if (pack.code !== 0) {
       throw new Error('Unable to download the pinned official conformance package.');
@@ -365,7 +423,11 @@ async function main() {
     if (packResult.integrity !== pin.packageIntegrity) {
       throw new Error('Official conformance package integrity does not match the trusted pin.');
     }
+    if (typeof packResult.filename !== 'string' || basename(packResult.filename) !== packResult.filename) {
+      throw new Error('Invalid official package archive name.');
+    }
     const tarballPath = join(temporaryRoot, packResult.filename);
+    if ((await stat(tarballPath)).size > 32 * 1024 * 1024) throw new Error('Official package archive exceeds size limit.');
     if (sha256(await readFile(tarballPath)) !== pin.packageSha256) {
       throw new Error('Official conformance package digest does not match the trusted pin.');
     }
@@ -374,7 +436,8 @@ async function main() {
     const install = await spawnProcess(npm, ['ci', '--ignore-scripts'], {
       cwd: temporaryRoot,
       env: environment,
-      stdio: 'pipe'
+      stdio: 'pipe',
+      signal: adapted ? controller.signal : undefined
     });
     if (install.code !== 0) {
       throw new Error('Unable to install the verified official conformance package.');
@@ -383,6 +446,28 @@ async function main() {
     const requirementPath = join(packageRoot, 'requirements', `${pin.requirementSet.revision}.yaml`);
     if (sha256(await readFile(requirementPath)) !== pin.requirementSet.sha256) {
       throw new Error('Official conformance requirement set does not match the trusted pin.');
+    }
+    if (adapted) {
+      const run = await adapterModule.runAdaptedConformance({
+        installationRoot: temporaryRoot, config, pin, signal: controller.signal,
+        readinessOnly: options['adapter-readiness'] === true
+      });
+      if (options['adapter-readiness']) {
+        await writeAtomic(outputPath, run);
+      } else {
+        const document = buildEvidenceDocument({ pin, target, ...run, scenarioTimeoutMs: config.limits.scenarioTimeoutMs });
+        document.documentSchemaVersion = '2.0.0';
+        document.invocation.sanitizedArguments = [
+          '--adapter-config',
+          run.caCertificateSha256 ? `<nonsecret-config;caCertificateSha256=${run.caCertificateSha256}>` : '<nonsecret-config>',
+          '--output', '<evidence>'
+        ];
+        document.adapter = run.adapter;
+        await writeAtomic(outputPath, document);
+      }
+      if (run.state !== 'completed' || run.exitCode !== 0) process.exitCode = 1;
+      process.stdout.write('Pinned adapted conformance evidence written.\n');
+      return;
     }
 
     const startedAt = new Date();
@@ -415,6 +500,8 @@ async function main() {
       process.exitCode = 1;
     }
   } finally {
+    process.removeListener('SIGTERM', cancel);
+    process.removeListener('SIGINT', cancel);
     await rm(temporaryRoot, { recursive: true, force: true });
   }
 }
@@ -422,7 +509,9 @@ async function main() {
 const entryPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
 if (import.meta.url === entryPath) {
   main().catch(error => {
-    process.stderr.write(`Official conformance companion failed: ${error.message}\n`);
+    process.stderr.write(process.argv.includes('--adapter-config')
+      ? 'Pinned conformance adapter failed; no trusted completion evidence was produced.\n'
+      : `Official conformance companion failed: ${error.message}\n`);
     process.exitCode = 70;
   });
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { access, copyFile, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -206,14 +207,21 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
 });
 }
 
-for (const termination of ["request-cancellation", "host-shutdown"] as const) {
-test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_000 }, async context => {
+for (const [termination, canonicalTemp] of [
+  ["request-cancellation", false],
+  ["request-cancellation", true],
+  ["host-shutdown", false],
+] as const) {
+test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? " (canonical temp root)" : ""}`, { timeout: 120_000 }, async context => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "Set MCPVAL_INTEGRATION_CLI to the freshly built CLI apphost; this integration gate does not skip missing prerequisites.");
   await access(cli);
   const fixture = resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-compliant.cjs");
   await access(fixture);
-  const root = await mkdtemp(join(tmpdir(), "mcpval-real-cli-integration-"));
+  const root = await mkdtemp(join(canonicalTemp ? await realpath(tmpdir()) : tmpdir(), "mcpval-real-cli-integration-"));
+  const artifactRoot = termination === "request-cancellation"
+    ? await realpath(await mkdtemp(join(tmpdir(), "mcpval-retained-integration-")))
+    : undefined;
   const lifecycle = new AbortController();
   const operationSignal = AbortSignal.any([context.signal, lifecycle.signal]);
   const client = new Client({ name: "mcpval-integration", version: "1" });
@@ -227,6 +235,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_
     [config.cliPathEnvVar]: resolve(cli),
     [config.localExecution.environmentVariable]: "true",
   };
+  if (artifactRoot) environment.MCPVAL_ARTIFACT_DIRECTORY = artifactRoot;
   for (const name of ["SYSTEMROOT", "WINDIR", "PATHEXT"]) {
     const value = process.env[name];
     if (value) environment[name] = value;
@@ -239,6 +248,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_
   const audit = join(root, "fixture-methods.jsonl");
   const processAudit = join(root, "fixture-processes.jsonl");
   let ownedWrapperPid: number | null = null;
+  let targetCommandIssued = false;
   const server = `${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} --audit-methods ${JSON.stringify(audit)} --audit-processes ${JSON.stringify(processAudit)}`;
   const waitForOwnedExit = () => waitFor(async () => {
     let rows: string;
@@ -262,9 +272,16 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_
     const surface = await client.listTools();
     assert.ok(surface.tools.some(tool => tool.name === "validate"));
     assert.ok(surface.tools.some(tool => tool.name === "health_check"));
+    targetCommandIssued = true;
     const health = await client.callTool({ name: "health_check", arguments: { server, protocolEra: "legacy" } }, undefined, { timeout: 60_000, signal: operationSignal });
     assert.equal(record(health.structuredContent).exitCode, 0);
     assert.equal(health.isError, false);
+    const healthEvidence = record(record(health.structuredContent).result);
+    assert.equal(healthEvidence.isHealthy, true);
+    assert.equal(healthEvidence.disposition, "healthy");
+    assert.equal(healthEvidence.protocolVersion, "2025-11-25");
+    assert.equal(typeof healthEvidence.responseTimeMs, "number");
+    assert.match(JSON.stringify(record(health.structuredContent).contentTrust), /untrusted-target-derived/);
 
     const beforeDefault = await readFile(audit, "utf8");
     const defaultResponse = await client.callTool({
@@ -279,8 +296,26 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_
     }, undefined, { timeout: 90_000, signal: operationSignal });
     const envelope = record(response.structuredContent);
     assert.equal(envelope.command, "validate");
-    assert.equal(envelope.exitCode, 0);
+    assert.equal(envelope.exitCode, 0, JSON.stringify(envelope.error));
     assert.equal(response.isError, false);
+    if (artifactRoot) {
+      assert.ok(Array.isArray(envelope.artifacts) && envelope.artifacts.length > 0);
+      const htmlArtifact = record(envelope.artifacts.find(value => record(value).mimeType === "text/html"));
+      assert.equal(typeof htmlArtifact.uri, "string");
+      const beforeRead = await readFile(audit, "utf8");
+      const retained = await client.readResource({ uri: String(htmlArtifact.uri) });
+      const content = record(retained.contents[0]);
+      assert.equal(typeof content.blob, "string");
+      const bytes = Buffer.from(String(content.blob), "base64");
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), htmlArtifact.sha256);
+      assert.equal(bytes.length, htmlArtifact.sizeBytes);
+      assert.match(bytes.toString("utf8"), /MCPVal/);
+      assert.equal(await readFile(audit, "utf8"), beforeRead, "Reading retained reports must not contact the target.");
+      assert.ok(!JSON.stringify(envelope.artifacts).includes(artifactRoot), "Opaque references must not expose filesystem paths.");
+    } else {
+      assert.equal(envelope.artifacts, undefined);
+      await assert.rejects(client.readResource({ uri: "mcpval://artifacts/not-an-id" }), /storage is disabled/);
+    }
     assert.match(JSON.stringify(envelope.contentTrust), /untrusted-target-derived/);
     const result = record(envelope.result);
     assert.equal(result.documentType, "mcpval.assurance-result");
@@ -329,8 +364,9 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}`, { timeout: 120_
     try { await client.close(); } catch (error) { cleanupErrors.push(error); }
     try { await transport.close(); } catch (error) { cleanupErrors.push(error); }
     if (ownedWrapperPid) await waitFor(async () => !isAlive(ownedWrapperPid));
-    await waitForOwnedExit();
+    if (targetCommandIssued) await waitForOwnedExit();
     await rm(root, { recursive: true, force: true });
+    if (artifactRoot) await rm(artifactRoot, { recursive: true, force: true });
     if (cleanupErrors.length) throw new AggregateError(cleanupErrors, "Integration transport cleanup failed.");
   }
 });

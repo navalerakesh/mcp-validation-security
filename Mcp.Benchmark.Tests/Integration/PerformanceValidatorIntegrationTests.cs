@@ -14,6 +14,278 @@ namespace Mcp.Benchmark.Tests.Integration;
 
 public class PerformanceValidatorIntegrationTests
 {
+    [Fact]
+    public async Task CustomPerformanceScenarios_ShouldBeRejectedBeforeDirectValidatorDispatchForEveryServerProfile()
+    {
+        var config = new PerformanceTestingConfig();
+        config.CustomScenarios.Add(new PerformanceTestScenario { Target = "tools/call" });
+        foreach (var profile in Enum.GetValues<McpServerProfile>())
+        {
+            var run = () => _validator.PerformLoadTestingAsync(
+                new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", Profile = profile }, config);
+            (await run.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("PerformanceTesting.CustomScenarios");
+        }
+        _httpClient.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("inventory")]
+    [InlineData("ci")]
+    [InlineData("comprehensive")]
+    [InlineData("provider")]
+    public async Task CustomPerformanceScenarios_ShouldBeRejectedAtConfigurationAdmissionForEveryAssuranceProfile(string profile)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = profile;
+        configuration.Validation.Categories.PerformanceTesting.CustomScenarios.Add(new PerformanceTestScenario());
+        foreach (var planningOnly in new[] { false, true })
+            ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true, planningOnly)
+                .Should().Contain(error => error.Contains("PerformanceTesting.CustomScenarios", StringComparison.Ordinal));
+
+        var file = new FileInfo(Path.GetFullPath($".performance-config-{Guid.NewGuid():N}.json"));
+        try
+        {
+            await File.WriteAllTextAsync(file.FullName, System.Text.Json.JsonSerializer.Serialize(configuration));
+            var read = () => Mcp.Benchmark.CLI.Utilities.BoundedArtifactReader.ReadConfigurationAsync(file);
+            (await read.Should().ThrowAsync<Mcp.Benchmark.CLI.Exceptions.CliUsageException>())
+                .Which.Message.Should().Contain("PerformanceTesting.CustomScenarios");
+        }
+        finally { file.Delete(); }
+    }
+
+    [Theory]
+    [InlineData(null, 20)]
+    [InlineData(1, 4)]
+    [InlineData(PerformanceTestingConfig.MaximumLoadTestDurationSeconds, 4)]
+    public async Task LoadDuration_ShouldSelectCountOrMeasuredInterval(int? seconds, int expectedRequests)
+    {
+        var clock = new LoadClock();
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                if (Interlocked.Increment(ref calls) > 1)
+                    clock.Advance(TimeSpan.FromSeconds((seconds ?? 1) / 4.0));
+                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+            });
+        var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
+
+        var result = await validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 1, LoadTestDurationSeconds = seconds });
+
+        result.Status.Should().Be(TestStatus.Passed);
+        result.LoadTesting.TotalRequests.Should().Be(expectedRequests);
+        calls.Should().Be(expectedRequests + 1, "connectivity is outside the measured interval");
+        result.LoadTesting.ObservationDurationMs.Should().Be((seconds ?? 5) * 1000);
+        result.LoadTesting.ProbeRoundsExecuted.Should().Be(1);
+        result.Findings.Single(f => f.RuleId == "MCP.GUIDELINE.PERFORMANCE.SYNTHETIC_PROBE")
+            .Metadata["measurementPolicy"].Should().Be(seconds.HasValue ? "duration-based" : "count-based");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(PerformanceTestingConfig.MaximumLoadTestDurationSeconds + 1)]
+    [InlineData(int.MaxValue)]
+    public void LoadDuration_ShouldRejectUnsupportedValuesBeforeExecution(int seconds)
+    {
+        Action configure = () => new PerformanceTestingConfig { LoadTestDurationSeconds = seconds };
+        configure.Should().Throw<ArgumentOutOfRangeException>();
+        Action deserialize = () => System.Text.Json.JsonSerializer.Deserialize<PerformanceTestingConfig>(
+            $$"""{"LoadTestDurationSeconds":{{seconds}}}""");
+        deserialize.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadDuration_ShouldRetainPartialEvidenceWhenGlobalBudgetOrCancellationStopsMeasurement(bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var clock = new LoadClock();
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                if (++calls == 4)
+                {
+                    if (cancel)
+                    {
+                        cancellation.Cancel();
+                        throw new OperationCanceledException(cancellation.Token);
+                    }
+                    throw new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("Execution request budget exceeded.");
+                }
+                if (calls > 1) clock.Advance(TimeSpan.FromMilliseconds(100));
+                return Task.FromResult(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 });
+            });
+        var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
+
+        var result = await validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", Profile = McpServerProfile.Public },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 1, LoadTestDurationSeconds = 10 }, cancellation.Token);
+
+        result.Status.Should().Be(cancel ? TestStatus.Cancelled : TestStatus.Inconclusive);
+        result.MeasurementDisposition.Should().Be(cancel ? PerformanceMeasurementDisposition.Cancelled : PerformanceMeasurementDisposition.Blocked);
+        result.LoadTesting.SuccessfulRequests.Should().Be(2);
+        result.LoadTesting.TotalRequests.Should().Be(cancel ? 3 : 2, "unadmitted work was not sent to the target");
+        result.LoadTesting.TimingSampleCount.Should().Be(2);
+        result.LoadTesting.FailedRequests.Should().Be(0, "unadmitted and cancelled work is not a target failure");
+        result.LoadTesting.ProbeRoundsExecuted.Should().Be(1);
+        result.Score.Should().Be(0);
+        result.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        calls.Should().Be(4, "an exhausted budget must not trigger calibration retries");
+    }
+
+    [Fact]
+    public async Task LoadDuration_ShouldRemainBlockedWhenBudgetPreventsConnectivity()
+    {
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("Execution request budget exceeded."));
+
+        var result = await _validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 1, LoadTestDurationSeconds = 1 });
+
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.Blocked);
+        result.LoadTesting.TotalRequests.Should().Be(0);
+        result.Score.Should().Be(0);
+        _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task LoadDuration_ShouldBoundDispatchEvenWithoutTransportBudgetEnforcement()
+    {
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 });
+        var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, new LoadClock());
+
+        var result = await validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 1, LoadTestDurationSeconds = 1 });
+
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.LoadTesting.TotalRequests.Should().Be(ExecutionPolicyDefaults.MaximumRequests - 1);
+        result.Score.Should().Be(0);
+        result.Findings.Single(f => f.RuleId == "MCP.GUIDELINE.PERFORMANCE.SYNTHETIC_PROBE")
+            .Metadata["termination"].Should().Be("request-cap-reached");
+    }
+
+    [Fact]
+    public async Task LoadDuration_ShouldHonorConcurrencyWithoutCalibrationOrIntervalReset()
+    {
+        var clock = new LoadClock();
+        var wave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                var call = Interlocked.Increment(ref calls);
+                if (call > 1)
+                {
+                    if (call == 11)
+                    {
+                        clock.Advance(TimeSpan.FromSeconds(1));
+                        wave.TrySetResult();
+                    }
+                    await wave.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+            });
+        var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
+
+        var result = await validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", Profile = McpServerProfile.Public },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 10, LoadTestDurationSeconds = 1 });
+
+        result.Status.Should().Be(TestStatus.Passed);
+        result.LoadTesting.PeakInFlightRequests.Should().Be(10);
+        result.LoadTesting.TotalRequests.Should().Be(10);
+        result.LoadTesting.ProbeRoundsExecuted.Should().Be(1);
+        calls.Should().Be(11);
+    }
+
+    [Fact]
+    public async Task LoadDuration_ShouldCancelPendingRequestsAtDeadlineAndRetainCompletedEvidence()
+    {
+        var clock = new LoadClock();
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string _, object _, AuthenticationConfig _, CancellationToken ct) =>
+            {
+                if (Interlocked.Increment(ref calls) == 3)
+                {
+                    pending.SetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                }
+                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+            });
+        var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
+        var measurement = validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", TimeoutMs = 0 },
+            new PerformanceTestingConfig { MaxConcurrentConnections = 1, LoadTestDurationSeconds = 1 });
+        await pending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var result = await measurement.WaitAsync(TimeSpan.FromSeconds(5));
+
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.TimedOut);
+        result.LoadTesting.SuccessfulRequests.Should().Be(1);
+        result.LoadTesting.FailedRequests.Should().Be(0);
+        result.LoadTesting.TimingSampleCount.Should().Be(1);
+        result.LoadTesting.ObservationDurationMs.Should().Be(1000);
+        result.Score.Should().Be(0);
+        calls.Should().Be(3);
+    }
+
+    private sealed class LoadClock : TimeProvider
+    {
+        private long _ticks;
+        private readonly List<LoadTimer> _timers = [];
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new LoadTimer(this, callback, state);
+            lock (_timers)
+            {
+                _timers.Add(timer);
+                timer.Change(dueTime, period);
+            }
+            return timer;
+        }
+        public void Advance(TimeSpan duration)
+        {
+            LoadTimer[] due;
+            lock (_timers)
+            {
+                Interlocked.Add(ref _ticks, duration.Ticks);
+                due = _timers.Where(timer => timer.Due <= _ticks).ToArray();
+                foreach (var timer in due) timer.Due = long.MaxValue;
+            }
+            foreach (var timer in due) timer.Fire();
+        }
+        private sealed class LoadTimer(LoadClock clock, TimerCallback callback, object? state) : ITimer
+        {
+            public long Due { get; set; } = long.MaxValue;
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                period.Should().Be(Timeout.InfiniteTimeSpan);
+                lock (clock._timers)
+                    Due = dueTime == Timeout.InfiniteTimeSpan ? long.MaxValue : clock.GetTimestamp() + dueTime.Ticks;
+                return true;
+            }
+            public void Fire() => callback(state);
+            public void Dispose() { lock (clock._timers) clock._timers.Remove(this); }
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
+    }
+
     [Theory]
     [InlineData("performance-latency")]
     [InlineData("performance-concurrency")]

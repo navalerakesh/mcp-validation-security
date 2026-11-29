@@ -8,8 +8,10 @@ public static class ComprehensiveAssessmentRequirements
     public static IReadOnlyList<string> GetPreflightErrors(McpValidatorConfiguration configuration, bool conformanceEvidenceProvided, bool planningOnly = false)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId || planningOnly) return [];
         var errors = new List<string>();
+        try { configuration.Validation?.Categories?.PerformanceTesting?.ValidateSupportedWorkload(); }
+        catch (NotSupportedException exception) { errors.Add(exception.Message); }
+        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId || planningOnly) return errors;
         if (configuration.Execution?.DryRun == true)
             errors.Add("A dry-run plan cannot be submitted to the validation execution API.");
         if (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
@@ -42,8 +44,6 @@ public static class ComprehensiveAssessmentRequirements
                     try { ToolScenarioInputs.CapturePromptScenarios(prompts); }
                     catch (ArgumentException exception) { errors.Add($"PromptTesting.CustomScenarios cannot be executed: {exception.Message}"); }
                 }
-                if (category is PerformanceTestingConfig { CustomScenarios.Count: > 0 })
-                    errors.Add($"{categoryProperty.Name}.CustomScenarios cannot be executed by this build; comprehensive assessment cannot silently omit explicit requests.");
                 if (category is SecurityTestingConfig security)
                 {
                     if (security.TestBufferOverflow)

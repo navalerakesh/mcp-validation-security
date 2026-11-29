@@ -4,6 +4,9 @@
  */
 import { z } from "zod";
 import { config } from "./config.js";
+import { CredentialAliasSchema } from "./credential-aliases.js";
+import { ContextIdSchema } from "./approved-contexts.js";
+import { AccessIntentSchema as AccessIntentValuesSchema, AssuranceProfileSchema } from "./validation-inputs.js";
 
 const ClientProfileIds = [
   "all",
@@ -35,7 +38,7 @@ const StdioCommandTargetSchema = z
 const BearerTokenSchema = z
   .string()
   .regex(/^\S+$/, "Bearer tokens must not contain whitespace.")
-  .describe("Bearer token for authenticated servers. Supply the opaque token value without a Bearer prefix.");
+  .describe("Raw bearer token without a Bearer prefix. Prefer credentialAlias: raw tool arguments may be retained in client/model history.");
 
 const McpSpecSchema = z
   .string()
@@ -59,8 +62,7 @@ const ExtensionIdSchema = z
 
 // ─── Input Schemas (Zod) ─────────────────────────────────────
 
-const AccessIntentSchema = z
-  .enum(["public", "authenticated", "enterprise", "unspecified"])
+const AccessIntentSchema = AccessIntentValuesSchema
   .default("public")
   .describe("Declared server access intent so the CLI interprets auth expectations correctly.");
 
@@ -72,23 +74,26 @@ const ServerTargetSchema = config.localExecution.enabled
 
 export const ValidateInputSchema = z.object({
   server: ServerTargetSchema,
-  access: AccessIntentSchema,
+  access: AccessIntentSchema.unwrap().optional().describe("Defaults to public without a context. Context calls require explicit access matching the operator approval."),
+  contextId: ContextIdSchema.optional(),
   token: BearerTokenSchema.optional(),
-  interactive: z.boolean().default(false).describe("Allow the CLI to trigger an interactive auth flow when supported."),
+  credentialAlias: CredentialAliasSchema.optional(),
+  interactive: z.boolean().optional().describe("Allow an interactive auth flow without a context. Context calls cannot override operator configuration."),
   mcpspec: McpSpecSchema.optional(),
   protocolEra: ProtocolEraSchema.optional(),
   policy: z.enum(["advisory", "balanced", "strict"]).optional().describe("Host-side gating mode. Does not change raw findings."),
-  assurance: z.enum(["comprehensive", "inventory", "ci", "provider"]).optional().describe("Defaults to comprehensive, which fails closed without required execution admission and conformance evidence. Select inventory explicitly for Safe discovery."),
+  assurance: AssuranceProfileSchema.optional().describe("Defaults to comprehensive without a context; a context selects its approved scope. Comprehensive fails closed without required admission/evidence. Select inventory explicitly for Safe discovery."),
   clientProfile: z.array(ClientProfileSchema).optional().describe("Optional client compatibility profiles to evaluate. Omit to use the CLI default host set."),
   extension: z.array(ExtensionIdSchema).max(16).optional().describe("Optional MCP extension IDs to assess. Active probes remain constrained by the wrapper's safe execution mode."),
   reportDetail: z.enum(["full", "minimal"]).optional().describe("Detail level for temporary CLI human artifacts. The wrapper returns canonical JSON evidence rather than embedding large HTML reports in model context."),
-  verbose: z.boolean().default(false).describe("Include detailed output"),
+  verbose: z.boolean().optional().describe("Include detailed output without a context."),
 });
 
 export const HealthCheckInputSchema = z.object({
   server: ServerTargetSchema,
   access: AccessIntentSchema,
   token: BearerTokenSchema.optional(),
+  credentialAlias: CredentialAliasSchema.optional(),
   interactive: z.boolean().default(false).describe("Allow the CLI to trigger an interactive auth flow when supported."),
   protocolEra: ProtocolEraSchema.optional(),
 });
@@ -97,9 +102,10 @@ export const DiscoverInputSchema = z.object({
   server: ServerTargetSchema,
   access: AccessIntentSchema,
   token: BearerTokenSchema.optional(),
+  credentialAlias: CredentialAliasSchema.optional(),
   interactive: z.boolean().default(false).describe("Allow the CLI to trigger an interactive auth flow when supported."),
   protocolEra: ProtocolEraSchema.optional(),
-  format: z.enum(["json", "yaml", "table"]).default("json").describe("Discovery output format. json is usually easiest for agents to consume."),
+  format: z.enum(["json", "yaml", "table"]).default("json").describe("json returns native capabilities in structuredContent.result; yaml and table retain textual output."),
 });
 
 // ─── Tool Metadata ───────────────────────────────────────────
@@ -116,7 +122,7 @@ export const tools = [
     name: "health_check",
     description:
       "Quick connectivity check on an MCP server. " +
-      "Checks version-appropriate MCP discovery or initialization and reports observed protocol evidence.",
+      "Checks version-appropriate MCP discovery or initialization and returns the native health object in structuredContent.result.",
     inputSchema: HealthCheckInputSchema,
   },
   {

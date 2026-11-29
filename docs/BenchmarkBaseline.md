@@ -2,6 +2,12 @@
 
 This baseline is diagnostic, not a universal performance claim. Measurements vary by runtime, CPU, OS, power state, and repository revision.
 
+## Target Catalog Measurement Policy
+
+The target-side performance category measures `tools/list`, not business-tool execution. With `LoadTestDurationSeconds` omitted or null, it retains the bounded count-based probe. An explicit duration from 1 to 3600 seconds requests a duration-based interval using bounded concurrency. Hard request and global deadlines still apply; exhausting them before the interval completes retains incomplete measurement evidence rather than an early successful duration run.
+
+Duration mode does not restart calibration rounds. Its recorded mode, requested interval, actual duration and outcomes must be interpreted together. A successful small catalog burst is not a workload SLA, target capacity, or proof of business-result correctness. These target measurements are separate from the validator-overhead benchmarks below.
+
 ## 2026-08-19 local short run
 
 Environment: .NET 8.0.25, macOS 26.5.2, Apple M3 Ultra ARM64, BenchmarkDotNet 0.15.8, ShortRun (3 warmups, 3 iterations).

@@ -8,6 +8,7 @@ public sealed record ControlledIdentityEvidenceDocument : ISignedControlledEvide
     public const string Type = "mcpval.controlled-identity-evidence";
     public const string LegacyRevision = "1.0.0";
     public const string Revision = "1.1.0";
+    public const string AuthenticatedPrincipalRevision = ControlledIdentityMatrixContract.AuthenticatedPrincipalRevision;
     public string DocumentType { get; init; } = Type;
     public string DocumentSchemaVersion { get; init; } = Revision;
     public required ControlledIdentityMatrixContract Contract { get; init; }

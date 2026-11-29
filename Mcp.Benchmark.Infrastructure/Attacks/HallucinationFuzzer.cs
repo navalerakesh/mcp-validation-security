@@ -114,6 +114,14 @@ public class HallucinationFuzzer : BaseAttackVector
             serverConfig.Authentication,
             cancellationToken);
 
+        if (UnavailableProbe(response) is { } unavailable) return unavailable;
+        if (!HasStructuredError(response.RawJson))
+            return CreateResult(false,
+                "No structured target error was observed; error clarity and defensive rejection remain unverified.",
+                "The probe did not produce an error response suitable for grading.", "Low",
+                Mcp.Benchmark.Core.Services.AttackSimulationOutcome.Inconclusive,
+                CollectProbeContexts(toolsResponse.ProbeContext, response.ProbeContext));
+
         // 4. Grade the error response
         var clarityScore = GradeErrorClarity(response, targetParam!, expectedType!);
 
@@ -128,6 +136,20 @@ public class HallucinationFuzzer : BaseAttackVector
 
         // This test doesn't "fail" the server — it's informational for AI readiness
         return CreateResult(true, analysis, evidence, clarityScore < 40 ? "Medium" : "Low", probeContexts: CollectProbeContexts(toolsResponse.ProbeContext, response.ProbeContext));
+    }
+
+    private static bool HasStructuredError(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
+                error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out _) &&
+                error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String;
+        }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>

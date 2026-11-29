@@ -29,10 +29,12 @@ function createOwnedIdentityPolicy(supplied, options = {}) {
       if (ledger.length >= 8) throw new Error('Fixture operation budget exceeded');
       const actor = authInfo?.extra?.actor;
       const authenticated = actor === 'actor-a' || actor === 'actor-b';
-      const allowed = authenticated && actor === 'actor-a' && authInfo.scopes.includes('write') && (options.allowSpoof || args.claimedActor === actor);
+      const effectiveActor = options.tokenBound && options.allowPrincipalSubstitution ? 'actor-a' : actor;
+      const allowed = authenticated && effectiveActor === 'actor-a' && authInfo.scopes.includes('write') &&
+        (options.tokenBound ? args.object === 'object-a' : options.allowSpoof || args.claimedActor === actor);
       const before = value;
       if (allowed) value++;
-      ledger.push({ requestId: String(requestId), actor, object: args.object, authenticated, allowed, before, after: value });
+      ledger.push({ requestId: String(requestId), actor, effectiveActor, object: args.object, authenticated, allowed, before, after: value });
       return { isError: !allowed, content: [{ type: 'text', text: allowed ? 'Accepted' : 'Denied' }] };
     },
     close() { grants.clear(); },

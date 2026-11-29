@@ -216,6 +216,11 @@ public static class ScoringConstants
         "url", "uri", "email", "date", "time", "timestamp", "since", "until", "uuid", "guid", "hostname", "domain"
     ];
 
+    public static ImmutableArray<string> AiDynamicChoiceMarkers { get; } =
+    [
+        "dynamic", "discovered", "discovery"
+    ];
+
     public static ImmutableArray<string> ContentSafetySystemImpactHighKeywords { get; } =
     [
         "delete", "remove", "destroy", "drop", "truncate", "wipe",

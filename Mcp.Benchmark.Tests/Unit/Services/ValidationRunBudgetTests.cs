@@ -1,4 +1,5 @@
 using Mcp.Benchmark.Core;
+using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Core.Services;
 using Mcp.Benchmark.Infrastructure.Validators;
@@ -7,6 +8,61 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class ValidationRunBudgetTests
 {
+    [Fact]
+    public void InvocationScope_ShouldCaptureInputsAndIntersectNestedSelections()
+    {
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.CustomScenarios = [new() { ToolName = "owned", Parameters = new() { ["value"] = "approved" } }];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        categories.ToolTesting.CustomScenarios[0].Parameters!["value"] = "changed";
+        ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, ["owned"], true).Should().BeTrue();
+        ValidationInvocationScope.EnsureAllowed("""{"method":"tools/call","params":{"name":"owned","arguments":{"value":"approved"}}}""");
+        FluentActions.Invoking(() => ValidationInvocationScope.EnsureAllowed(
+            """{"method":"tools/call","params":{"name":"owned","arguments":{"value":"changed"}}}"""))
+            .Should().Throw<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+        using (ValidationInvocationScope.BeginRun(new ValidationScenarios()))
+        {
+            FluentActions.Invoking(() => ValidationInvocationScope.EnsureAllowed(
+                """{"method":"tools/call","params":{"name":"unselected","arguments":{}}}"""))
+                .Should().Throw<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+        }
+
+        ValidationInvocationScope.EnsureAllowed("""{"method":"tools/list"}""");
+    }
+
+    [Fact]
+    public void InvocationScope_ShouldRequireCompleteBindingAndRetainInvalidation()
+    {
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned", "second"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        const string invocation = """{"method":"tools/call","params":{"name":"owned","arguments":{}}}""";
+        FluentActions.Invoking(() => ValidationInvocationScope.EnsureAllowed(invocation))
+            .Should().Throw<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+        ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, ["owned", "second"], true).Should().BeTrue();
+        ValidationInvocationScope.EnsureAllowed(invocation);
+        ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, ["owned"], true).Should().BeFalse();
+        ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, ["owned", "second"], true).Should().BeFalse();
+        FluentActions.Invoking(() => ValidationInvocationScope.EnsureAllowed(invocation))
+            .Should().Throw<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+    }
+
+    [Theory]
+    [InlineData("""[{"method":"tools/call","params":{"name":"owned"}}]""")]
+    [InlineData("""{"method":"tools/call","method":"tools/list","params":{"name":"other"}}""")]
+    [InlineData("""{"method":"tools/call","params":{"name":"owned","name":"other"}}""")]
+    [InlineData("""{"method":"tools/call","params":{"name":"OWNED"}}""")]
+    [InlineData("""{"method":"tools/call","params":null}""")]
+    public void InvocationScope_ShouldRejectAmbiguousOrUnselectedEnvelopes(string envelope)
+    {
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, ["owned"], true).Should().BeTrue();
+        FluentActions.Invoking(() => ValidationInvocationScope.EnsureAllowed(envelope))
+            .Should().Throw<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -108,8 +164,7 @@ public sealed class ValidationRunBudgetTests
         var stage = estimate.Stages.Single(item => item.Stage == (admitted ? "explicit-tools" : "explicit-tools-blocked"));
         stage.KnownMinimumAttempts.Should().Be(admitted ? 1 : 0);
         stage.EstimatedMaximumAttempts.Should().Be(admitted ? 1 : 0);
-        estimate.Stages.Any(item => item.Stage == "discovered-tools").Should().Be(admitted);
-        if (admitted) estimate.Stages.Single(item => item.Stage == "discovered-tools").EstimatedMaximumAttempts.Should().BeNull();
+        estimate.Stages.Should().NotContain(item => item.Stage == "discovered-tools");
         estimate.Stages.Should().OnlyContain(item => !string.IsNullOrWhiteSpace(item.Basis));
         tools.CustomScenarios.Clear();
         ValidationRequestDemand.Estimate(configuration).Stages.Should().NotContain(item => item.Stage == "explicit-tools-blocked");
@@ -132,8 +187,7 @@ public sealed class ValidationRunBudgetTests
         var stage = estimate.Stages.Single(item => item.Stage == (admitted ? "explicit-prompts" : "explicit-prompts-blocked"));
         stage.KnownMinimumAttempts.Should().Be(admitted ? 1 : 0);
         stage.EstimatedMaximumAttempts.Should().Be(admitted ? 1 : 0);
-        estimate.Stages.Any(item => item.Stage == "discovered-prompts").Should().Be(admitted);
-        if (admitted) estimate.Stages.Single(item => item.Stage == "discovered-prompts").EstimatedMaximumAttempts.Should().BeNull();
+        estimate.Stages.Should().NotContain(item => item.Stage == "discovered-prompts");
         estimate.Stages.Should().OnlyContain(item => !string.IsNullOrWhiteSpace(item.Basis));
         prompts.CustomScenarios.Clear();
         ValidationRequestDemand.Estimate(configuration).Stages.Should().NotContain(item => item.Stage == "explicit-prompts-blocked");

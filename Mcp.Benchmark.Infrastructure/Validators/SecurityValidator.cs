@@ -7,6 +7,7 @@ using Mcp.Benchmark.Core.Services;
 using Mcp.Benchmark.Core.Resources;
 using Mcp.Benchmark.Infrastructure.Attacks;
 using Mcp.Benchmark.Infrastructure.Abstractions;
+using Mcp.Benchmark.Infrastructure.Utilities;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
 
@@ -115,10 +116,12 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                 authTestResult.ComplianceScore, blockingAuthScenarios.Count, authTestResult.TestScenarios.Count);
 
             // 2. Input Validation
+            var inputEvidenceIncomplete = false;
             if (config.TestInputValidation)
             {
                 var inputValidationResults = await ValidateInputSanitizationAsync(serverConfig, config.CustomPayloads, ct);
                 result.InputValidationResults = inputValidationResults.InputValidationResults;
+                inputEvidenceIncomplete = inputValidationResults.Status is TestStatus.Inconclusive or TestStatus.AuthRequired or TestStatus.Skipped;
             }
 
             // 3. Input Validation Testing
@@ -188,9 +191,19 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                         });
                     }
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
                     Logger.LogError(ex, "Error executing attack vector {Vector}", vector.Name);
+                    result.AttackSimulations.Add(new AttackSimulationResult
+                    {
+                        AttackVector = vector.Id, Description = vector.Name,
+                        AttackSuccessful = false, DefenseSuccessful = false,
+                        Outcome = ValidationOutcome.Inconclusive,
+                        Severity = ValidationFindingSeverity.Info, Gate = GateOutcome.CoverageDebt,
+                        Authority = ValidationRuleSource.Heuristic,
+                        ServerResponse = "The probe did not complete; no target defense or vulnerability was established."
+                    });
                 }
             }
 
@@ -210,7 +223,9 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                                  SecurityTesting = result
                              }))
                 ? TestStatus.Failed
-                : TestStatus.Passed;
+                : inputEvidenceIncomplete || result.AttackSimulations.Any(attack =>
+                    attack.Outcome is ValidationOutcome.Inconclusive or ValidationOutcome.Unavailable or ValidationOutcome.Blocked)
+                    ? TestStatus.Inconclusive : TestStatus.Passed;
 
             Logger.LogInformation(ValidationMessages.Security.AssessmentCompleted,
                 result.SecurityScore, result.Vulnerabilities.Count);
@@ -279,38 +294,12 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
             string? targetArgument = null;
             try
             {
-                var discoveryResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, ct);
-                if (discoveryResponse.IsSuccess && !string.IsNullOrEmpty(discoveryResponse.RawJson))
-                {
-                    using var doc = JsonDocument.Parse(discoveryResponse.RawJson);
-                    if (doc.RootElement.TryGetProperty("result", out var res) &&
-                        res.TryGetProperty("tools", out var toolsArray) &&
-                        toolsArray.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var tool in toolsArray.EnumerateArray())
-                        {
-                            if (tool.TryGetProperty("name", out var nameProp) &&
-                                tool.TryGetProperty("inputSchema", out var schemaProp) &&
-                                schemaProp.TryGetProperty("properties", out var props))
-                            {
-                                foreach (var prop in props.EnumerateObject())
-                                {
-                                    if (prop.Value.TryGetProperty("type", out var typeProp) &&
-                                        typeProp.GetString() == "string")
-                                    {
-                                        targetTool = nameProp.GetString();
-                                        targetArgument = prop.Name;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (targetTool != null) break;
-                        }
-                    }
-                }
+                (targetTool, targetArgument, _) = await DiscoverStringInputTargetAsync(serverConfig, ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
+                ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, [], false);
                 Logger.LogWarning(ex, "Failed to discover tools for input sanitization testing.");
             }
 
@@ -323,17 +312,18 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                         InputField = payload.Name,
                         TestPayload = payload.Payload,
                         ExpectedBehavior = "executable tools/call string argument target",
-                        ValidationPassed = true,
+                        ValidationPassed = false,
                         ActualResponse = "Skipped: no tool with a string argument was available for executable input-sanitization testing.",
                         PropertySanitized = false
                     });
                 }
 
-                result.Status = TestStatus.Skipped;
+                result.Status = ValidationInvocationScope.HasRestrictions ? TestStatus.Inconclusive : TestStatus.Skipped;
                 result.Message = "Input sanitization testing skipped because no executable string-argument tool target was discovered.";
                 return result;
             }
 
+            var incomplete = false;
             foreach (var payload in payloads)
             {
                 try
@@ -343,6 +333,18 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                     object requestParams = new { name = targetTool, arguments = args };
 
                     var response = await _httpClient.CallAsync(serverConfig.Endpoint!, method, requestParams, serverConfig.Authentication, ct);
+                    if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked ||
+                        response.StatusCode <= 0 || string.IsNullOrWhiteSpace(response.RawJson))
+                    {
+                        incomplete = true;
+                        result.InputValidationResults.Add(new InputValidationResult
+                        {
+                            InputField = payload.Name, TestPayload = payload.Payload, ExpectedBehavior = "sanitized",
+                            ValidationPassed = false, PropertySanitized = false,
+                            ActualResponse = "No admitted target response was available; sanitization was not evaluated."
+                        });
+                        continue;
+                    }
 
                     // Check if the payload was reflected back in the response (sign of vulnerability)
                     var reflected = response.RawJson?.Contains(payload.Payload) == true;
@@ -364,6 +366,17 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
 
                     result.InputValidationResults.Add(validationResult);
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Mcp.Benchmark.Core.Exceptions.OperationAdmissionException)
+                {
+                    incomplete = true;
+                    result.InputValidationResults.Add(new InputValidationResult
+                    {
+                        InputField = payload.Name, TestPayload = payload.Payload, ExpectedBehavior = "sanitized",
+                        ValidationPassed = false, PropertySanitized = false,
+                        ActualResponse = "The invocation was blocked locally; sanitization was not evaluated."
+                    });
+                }
                 catch (Exception ex)
                 {
                     result.InputValidationResults.Add(new InputValidationResult
@@ -379,7 +392,8 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
                 }
             }
 
-            result.Status = result.InputValidationResults.Any(r => !r.ValidationPassed) ? TestStatus.Failed : TestStatus.Passed;
+            result.Status = result.InputValidationResults.Any(r => r.SecurityConcerns.Count > 0) ? TestStatus.Failed
+                : incomplete ? TestStatus.Inconclusive : TestStatus.Passed;
             return result;
         }, cancellationToken);
     }
@@ -387,6 +401,46 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
     /// <summary>
     /// Simulates various attack vectors to test server resilience.
     /// </summary>
+    private async Task<(string? Tool, string? Argument, ProbeContext? Discovery)> DiscoverStringInputTargetAsync(
+        McpServerConfig serverConfig, CancellationToken cancellationToken)
+    {
+        var response = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList,
+            null, serverConfig.Authentication, cancellationToken);
+        var enumeration = new CatalogEnumerationEvidence();
+        var issues = new List<string>();
+        var identities = new List<string>();
+        string? selectedTool = null;
+        string? selectedArgument = null;
+        var validIdentities = true;
+        await foreach (var tool in BoundedCatalogReader.ReadAsync(response, "tools", CatalogEnumerationLimits.MaximumItems,
+            enumeration, issues, (cursor, token) => _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList,
+                new { cursor }, serverConfig.Authentication, token), cancellationToken))
+        {
+            if (tool.ValueKind != JsonValueKind.Object || !tool.TryGetProperty("name", out var name) ||
+                name.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(name.GetString()))
+            {
+                validIdentities = false;
+                continue;
+            }
+            identities.Add(name.GetString()!);
+            if (selectedTool != null || !ValidationInvocationScope.Includes(ValidationConstants.Methods.ToolsCall, name.GetString()!) ||
+                !tool.TryGetProperty("inputSchema", out var schema) || schema.ValueKind != JsonValueKind.Object ||
+                !schema.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+                continue;
+            foreach (var property in properties.EnumerateObject())
+            {
+                if (property.Value.ValueKind != JsonValueKind.Object || !property.Value.TryGetProperty("type", out var type) ||
+                    type.ValueKind != JsonValueKind.String || !type.ValueEquals("string")) continue;
+                selectedTool = name.GetString();
+                selectedArgument = property.Name;
+                break;
+            }
+        }
+        var complete = enumeration.IsComplete && validIdentities;
+        var bound = ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, identities, complete);
+        return complete && bound ? (selectedTool, selectedArgument, response.ProbeContext) : (null, null, response.ProbeContext);
+    }
+
     public async Task<SecurityTestResult> SimulateAttackVectorsAsync(McpServerConfig serverConfig, IEnumerable<string> attackVectors, CancellationToken cancellationToken = default)
     {
         return await ExecuteValidationAsync<SecurityTestResult>(serverConfig, ValidationMessages.Security.AttackSimulation, async (result, ct) =>
@@ -399,41 +453,12 @@ public class SecurityValidator : BaseValidator<SecurityValidator>, ISecurityVali
 
             try
             {
-                var discoveryResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, ct);
-                discoveryProbeContext = discoveryResponse.ProbeContext;
-
-                if (discoveryResponse.IsSuccess && !string.IsNullOrEmpty(discoveryResponse.RawJson))
-                {
-                     using var doc = JsonDocument.Parse(discoveryResponse.RawJson);
-                     if (doc.RootElement.TryGetProperty("result", out var res) &&
-                         res.TryGetProperty("tools", out var toolsArray) &&
-                         toolsArray.ValueKind == JsonValueKind.Array)
-                     {
-                         foreach(var tool in toolsArray.EnumerateArray())
-                         {
-                             // Find a tool that accepts a string argument
-                             if (tool.TryGetProperty("name", out var nameProp) &&
-                                 tool.TryGetProperty("inputSchema", out var schemaProp) &&
-                                 schemaProp.TryGetProperty("properties", out var props))
-                             {
-                                 foreach(var prop in props.EnumerateObject())
-                                 {
-                                     if(prop.Value.TryGetProperty("type", out var typeProp) &&
-                                        typeProp.GetString() == "string")
-                                     {
-                                         targetTool = nameProp.GetString();
-                                         targetArgument = prop.Name;
-                                         break;
-                                     }
-                                 }
-                             }
-                             if(targetTool != null) break;
-                         }
-                     }
-                }
+                (targetTool, targetArgument, discoveryProbeContext) = await DiscoverStringInputTargetAsync(serverConfig, ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch(Exception ex)
             {
+                ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall, [], false);
                 Logger.LogWarning(ex, "Failed to discover tools for security testing. Security attacks against 'tools/call' will be skipped.");
             }
 

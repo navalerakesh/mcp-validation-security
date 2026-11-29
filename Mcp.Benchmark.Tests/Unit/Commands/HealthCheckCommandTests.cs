@@ -1,6 +1,7 @@
 using FluentAssertions;
 using System.CommandLine;
 using System.Reflection;
+using System.Text.Json;
 using Mcp.Benchmark.CLI;
 using Mcp.Benchmark.CLI.Abstractions;
 using Mcp.Benchmark.CLI.Models;
@@ -225,6 +226,158 @@ public sealed class HealthCheckCommandTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
         var artifact = Directory.GetFiles(sessionContext.StateDirectory, "health-check-results-*.json").Should().ContainSingle().Subject;
         (await File.ReadAllTextAsync(artifact)).Should().Contain("__STDIO_COMMAND_REDACTED__").And.NotContain(stdioCommand);
+    }
+
+    [Theory]
+    [InlineData("health-check", "success")]
+    [InlineData("health-check", "unhealthy")]
+    [InlineData("health-check", "dry-run")]
+    [InlineData("health-check", "usage")]
+    [InlineData("health-check", "timeout")]
+    [InlineData("health-check", "authentication")]
+    [InlineData("discover", "success")]
+    [InlineData("discover", "dry-run")]
+    [InlineData("discover", "usage")]
+    [InlineData("discover", "timeout")]
+    [InlineData("discover", "authentication")]
+    public async Task Cli_JsonOutput_ShouldEmitOnlyTypedResultOrError(string commandName, string outcome)
+    {
+        var session = CreateSessionContext();
+        var validator = new Mock<IMcpValidatorService>(MockBehavior.Strict);
+        if (outcome == "timeout")
+        {
+            validator.Setup(service => service.PerformHealthCheckAsync(It.IsAny<McpServerConfig>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new OperationCanceledException());
+            validator.Setup(service => service.DiscoverServerCapabilitiesAsync(It.IsAny<McpServerConfig>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new OperationCanceledException());
+        }
+        else if (outcome is "success" or "unhealthy")
+        {
+            validator.Setup(service => service.PerformHealthCheckAsync(It.IsAny<McpServerConfig>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HealthCheckResult
+                {
+                    IsHealthy = outcome == "success",
+                    Disposition = outcome == "success" ? HealthCheckDisposition.Healthy : HealthCheckDisposition.Unhealthy
+                });
+            validator.Setup(service => service.DiscoverServerCapabilitiesAsync(It.IsAny<McpServerConfig>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ServerCapabilities { ProtocolVersion = "2025-11-25" });
+        }
+
+        var transport = new Mock<IMcpHttpClient>();
+        var advisor = new Mock<INextStepAdvisor>();
+        var console = new ConsoleOutputService(session);
+        var store = new Mock<ISessionArtifactStore>().Object;
+        var health = new HealthCheckCommand(validator.Object, console, NullLogger<HealthCheckCommand>.Instance,
+            advisor.Object, new ExecutionGovernanceService(), store, transport.Object, session);
+        var discovery = new DiscoverCommand(validator.Object, console, NullLogger<DiscoverCommand>.Instance,
+            advisor.Object, new ExecutionGovernanceService(), store, transport.Object, session);
+        await using var services = new ServiceCollection().AddScoped(_ => health).AddScoped(_ => discovery).BuildServiceProvider();
+        var root = (RootCommand)typeof(Program).GetMethod("CreateRootCommand", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [services])!;
+        var arguments = new List<string> { commandName, "--output-format", "json", "--access", outcome == "authentication" ? "authenticated" : "public" };
+        if (outcome != "usage") arguments.AddRange(["--server", "https://1.1.1.1/mcp"]);
+        if (outcome == "dry-run") arguments.Add("--dry-run");
+        var parsed = root.Parse(arguments.ToArray());
+        parsed.Errors.Should().BeEmpty();
+
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        int exitCode;
+        try
+        {
+            Console.SetOut(output);
+            Console.SetError(errors);
+            exitCode = await parsed.InvokeAsync();
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+        }
+
+        var expectedExit = outcome switch { "usage" => 64, "timeout" => 124, "unhealthy" => 1, "authentication" => 2, _ => 0 };
+        exitCode.Should().Be(expectedExit);
+        if (outcome is "usage" or "timeout" or "authentication")
+        {
+            output.ToString().Should().BeEmpty();
+            using var error = JsonDocument.Parse(errors.ToString());
+            error.RootElement.GetProperty("documentType").GetString().Should().Be("mcpval.cli-error");
+            error.RootElement.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
+        }
+        else
+        {
+            errors.ToString().Should().BeEmpty();
+            using var document = JsonDocument.Parse(output.ToString());
+            var envelope = document.RootElement;
+            envelope.GetProperty("documentType").GetString().Should().Be("mcpval.cli-result");
+            envelope.GetProperty("commandName").GetString().Should().Be(commandName);
+            envelope.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
+            var result = envelope.GetProperty("result");
+            if (outcome == "dry-run")
+                result.GetProperty("dryRun").GetBoolean().Should().BeTrue();
+            else if (commandName == "health-check")
+                result.GetProperty("isHealthy").GetBoolean().Should().Be(outcome == "success");
+            else
+                result.GetProperty("protocolVersion").GetString().Should().Be("2025-11-25");
+        }
+        advisor.Verify(service => service.Render(), Times.Never);
+        if (outcome is "usage" or "dry-run" or "authentication")
+        {
+            validator.VerifyNoOtherCalls();
+            transport.VerifyNoOtherCalls();
+        }
+    }
+
+    [Fact]
+    public async Task JsonHealthAndSessionArtifacts_ShouldUseCanonicalTransportRedaction()
+    {
+        const string canary = "synthetic-private-session-canary";
+        var session = CreateSessionContext();
+        var raw = new HealthCheckResult
+        {
+            IsHealthy = false, Disposition = HealthCheckDisposition.Protected,
+            ProtocolVersion = "2025-11-25", ResponseTimeMs = 12,
+            ErrorMessage = canary, ServerMetadata = new() { ["reflectedCredential"] = canary },
+            InitializationDetails = new()
+            {
+                IsSuccessful = false, Error = canary,
+                Transport = new()
+                {
+                    Headers = new Dictionary<string, string>
+                    {
+                        ["Set-Cookie"] = canary, ["Mcp-Session-Id"] = canary, ["Authorization"] = canary
+                    },
+                    RawContent = canary
+                }
+            }
+        };
+        var validator = new Mock<IMcpValidatorService>();
+        validator.Setup(service => service.PerformHealthCheckAsync(It.IsAny<McpServerConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(raw);
+        var command = new HealthCheckCommand(validator.Object, new ConsoleOutputService(session),
+            NullLogger<HealthCheckCommand>.Instance, new Mock<INextStepAdvisor>().Object,
+            new ExecutionGovernanceService(), new FileSessionArtifactStore(session.StateDirectory, NullLogger<FileSessionArtifactStore>.Instance),
+            new Mock<IMcpHttpClient>().Object, session);
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(output);
+            await command.ExecuteAsync("https://1.1.1.1/mcp", 2000, null, false, null, false, "public",
+                persistenceMode: "session", outputFormat: "json");
+        }
+        finally { Console.SetOut(original); }
+        output.ToString().Should().NotContain(canary);
+        using var document = JsonDocument.Parse(output.ToString());
+        var health = document.RootElement.GetProperty("result");
+        health.GetProperty("disposition").GetString().Should().Be("protected");
+        health.GetProperty("responseTimeMs").GetDouble().Should().Be(12);
+        health.GetProperty("initializationDetails").GetProperty("transport").GetProperty("headers").EnumerateObject().Should().BeEmpty();
+        foreach (var artifact in Directory.GetFiles(session.StateDirectory, "health-check-results-*.json"))
+            (await File.ReadAllTextAsync(artifact)).Should().NotContain(canary);
+        raw.InitializationDetails.Transport!.Headers["Set-Cookie"].Should().Be(canary);
     }
 
     private CliSessionContext CreateSessionContext()

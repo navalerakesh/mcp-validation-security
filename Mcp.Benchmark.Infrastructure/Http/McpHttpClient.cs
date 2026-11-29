@@ -1571,6 +1571,8 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        if (_networkPolicyContext == null)
+            await GovernedRequestPolicyHandler.ValidateInvocationEnvelopeAsync(request, cancellationToken).ConfigureAwait(false);
         if (_httpClient.DefaultRequestHeaders.Any(header => McpAuthenticationHelper.IsRuntimeIdentityHeader(header.Key)))
         {
             throw new InvalidOperationException("Runtime identity headers must use the governed protocol/authentication configuration, not HttpClient defaults.");

@@ -9,6 +9,7 @@ const maximumControlCharacters = 16_384;
 const maximumOutputBytes = 1_048_576;
 const maximumOutputChunkBytes = 4096;
 const maximumRunMs = 120_000;
+export const windowsSupervisorLimits = { maximumOutputBytes, maximumRunMs } as const;
 const startupMs = 10_000;
 const hostCleanupPhaseMs = 5000;
 const cleanupMs = hostCleanupPhaseMs * 3;
@@ -62,6 +63,7 @@ export function startWindowsSupervisedCli(
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
   timeoutMs: number = maximumRunMs,
+  outputByteLimit: number = maximumOutputBytes,
 ): { cancel: () => void; settled: Promise<CliResult>; cleanup: { failed: boolean } } {
   const started = performance.now();
   const cleanup = { failed: false };
@@ -71,7 +73,8 @@ export function startWindowsSupervisedCli(
   });
   if (signal?.aborted) return immediate(124, "CLI operation cancelled before supervision started.");
   const validatedArgs = argumentsSchema.safeParse(args);
-  if (!validatedArgs.success || !Number.isFinite(timeoutMs) || timeoutMs < 1 || !file || file.includes("\0"))
+  if (!validatedArgs.success || !Number.isFinite(timeoutMs) || timeoutMs < 1 || !file || file.includes("\0") ||
+      !Number.isSafeInteger(outputByteLimit) || outputByteLimit < 1 || outputByteLimit > maximumOutputBytes)
     return immediate(64, "Windows supervisor arguments or execution budget are invalid.");
   const budgetMs = Math.min(Math.floor(timeoutMs), maximumRunMs);
   const launchArguments = validatedArgs.data;
@@ -89,8 +92,8 @@ export function startWindowsSupervisedCli(
 
   let resolve!: (result: CliResult) => void;
   const settled = new Promise<CliResult>(accept => { resolve = accept; });
-  const stdout = Buffer.alloc(maximumOutputBytes);
-  const stderr = Buffer.alloc(maximumOutputBytes);
+  const stdout = Buffer.alloc(outputByteLimit);
+  const stderr = Buffer.alloc(outputByteLimit);
   let stdoutBytes = 0;
   let stderrBytes = 0;
   const pending = Buffer.alloc(maximumControlCharacters);
@@ -190,6 +193,10 @@ export function startWindowsSupervisedCli(
       if (decoded.toString("base64") !== frame.data || decoded.length > maximumOutputChunkBytes ||
           stdoutBytes + stderrBytes + decoded.length > maximumOutputBytes)
         throw new Error("Invalid or oversized output.");
+      if (stdoutBytes + stderrBytes + decoded.length > outputByteLimit) {
+        stop(70, "CLI output exceeded the configured byte limit.");
+        return;
+      }
       if (frame.stream === "stdout") { decoded.copy(stdout, stdoutBytes); stdoutBytes += decoded.length; }
       else { decoded.copy(stderr, stderrBytes); stderrBytes += decoded.length; }
       return;

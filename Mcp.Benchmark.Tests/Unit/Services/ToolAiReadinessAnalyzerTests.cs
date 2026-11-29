@@ -345,6 +345,44 @@ public class ToolAiReadinessAnalyzerTests
             finding.RuleId == ValidationFindingRuleIds.AiReadinessEnumCoverageMissing);
     }
 
+    [Theory]
+    [InlineData("actionUrl", "Reference accepted by the operation.", false)]
+    [InlineData("actionPath", "Resource path accepted by the operation.", false)]
+    [InlineData("action", "Dynamic action selected from discovery results.", false)]
+    [InlineData("operationType", "Operation to perform.", true)]
+    public void AnalyzeCatalog_ShouldDistinguishChoiceFieldsFromOpenEndedSelectors(string name, string description, bool expectsChoices)
+    {
+        var schema = JsonSerializer.Serialize(new
+        {
+            type = "object",
+            properties = new Dictionary<string, object>
+            {
+                [name] = new { type = "string", description }
+            }
+        });
+        var analysis = _analyzer.AnalyzeCatalog(
+            [new ToolAiReadinessTarget { Name = "fixture", InputSchema = ParseJsonElement(schema) }], null);
+
+        analysis.Findings.Any(finding => finding.RuleId == ValidationFindingRuleIds.AiReadinessEnumCoverageMissing)
+            .Should().Be(expectsChoices);
+    }
+
+    [Fact]
+    public void AnalyzeCatalog_RelativeReferences_ShouldNotRecommendAbsoluteUriConstraints()
+    {
+        var analysis = _analyzer.AnalyzeCatalog(
+            [new ToolAiReadinessTarget
+            {
+                Name = "fixture",
+                InputSchema = ParseJsonElement("""
+                    {"properties":{"resourceUrl":{"type":"string","description":"A relative reference under the resource root."}}}
+                    """)
+            }], null);
+
+        analysis.Findings.Single(finding => finding.RuleId == ValidationFindingRuleIds.AiReadinessFormatHintMissing)
+            .Recommendation.Should().Contain("uri-reference").And.Contain("only for absolute URIs");
+    }
+
     [Fact]
     public void AnalyzeCatalog_WithSinceAndUntilParameters_ShouldRecommendFormatHints()
     {

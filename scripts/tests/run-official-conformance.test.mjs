@@ -1,16 +1,27 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
   buildEvidenceDocument,
   collectOfficialScenarios,
   loadConformancePin,
+  parseArguments,
   verifyDependencyLock
 } from '../run-official-conformance.mjs';
 
 const timestamp = '2026-11-05T12-00-00-000Z';
+
+test('companion rejects unsupported credential options and duplicate targets without echoing values', () => {
+  for (const option of ['--token', '--header', '--unknown', '--__proto__']) {
+    assert.throws(() => parseArguments([option, 'private-input-canary']), error =>
+      /Unsupported companion option/.test(error.message) && !error.message.includes('private-input-canary'));
+  }
+  assert.throws(() => parseArguments(['--url', 'https://first.invalid/mcp', '--url', 'https://second.invalid/mcp']),
+    /Duplicate companion option/);
+  assert.deepEqual(parseArguments(['--url', 'https://owned.invalid/mcp', '--output', 'result.json']),
+    { url: 'https://owned.invalid/mcp', output: 'result.json' });
+});
 
 function check(id) {
   return {
@@ -31,7 +42,7 @@ async function writeScenario(root, scenarioId, suffix = '') {
 
 test('collectOfficialScenarios wraps the complete frozen server set', async () => {
   const pin = await loadConformancePin();
-  const root = await mkdtemp(join(tmpdir(), 'mcpval-conformance-test-'));
+  const root = await mkdtemp(join(process.cwd(), '.mcpval-conformance-test-'));
   try {
     for (const scenarioId of pin.requirementSet.requiredServerScenarios) {
       await writeScenario(root, scenarioId);
@@ -72,7 +83,7 @@ test('collectOfficialScenarios wraps the complete frozen server set', async () =
 
 test('collectOfficialScenarios rejects duplicate scenario outputs', async () => {
   const pin = await loadConformancePin();
-  const root = await mkdtemp(join(tmpdir(), 'mcpval-conformance-test-'));
+  const root = await mkdtemp(join(process.cwd(), '.mcpval-conformance-test-'));
   try {
     const scenarioId = pin.requirementSet.requiredServerScenarios[0];
     await writeScenario(root, scenarioId);

@@ -77,8 +77,13 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
                     var clauses = variant.Clauses;
                     if (SchemaInspectionContext.HasType(clauses, "string"))
                     {
-                        var looksEnumerated = clauses.Any(clause => LooksLikeEnumeratedChoice(property.Key, clause));
                         var looksStructured = clauses.Any(clause => LooksLikeStructuredFormatValue(property.Key, clause));
+                        var dynamicChoice = HasSemanticMarker(property.Key, ScoringConstants.AiDynamicChoiceMarkers, splitCamelCase: true) ||
+                            clauses.Any(clause =>
+                                HasSemanticMarker(GetSchemaText(clause, "description"), ScoringConstants.AiDynamicChoiceMarkers, splitCamelCase: false) ||
+                                HasSemanticMarker(GetSchemaText(clause, "title"), ScoringConstants.AiDynamicChoiceMarkers, splitCamelCase: false));
+                        var looksEnumerated = !looksStructured && !dynamicChoice &&
+                            clauses.Any(clause => LooksLikeEnumeratedChoice(property.Key, clause));
                         var hasConstraint = clauses.Any(clause => clause.TryGetProperty("enum", out _) ||
                             clause.TryGetProperty("pattern", out _) || clause.TryGetProperty("format", out _));
                         vague |= !hasConstraint && !clauses.Any(HasSemanticGuidance) && !looksEnumerated && !looksStructured;
@@ -136,7 +141,7 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
                 ValidationFindingSeverity.Low,
                 tool.Name,
                 $"Tool '{tool.Name}': {enumCoverageMissingParams}/{paramCount} string parameters look like fixed-choice fields but do not declare enum/const choices",
-                "Use enum, const, oneOf, or anyOf so agents can choose from explicit valid values instead of guessing.");
+                "For genuinely fixed choices, use enum, const, oneOf, or anyOf. For open-ended selectors, document how valid values are discovered instead of inventing a closed set.");
 
             AddFindingIfAny(
                 findings,
@@ -145,7 +150,7 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
                 ValidationFindingSeverity.Low,
                 tool.Name,
                 $"Tool '{tool.Name}': {formatHintMissingParams}/{paramCount} string parameters look like structured values but do not declare format/pattern hints",
-                "Add format or pattern metadata for URLs, URIs, dates, email addresses, UUIDs, and similar structured strings.");
+                "Document accepted value forms before adding format or pattern metadata for dates, email addresses, UUIDs, or resource identifiers. Use uri-reference when relative URI references are accepted, uri only for absolute URIs, and patterns only when they preserve the actual accepted grammar.");
 
             if (!incomplete)
             {
@@ -506,8 +511,8 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
 
     private static bool LooksLikeEnumeratedChoice(string propertyName, JsonElement propertySchema)
     {
-        return HasSemanticMarker(propertyName, ScoringConstants.AiEnumeratedChoiceMarkers, splitCamelCase: true) ||
-               HasSemanticMarker(GetSchemaText(propertySchema, "title"), ScoringConstants.AiEnumeratedChoiceMarkers, splitCamelCase: false);
+        return HasSemanticMarker(propertyName, ScoringConstants.AiEnumeratedChoiceMarkers, splitCamelCase: true, lastTokenOnly: true) ||
+               HasSemanticMarker(GetSchemaText(propertySchema, "title"), ScoringConstants.AiEnumeratedChoiceMarkers, splitCamelCase: false, lastTokenOnly: true);
     }
 
     private static bool LooksLikeStructuredFormatValue(string propertyName, JsonElement propertySchema)
@@ -516,7 +521,7 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
                HasSemanticMarker(GetSchemaText(propertySchema, "title"), ScoringConstants.AiStructuredFormatMarkers, splitCamelCase: false);
     }
 
-    private static bool HasSemanticMarker(string? value, IReadOnlyCollection<string> markers, bool splitCamelCase)
+    private static bool HasSemanticMarker(string? value, IReadOnlyCollection<string> markers, bool splitCamelCase, bool lastTokenOnly = false)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -542,9 +547,10 @@ public sealed class ToolAiReadinessAnalyzer : IToolAiReadinessAnalyzer
             normalized.Append(character);
         }
 
-        return normalized.ToString()
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(token => markers.Contains(token, StringComparer.OrdinalIgnoreCase));
+        var tokens = normalized.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return lastTokenOnly
+            ? tokens.Length > 0 && markers.Contains(tokens[^1], StringComparer.OrdinalIgnoreCase)
+            : tokens.Any(token => markers.Contains(token, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool HasMeaningfulText(string? value)

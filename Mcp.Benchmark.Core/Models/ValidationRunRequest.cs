@@ -16,6 +16,12 @@ public sealed class ValidationRunRequest
             ToolScenarioInputs.CaptureScenarios(tools);
         if (configuration.Validation?.Categories?.PromptTesting is { } prompts)
             ToolScenarioInputs.CapturePromptScenarios(prompts);
+        if (configuration.Validation?.Categories is { } categories)
+        {
+            InvocationSelection.Capture(categories.ToolTesting.SpecificTools);
+            InvocationSelection.Capture(categories.PromptTesting.SpecificPrompts);
+            InvocationSelection.Capture(categories.ResourceTesting.SpecificResources);
+        }
         if (conformanceEvidenceJson != null && (conformanceEvidenceJson.Length > OfficialConformanceContract.MaximumEvidenceBytes ||
             Encoding.UTF8.GetByteCount(conformanceEvidenceJson) > OfficialConformanceContract.MaximumEvidenceBytes))
             throw new ArgumentException("Conformance evidence exceeds the admitted byte limit.", nameof(conformanceEvidenceJson));

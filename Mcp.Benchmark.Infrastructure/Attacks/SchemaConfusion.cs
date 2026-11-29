@@ -43,6 +43,8 @@ public class SchemaConfusion : BaseAttackVector
             new { name = toolName, arguments = new[] { "invalid", "array" } }, 
             serverConfig.Authentication, cancellationToken);
 
+        if (UnavailableProbe(response) is { } unavailable) return unavailable;
+
         // Analysis
         if (response.StatusCode == 500)
         {

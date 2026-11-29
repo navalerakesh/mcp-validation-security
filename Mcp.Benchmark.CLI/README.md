@@ -33,7 +33,44 @@ Transport support is intentionally command-specific: `validate` and `health-chec
 
 Default performance scope is client-observable catalog latency, concurrent requests and throughput, not an application workload SLA or capacity-limit guarantee. Target memory, buffer-overflow and resource-exhaustion qualification are explicit additional requirements (`testMemoryUsage`, `testBufferOverflow`, `testResourceExhaustion` default to false). Selecting them in a comprehensive request currently fails closed because the required operator-owned observer or isolated stress harness is unavailable. Generic load measurement never selects and invokes an advertised application tool.
 
+Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` retains count-based catalog probing; an explicitly configured value from 1 through 3600 requests duration-based measurement. Duration mode does not restart calibration rounds or override request, concurrency, per-request, or whole-run limits. If cancellation or an exhausted request budget prevents the requested interval, retained observations do not earn completed-duration credit. Inspect the recorded measurement policy and actual duration rather than interpreting either mode as application throughput.
+
 `validate --conformance-results <wrapper.json>` imports pinned official conformance evidence through the Core importer contract. Provider assurance additionally requires `--provider-harness <manifest.json>`, `--provider-authorization-key <public-key.pem>`, and `--sign-attestation`; the P-256-signed authorization and prior-run harness, target, protocol revision, dry-run execution-plan digest, repeated receipts, and internally produced current run must all verify. Repeatable `--extension <id>` selections flow through the existing applicability resolver; they do not create extension-specific top-level commands. Core, security, operations, extensions, clients, and external conformance remain independent typed assessments.
+
+### Opt-in External Collection
+
+The fixed companion assets are embedded in the CLI assembly, including single-file downloads and containers. Collection verifies those bytes before extracting them into its private invocation workspace. Planning requires neither adjacent script files nor Node; execution still requires the separately installed optional Node/npm runtime. The minimal container does not include that runtime.
+
+`validate --collect-conformance <operator-config.json>` is mutually exclusive with
+`--conformance-results`. It requires admitted Standard/Elevated mode and an explicit
+output directory. Comprehensive identity prerequisites are verified **before**
+collection. Dry runs only validate configuration and display the plan; ordinary
+native validation never launches Node or downloads packages.
+
+Use the [nonsecret adapter configuration](../scripts/conformance-adapter/README.md):
+exact target, optionally the independently reserved `--validation-id`, explicit
+authentication intentions for every pinned scenario, bounded limits, and only
+target-bound credential environment/CA file references. No token values belong
+in the configuration. Restricted native operation selections, custom inputs and
+disabled tool/prompt/resource operation flags are unsupported with collection;
+the official suite cannot silently broaden that authority.
+
+Node/npm is an **optional runtime prerequisite**, not a build or native-validation
+requirement. `MCPVAL_NODE_PATH`, when set, must be an existing absolute executable
+path; invalid explicit paths never fall back. The CLI executes only a packaged
+adapter whose code, manifest, lock and original pin match embedded trusted
+digests. An unpinned adapter is unavailable, not implicitly trusted. Explicit
+collection performs bounded pinned package setup; setup traffic is separate
+from target request counts but shares invocation cancellation/deadline.
+
+The plan/audit records the requested external cap and effective split: at least
+one native attempt is reserved, observed external attempts are subtracted from
+the total, and native execution receives the positive remainder. Adapter counts
+stay separate from native telemetry. Accepted wrappers are retained unchanged
+as hashed audit subjects in the atomic per-run artifact bundle, including
+incomplete/nonzero outcomes. Failure/cancellation cannot produce success.
+Minimal child environments and best-effort process-tree termination are not an
+OS sandbox or proof of descendant cleanup.
 
 ## Comprehensive Admission
 
@@ -130,6 +167,18 @@ Arguments are not execution permission: Safe mode remains non-executing. Standar
 
 Non-null `ExpectedResult`, `ExpectError: true`, unavailable/null `Parameters`, duplicate names, and combining custom inputs with `SpecificTools` are rejected. Custom performance scenarios remain unsupported. Positive success requires a completed, schema-valid, non-error response; protocol-valid errors do not satisfy a positive scenario. Unplanned client input requests remain incomplete.
 
+> **Execution compatibility change:** A nonempty tool or prompt `CustomScenarios` list now selects only those exact operations and inputs. Other discovered operations remain in the catalog but are not invoked. Existing configurations that relied on generated invocations of other tools must explicitly opt into their intended scope rather than relying on that fallback.
+
+`SpecificTools`, `SpecificPrompts`, and `SpecificResources` select exact, case-sensitive invocation identities (resource selection uses URIs). Empty selections without custom scenarios retain the existing catalog-wide behavior. Restricted selections require complete catalog enumeration and one matching entry for every requested identity before native execution. Missing, duplicate, malformed, or incomplete selection evidence cannot earn execution credit. Inspection retains unselected catalog entries; their execution is skipped, so a narrower selection does not establish whole-catalog execution coverage.
+
+The selection is also enforced at HTTP and STDIO dispatch, including raw/structured requests and continuation attempts. Explicit tool/prompt arguments cannot be replaced with generated or negative-test arguments at that boundary. Ambiguous raw envelopes are blocked under restricted selections rather than risking an unselected invocation. This can leave active malformed-message checks incomplete; do not describe a restricted assessment as comprehensive acceptance without the required evidence.
+
+Every invocation producer, including security probes, must bind the complete selection to an unambiguous catalog before dispatch. Missing or conflicting catalog binding invalidates that selected scope for the run; a later fetch does not silently restore authority. Start a new reviewed run after correcting the prerequisites. Local policy denials and unavailable responses are not successful input sanitization or evidence that a target blocked an attack.
+
+`TestParameterValidation` can send tool calls; disabling `TestToolExecution` alone does not make those tests static. Disable both flags for metadata-only tool inspection. Selection never upgrades Safe mode or grants permission through a tool annotation.
+
+Extension collection respects resource category admission: disabling resource discovery disables passive Skills listing; disabling resource reading disables Apps/Skills content reads. Skills content still requires explicit extension selection and admitted Standard/Elevated execution. Extension advertisement alone cannot override those category choices. Discovered extension traffic remains subject to the same outbound limits and exact resource selection.
+
 For authorized modern (`2026-07-28`) targets, an explicit scenario may include `ClientInputRounds`:
 
 ```json
@@ -181,6 +230,19 @@ Prompt scenarios use `validation.categories.prompts.CustomScenarios`, with `Prom
 Execution plans and audits distinguish stage-level known request demand from unknown target-dependent expansion and the enforced actual-attempt limit. Explicit argument/reply rounds provide known work; auth, pagination, retries, extension reads and load generation are not assigned invented totals.
 
 `config-schema --commands` emits versioned command metadata from the same definitions used by execution and help, without reading target configuration or constructing a host. It separates root-only and inherited options, includes argument arity and multiple-values-per-token behavior, and never exports secret defaults. The parser remains authoritative; see the [command manifest schema](../docs/Schemas/mcpval-command-manifest.schema.json).
+
+## Machine-Readable Command Output
+
+`validate`, `health-check`, and `discover` accept `--output-format json`. Successful command execution writes one `mcpval.cli-result` envelope to stdout with `documentSchemaVersion`, `commandName`, `exitCode`, and an object-valued `result`. Health returns the native health result, discovery returns native server capabilities, and dry runs return the execution plan without contacting the target.
+
+```bash
+mcpval health-check --server https://example.test/mcp --access public --output-format json
+mcpval discover --server https://example.test/mcp --access public --output-format json
+```
+
+An unhealthy health result still has a typed result and exit `1`; it is not a command-runtime exception. Usage, missing authentication prerequisites, timeout, and runtime failures emit `mcpval.cli-error` on stderr, with no success envelope. Check the numeric exit and document identity rather than parsing human prose. Health and discovery are bounded probes, not assurance results or certification; target-provided fields remain untrusted data.
+
+The default human presentation is unchanged. Discovery's existing `--format json|yaml|table` controls human-mode capability presentation, which may include headings and progress text. Use `--output-format json` for the clean machine envelope; it takes precedence over presentation formatting.
 
 ## Local Development
 

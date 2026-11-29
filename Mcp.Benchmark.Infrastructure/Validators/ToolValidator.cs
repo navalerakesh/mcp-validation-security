@@ -51,6 +51,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     public async Task<ToolTestResult> ValidateToolDiscoveryAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
+        var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Discovery", async (result, ct) =>
         {
             var capabilitySnapshot = config.CapabilitySnapshot;
@@ -366,13 +367,20 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 return result;
             }
 
+            var selectionResolved = selection.MatchesCompleteCatalog(toolsList.Select(tool => tool.Name), paginationFetch.IsComplete);
+            selectionResolved &= ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall,
+                toolsList.Select(tool => tool.Name), paginationFetch.IsComplete);
+            if (!selectionResolved)
+                result.Issues.Add("Tool invocation selection requires a complete catalog with one entry for every selected identity; no tool was invoked.");
+
             // Validate each tool and apply static content safety analysis
             foreach (var tool in toolsList)
             {
                 var toolResult = explicitArguments.ContainsKey(tool.Name) && toolsList.Count(candidate => candidate.Name == tool.Name) != 1
                     ? new IndividualToolResult { ToolName = tool.Name, Status = TestStatus.Inconclusive,
                         Issues = ["Explicit tool arguments could not be bound to one unambiguous catalog entry."] }
-                    : await ValidateIndividualToolAsync(serverConfig, tool, config, explicitArguments, ct);
+                    : await ValidateIndividualToolAsync(serverConfig, tool, config, explicitArguments, ct,
+                        selectionResolved && selection.Includes(tool.Name), selectionResolved);
                 result.ToolResults.Add(toolResult);
                 ct.ThrowIfCancellationRequested();
                 ApplyGuidelineFindings(result, tool, toolResult, config.CapabilitySnapshot);
@@ -419,7 +427,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
             return result;
         }, cancellationToken);
-        RetainExplicitScenarioObligations(completed, explicitArguments);
+        RetainSelectedScenarioObligations(completed, selection);
         return completed;
     }
 
@@ -463,7 +471,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     }
 
     private async Task<IndividualToolResult> ValidateIndividualToolAsync(McpServerConfig serverConfig, ToolInfo tool, ToolTestingConfig config,
-        IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments, CancellationToken ct)
+        IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments, CancellationToken ct,
+        bool invocationSelected = true, bool selectionResolved = true)
     {
         var result = new IndividualToolResult
         {
@@ -513,6 +522,16 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 result.Issues.Add("Tool header annotation inspection is incomplete under the bounded schema policy; invocation was not attempted.");
                 return result;
             }
+        }
+
+        if (!invocationSelected)
+        {
+            result.Status = !result.MetadataValid ? TestStatus.Failed : selectionResolved ? TestStatus.Skipped : TestStatus.Inconclusive;
+            result.ExecutionSuccessful = false;
+            result.Issues.Add(selectionResolved
+                ? "Tool metadata was inspected; invocation is outside the selected identities."
+                : "Tool invocation selection could not be bound to a complete, unambiguous catalog.");
+            return result;
         }
 
         if (!config.TestToolExecution && !config.TestParameterValidation)
@@ -1308,6 +1327,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     public async Task<ToolTestResult> ValidateToolExecutionAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
+        var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Execution", async (result, ct) =>
         {
             // Discover tools first
@@ -1350,6 +1370,12 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 return result;
             }
 
+            var selectionResolved = selection.MatchesCompleteCatalog(tools.Select(tool => tool.Name), pagination.IsComplete);
+            selectionResolved &= ValidationInvocationScope.BindCatalog(ValidationConstants.Methods.ToolsCall,
+                tools.Select(tool => tool.Name), pagination.IsComplete);
+            if (!selectionResolved)
+                result.Issues.Add("Tool invocation selection requires a complete catalog with one entry for every selected identity; no tool was invoked.");
+
             // Execute each tool with schema-aware safe payloads
             foreach (var tool in tools)
             {
@@ -1361,6 +1387,16 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     MetadataValid = true
                 };
                 result.ToolResults.Add(toolResult);
+
+                if (!selectionResolved || !selection.Includes(tool.Name) || !config.TestToolExecution && !config.TestParameterValidation)
+                {
+                    toolResult.Status = selectionResolved ? TestStatus.Skipped : TestStatus.Inconclusive;
+                    toolResult.ExecutionSuccessful = false;
+                    toolResult.Issues.Add(selectionResolved
+                        ? "Tool invocation was not selected or execution was disabled."
+                        : "Tool invocation selection could not be bound to a complete, unambiguous catalog.");
+                    continue;
+                }
 
                 if (explicitArguments.ContainsKey(tool.Name))
                 {
@@ -1460,23 +1496,23 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     ? TestStatus.AuthRequired : TestStatus.Inconclusive;
             return result;
         }, cancellationToken);
-        RetainExplicitScenarioObligations(completed, explicitArguments);
+        RetainSelectedScenarioObligations(completed, selection);
         return completed;
     }
 
-    private static void RetainExplicitScenarioObligations(ToolTestResult result, IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments)
+    private static void RetainSelectedScenarioObligations(ToolTestResult result, InvocationSelection selection)
     {
-        foreach (var name in explicitArguments.Keys)
+        foreach (var name in selection.Identities)
             if (!result.DiscoveredToolNames.Contains(name, StringComparer.Ordinal) || !result.ToolResults.Any(tool => tool.ToolName == name))
                 result.ToolResults.Add(new IndividualToolResult
                 {
                     ToolName = name, ExecutionSuccessful = false,
                     Status = result.Status is TestStatus.AuthRequired or TestStatus.Cancelled or TestStatus.Error ? result.Status : TestStatus.Inconclusive,
-                    Issues = ["The requested explicit tool scenario was not executed; discovery or invocation evidence is unavailable."]
+                    Issues = ["The selected tool was not executed; discovery or invocation evidence is unavailable."]
                 });
-        if (explicitArguments.Count == 0 || result.Status != TestStatus.Passed) return;
+        if (!selection.IsRestricted || result.Status != TestStatus.Passed) return;
         result.Status = DetermineAggregateToolStatus(result.ToolResults, result.ToolsTestFailed);
-        if (result.Status == TestStatus.Passed && result.ToolResults.Any(tool => explicitArguments.ContainsKey(tool.ToolName) && tool.Status == TestStatus.Skipped))
+        if (result.Status == TestStatus.Passed && result.ToolResults.Any(tool => selection.Includes(tool.ToolName) && tool.Status == TestStatus.Skipped))
             result.Status = TestStatus.Skipped;
     }
 

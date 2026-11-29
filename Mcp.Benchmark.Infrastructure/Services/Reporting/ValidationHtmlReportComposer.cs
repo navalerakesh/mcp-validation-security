@@ -131,6 +131,11 @@ internal sealed class ValidationHtmlReportComposer
         sb.AppendLine("      <section class=\"section\" aria-labelledby=\"official-conformance-title\">");
         sb.AppendLine($"<details class=\"report-section\" open>{RenderDisclosureSummary("Official conformance", headingId: "official-conformance-title")}");
         sb.AppendLine("        <p>Imported official conformance evidence is provenance-verified separately and does not change the core score or trust level.</p>");
+        if (assessment.Adapter is { } adapter)
+        {
+            sb.AppendLine($"        <p><strong>Adapted execution:</strong> <code>{Encode(adapter.Id)}@{Encode(adapter.Revision)}</code>. This is not untouched upstream execution.</p>");
+            sb.AppendLine($"        <p>Adapter code SHA-256: <code>{Encode(adapter.CodeSha256)}</code>. Collection run: <code>{Encode(adapter.ValidationId)}</code>. External requests observed: {adapter.Observed.Requests}; these are separate from native validator measurements.</p>");
+        }
         sb.AppendLine("        <div class=\"table-shell\"><table class=\"data-table\"><thead><tr><th scope=\"col\">Verification</th><th scope=\"col\">Runner</th><th scope=\"col\">Requirement Set</th><th scope=\"col\">Runner Successes</th><th scope=\"col\">Credited Passes</th><th scope=\"col\">Failures</th><th scope=\"col\">Warnings</th><th scope=\"col\">Skipped</th><th scope=\"col\">Conflicts</th></tr></thead><tbody>");
         sb.AppendLine($"          <tr><td>{Encode(assessment.VerificationStatus.ToString())}</td><td><code>{Encode($"{assessment.Runner.PackageName}@{assessment.Runner.Version}")}</code></td><td><code>{Encode(assessment.RequirementSet.Revision)}</code></td><td>{assessment.Passed}</td><td>{assessment.CreditedPassed}</td><td>{assessment.Failed}</td><td>{assessment.Warnings}</td><td>{assessment.Skipped}</td><td>{assessment.Conflicts.Count}</td></tr>");
         sb.AppendLine("        </tbody></table></div>");
@@ -301,7 +306,7 @@ internal sealed class ValidationHtmlReportComposer
         sb.AppendLine("      <section class=\"assessment-section\" id=\"evidence-and-actions\" aria-labelledby=\"evidence-and-actions-title\">");
         sb.AppendLine($"        <details class=\"report-section\" open>{RenderDisclosureSummary("Coverage", headingId: "evidence-and-actions-title")}");
         sb.AppendLine($"        <p>Core required claims: {assurance.Assessments.CoreConformance.SatisfiedRequiredClaims} satisfied of {assurance.Assessments.CoreConformance.RequiredClaims} recorded.</p>");
-        sb.AppendLine($"        <p>Recorded coverage declarations: {assurance.EvidenceSummary.Covered} covered of {assurance.EvidenceSummary.ApplicableDeclarations} applicable; {assurance.EvidenceSummary.TotalDeclarations} total.</p>");
+        sb.AppendLine($"        <p>Baseline coverage declarations: {assurance.EvidenceSummary.Covered} covered of {assurance.EvidenceSummary.ApplicableDeclarations} applicable; {assurance.EvidenceSummary.TotalDeclarations} total.</p>");
         sb.AppendLine(RenderDomainEvidenceMatrix(document.DomainSummaries));
         sb.AppendLine($"        <details class=\"assessment-reference\">{RenderDisclosureSummary("Outcome counts and eligibility reasons")}");
         sb.AppendLine("        <table class=\"data-table data-table--outcomes\" id=\"claim-outcomes\"><caption>Recorded claim outcomes</caption><thead><tr><th scope=\"col\">Outcome</th><th scope=\"col\">Count</th></tr></thead><tbody>");

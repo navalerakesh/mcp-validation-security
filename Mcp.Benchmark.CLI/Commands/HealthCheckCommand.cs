@@ -10,6 +10,7 @@ using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Resources;
 using Mcp.Benchmark.Core.Services;
 using Microsoft.Extensions.Logging;
+using static Mcp.Benchmark.CLI.Utilities.StructuredCommandOutput;
 
 namespace Mcp.Benchmark.CLI;
 
@@ -69,8 +70,11 @@ public class HealthCheckCommand(
         bool? confirmElevatedRisk = null,
         string[]? allowedOrigins = null,
         string? protocolEra = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? outputFormat = null)
     {
+        var structuredOutput = string.Equals(outputFormat, "json", StringComparison.OrdinalIgnoreCase);
+        _consoleOutput.SetStructuredOutput(structuredOutput);
         _nextStepAdvisor.Reset();
         var targetEndpoint = server;
 
@@ -118,6 +122,8 @@ public class HealthCheckCommand(
                     interactive,
                     targetEndpoint))
             {
+                if (structuredOutput)
+                    WriteStructuredError("AUTHENTICATION_REQUIRED", "authentication", "Authentication prerequisites are missing.", 2, retryable: false);
                 Environment.ExitCode = 2;
                 return;
             }
@@ -140,7 +146,8 @@ public class HealthCheckCommand(
                 throw new CliUsageException(CommandConnectionHelper.BuildExecutionErrorMessage(executionPlan.ValidationErrors));
             }
 
-            CommandConnectionHelper.DisplayExecutionPlan(_consoleOutput, executionPlan);
+            if (!structuredOutput)
+                CommandConnectionHelper.DisplayExecutionPlan(_consoleOutput, executionPlan);
 
             if (executionPlan.DryRun)
             {
@@ -151,6 +158,8 @@ public class HealthCheckCommand(
                 }
 
                 _consoleOutput.WriteSuccess("Dry run complete. No requests were sent.");
+                if (structuredOutput)
+                    WriteStructuredResult("health-check", 0, executionPlan);
                 Environment.ExitCode = 0;
                 return;
             }
@@ -202,9 +211,13 @@ public class HealthCheckCommand(
 
             // Set exit code based on health check result
             Environment.ExitCode = result.IsHealthy ? 0 : 1;
+            if (structuredOutput)
+                WriteStructuredResult("health-check", Environment.ExitCode, result.CloneWithoutSecrets());
         }
         catch (CliExceptionBase cliEx)
         {
+            if (structuredOutput)
+                WriteStructuredError(cliEx.ErrorCode, cliEx is CliUsageException ? "usage" : "operation", cliEx.Message, cliEx.ExitCode, cliEx.IsTransient);
             _consoleOutput.WriteError(cliEx.Message);
             _consoleOutput.WriteSessionLogHint("Health-check log");
             _nextStepAdvisor.SuggestSessionLogReview("Health-check log");
@@ -213,6 +226,8 @@ public class HealthCheckCommand(
         }
         catch (OperationCanceledException)
         {
+            if (structuredOutput)
+                WriteStructuredError("HEALTH_CHECK_TIMEOUT", "timeout", ValidationMessages.Errors.TimeoutOccurred, 124, retryable: true);
             _consoleOutput.WriteError(ValidationMessages.Errors.TimeoutOccurred);
             _consoleOutput.WriteSessionLogHint("Health-check log");
             _nextStepAdvisor.SuggestSessionLogReview("Health-check log");
@@ -221,6 +236,8 @@ public class HealthCheckCommand(
         }
         catch (Exception ex)
         {
+            if (structuredOutput)
+                WriteStructuredError("HEALTH_CHECK_RUNTIME_INTEGRITY", "runtime", ValidationMessages.Errors.UnexpectedError, AssuranceExitCodeMapper.RuntimeIntegrityFailure, retryable: false);
             _consoleOutput.WriteError($"{ValidationMessages.Errors.UnexpectedError}: {ex.Message}");
             _consoleOutput.WriteSessionLogHint("Health-check log");
             _nextStepAdvisor.SuggestSessionLogReview("Health-check log");
@@ -233,7 +250,8 @@ public class HealthCheckCommand(
         }
         finally
         {
-            _nextStepAdvisor.Render();
+            if (!structuredOutput)
+                _nextStepAdvisor.Render();
         }
     }
 
@@ -260,7 +278,7 @@ public class HealthCheckCommand(
         {
             timestamp = DateTimeOffset.UtcNow,
             server = serverConfig,
-            result,
+            result = result.CloneWithoutSecrets(),
             verbose
         };
 
@@ -364,8 +382,11 @@ public class DiscoverCommand
         bool? confirmElevatedRisk = null,
         string[]? allowedOrigins = null,
         string? protocolEra = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? outputFormat = null)
     {
+        var structuredOutput = string.Equals(outputFormat, "json", StringComparison.OrdinalIgnoreCase);
+        _consoleOutput.SetStructuredOutput(structuredOutput);
         _nextStepAdvisor.Reset();
         var targetEndpoint = server;
         try
@@ -412,6 +433,8 @@ public class DiscoverCommand
                     interactive,
                     targetEndpoint))
             {
+                if (structuredOutput)
+                    WriteStructuredError("AUTHENTICATION_REQUIRED", "authentication", "Authentication prerequisites are missing.", 2, retryable: false);
                 Environment.ExitCode = 2;
                 return;
             }
@@ -434,7 +457,8 @@ public class DiscoverCommand
                 throw new CliUsageException(CommandConnectionHelper.BuildExecutionErrorMessage(executionPlan.ValidationErrors));
             }
 
-            CommandConnectionHelper.DisplayExecutionPlan(_consoleOutput, executionPlan);
+            if (!structuredOutput)
+                CommandConnectionHelper.DisplayExecutionPlan(_consoleOutput, executionPlan);
 
             if (executionPlan.DryRun)
             {
@@ -445,6 +469,8 @@ public class DiscoverCommand
                 }
 
                 _consoleOutput.WriteSuccess("Dry run complete. No requests were sent.");
+                if (structuredOutput)
+                    WriteStructuredResult("discover", 0, executionPlan);
                 Environment.ExitCode = 0;
                 return;
             }
@@ -478,9 +504,13 @@ public class DiscoverCommand
             PersistAuditManifest("discover", executionPlan, artifactPaths);
 
             Environment.ExitCode = 0;
+            if (structuredOutput)
+                WriteStructuredResult("discover", 0, capabilities);
         }
         catch (CliExceptionBase cliEx)
         {
+            if (structuredOutput)
+                WriteStructuredError(cliEx.ErrorCode, cliEx is CliUsageException ? "usage" : "operation", cliEx.Message, cliEx.ExitCode, cliEx.IsTransient);
             _consoleOutput.WriteError(cliEx.Message);
             _consoleOutput.WriteSessionLogHint("Discovery log");
             _nextStepAdvisor.SuggestSessionLogReview("Discovery log");
@@ -489,6 +519,8 @@ public class DiscoverCommand
         }
         catch (OperationCanceledException)
         {
+            if (structuredOutput)
+                WriteStructuredError("DISCOVERY_TIMEOUT", "timeout", ValidationMessages.Errors.TimeoutOccurred, 124, retryable: true);
             _consoleOutput.WriteError(ValidationMessages.Errors.TimeoutOccurred);
             _consoleOutput.WriteSessionLogHint("Discovery log");
             _nextStepAdvisor.SuggestSessionLogReview("Discovery log");
@@ -497,6 +529,8 @@ public class DiscoverCommand
         }
         catch (Exception ex)
         {
+            if (structuredOutput)
+                WriteStructuredError("DISCOVERY_RUNTIME_INTEGRITY", "runtime", ValidationMessages.Errors.UnexpectedError, AssuranceExitCodeMapper.RuntimeIntegrityFailure, retryable: false);
             _consoleOutput.WriteError($"{ValidationMessages.Errors.UnexpectedError}: {ex.Message}");
             _consoleOutput.WriteSessionLogHint("Discovery log");
             _nextStepAdvisor.SuggestSessionLogReview("Discovery log");
@@ -509,7 +543,8 @@ public class DiscoverCommand
         }
         finally
         {
-            _nextStepAdvisor.Render();
+            if (!structuredOutput)
+                _nextStepAdvisor.Render();
         }
     }
 
