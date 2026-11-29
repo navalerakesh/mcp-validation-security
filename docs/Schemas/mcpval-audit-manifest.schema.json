@@ -26,6 +26,30 @@
     "certificateEligibility"
   ],
   "properties": {
+    "invocationSelections": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["method", "identities", "explicitInputsOnly"],
+        "properties": {
+          "method": { "enum": ["tools/call", "prompts/get", "resources/read", "resources/subscribe", "resources/unsubscribe"] },
+          "identities": {
+            "type": "array", "minItems": 1, "maxItems": 4096, "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+          },
+          "explicitInputsOnly": { "type": "boolean" },
+          "inputsSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+        },
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": { "properties": { "explicitInputsOnly": { "const": true } } },
+            "then": { "required": ["inputsSha256"], "properties": { "inputsSha256": { "type": "string" } } }
+          }
+        ]
+      }
+    },
     "configurationSources": {
       "type": "array",
       "items": {
@@ -42,7 +66,7 @@
       }
     },
     "documentType": { "const": "mcpval.audit-manifest" },
-    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0"] },
+    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0"] },
     "runTerminationOutcome": { "enum": [null, "succeeded", "inconclusive", "cancelled", "error"] },
     "recommendedExitCode": { "type": ["integer", "null"], "minimum": 0 },
     "timestampUtc": { "type": "string", "format": "date-time" },

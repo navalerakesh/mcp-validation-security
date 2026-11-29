@@ -18,13 +18,12 @@ public static class ControlledIdentityEvidenceVerifier
                 admission.RouteIdentitySha256, admission.ObserverId, assessedAt).AdmittedContract == null)
             throw new InvalidDataException("Identity matrix admission is invalid.");
         var document = SignedControlledEvidenceReader.Read<ControlledIdentityEvidenceDocument>(json, trustedObserverPublicKeyPem,
-            ControlledIdentityEvidenceDocument.Type, ControlledIdentityEvidenceDocument.Revision, assessedAt,
+            ControlledIdentityEvidenceDocument.Type, snapshot.ContractRevision, assessedAt,
             candidate => candidate.Contract?.Cases is { Count: > 0 and <= ControlledIdentityMatrixContract.MaximumCases } &&
                 candidate.DocumentSchemaVersion == candidate.Contract.ContractRevision &&
                 candidate.Observations is { Count: <= ControlledIdentityMatrixContract.MaximumCases } &&
                 candidate.Observations.All(observation => observation != null && !(observation.ObservedAt > candidate.IssuedAt)) &&
-                CanonicalJsonDigest.ComputeObject(candidate.Contract) == CanonicalJsonDigest.ComputeObject(snapshot), cancellationToken,
-            ControlledIdentityEvidenceDocument.LegacyRevision);
+                CanonicalJsonDigest.ComputeObject(candidate.Contract) == CanonicalJsonDigest.ComputeObject(snapshot), cancellationToken);
         return ControlledIdentityEvaluator.Evaluate(snapshot, document.Observations, admission.RunId,
             admission.TargetIdentitySha256, admission.RouteIdentitySha256, admission.ObserverId, assessedAt) with
         {

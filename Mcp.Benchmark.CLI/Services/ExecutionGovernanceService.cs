@@ -59,6 +59,18 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
         var executionPolicy = configuration.Execution ??= new ExecutionPolicy();
         var validation = configuration.Validation ??= new ValidationConfig();
         var categories = validation.Categories ??= new ValidationScenarios();
+        try
+        {
+            InvocationSelection.Capture(categories.ToolTesting.SpecificTools);
+            InvocationSelection.Capture(categories.PromptTesting.SpecificPrompts);
+            InvocationSelection.Capture(categories.ResourceTesting.SpecificResources);
+            ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
+            ToolScenarioInputs.CapturePromptScenarios(categories.PromptTesting);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new Mcp.Benchmark.CLI.Exceptions.CliUsageException("Operation selection could not be admitted: " + exception.Message, exception);
+        }
 
         return BuildPlan(
             sessionContext,
@@ -74,7 +86,8 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             ArtifactDigestUtility.ComputeObject(configuration.CloneWithoutSecrets()),
             AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId,
             configuration.TestExecution?.GlobalTimeoutMinutes ?? new TestExecutionConfig().GlobalTimeoutMinutes,
-            Mcp.Benchmark.Core.Services.ValidationRequestDemand.Estimate(configuration));
+            Mcp.Benchmark.Core.Services.ValidationRequestDemand.Estimate(configuration),
+            InvocationSelection.Describe(categories));
     }
 
     public ExecutionPlan BuildCommandPlan(
@@ -114,8 +127,12 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
 
         return new AuditManifest
         {
+            ConformanceCollection = plan.ConformanceCollection,
+            InvocationSelections = plan.InvocationSelections,
             RunTerminationOutcome = result?.Run.TerminationOutcome,
-            RecommendedExitCode = result == null ? null : AssuranceExitCodeMapper.Map(result),
+            RecommendedExitCode = result == null ? plan.ConformanceCollection?.RecommendedExitCode :
+                AssuranceExitCodeMapper.Map(result) is var nativeExit && nativeExit != 0 ? nativeExit :
+                plan.ConformanceCollection?.RecommendedExitCode ?? 0,
             ConfigurationSources = plan.ConfigurationSources,
             CommandName = plan.CommandName,
             ValidationId = result?.ValidationId ?? plan.ValidationId,
@@ -170,7 +187,8 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
         string configDigest,
         string? assuranceProfile = null,
         int? globalTimeoutMinutes = null,
-        Mcp.Benchmark.Core.Services.RequestDemandEstimate? requestDemand = null)
+        Mcp.Benchmark.Core.Services.RequestDemandEstimate? requestDemand = null,
+        IReadOnlyList<InvocationSelectionPlan>? invocationSelections = null)
     {
         var allowedHosts = ResolveAllowedHosts(executionPolicy, serverConfig);
         IReadOnlyList<string> allowedOrigins;
@@ -205,6 +223,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
         var safeTarget = serverConfig.CloneWithoutSecrets().Endpoint ?? string.Empty;
         return new ExecutionPlan
         {
+            InvocationSelections = invocationSelections ?? [],
             ValidationId = sessionContext.SessionId,
             AssuranceProfile = assuranceProfile ?? AssuranceProfileCatalog.Inventory.ProfileId,
             ValidatorDigest = GetValidatorDigest(),

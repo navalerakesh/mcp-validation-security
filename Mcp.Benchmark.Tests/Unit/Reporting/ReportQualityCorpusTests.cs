@@ -10,6 +10,48 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 
 public class ReportQualityCorpusTests
 {
+    [Fact]
+    public void AdaptedConformance_ShouldRetainIncompleteProvenanceThroughCanonicalReplay()
+    {
+        var result = ReportQualityTestData.Create("adapted-conformance");
+        var options = Mcp.Benchmark.CLI.Utilities.ArtifactJsonOptions.Create();
+        var saved = JsonSerializer.Deserialize<ValidationResult>(JsonSerializer.Serialize(result.CloneWithoutSecrets(), options), options)!;
+        saved.Assessments.OfficialConformance!.Adapter!.ValidationId.Should().Be(saved.ValidationId);
+        saved.Assessments.OfficialConformance.CreditedPassed.Should().Be(0);
+        foreach (var verbose in new[] { false, true })
+        {
+            var html = new ValidationReportRenderer().GenerateHtmlReport(saved, saved.ValidationConfig.Reporting, verbose);
+            var text = new HtmlParser().ParseDocument(html).Body!.TextContent;
+            text.Should().Contain("Adapted execution:").And.Contain("not untouched upstream execution")
+                .And.Contain("No baseline coverage declarations were recorded")
+                .And.Contain("Baseline coverage declarations: 0 covered of 0 applicable; 0 total.");
+        }
+    }
+
+    [Fact]
+    public void CoverageSummary_ShouldNameItsCrossLanePopulationWithoutClaimingBaselineCompleteness()
+    {
+        var result = ReportQualityTestData.Create("adapted-conformance");
+        result.Evidence.Coverage.Should().NotBeEmpty();
+        var external = result.Evidence.Coverage[0];
+        result.Evidence.Coverage.Clear();
+        result.Evidence.Coverage.Add(new()
+        {
+            LayerId = external.LayerId,
+            Scope = external.Scope,
+            Lane = external.Lane,
+            Origin = external.Origin,
+            Status = ValidationCoverageStatus.Covered,
+            ObservedOutcome = ValidationOutcome.Succeeded
+        });
+
+        var document = new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, false);
+        var coverage = document.DomainSummaries.Single(domain => domain.Domain == "Coverage");
+        coverage.Summary.Should().Contain("across the included evidence lanes")
+            .And.NotContain("All applicable baseline");
+        document.ScopeLimit.Should().StartWith("No baseline coverage declarations were recorded");
+    }
+
     [Theory]
     [InlineData("client-unverified")]
     [InlineData("client-undiscovered")]

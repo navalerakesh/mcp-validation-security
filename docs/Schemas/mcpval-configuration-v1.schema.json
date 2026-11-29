@@ -884,13 +884,18 @@
                   "type": "integer"
                 },
                 "LoadTestDurationSeconds": {
-                  "type": "integer"
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "maximum": 3600,
+                  "default": null,
+                  "description": "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries."
                 },
                 "ResponseTimeThresholdMs": {
                   "type": "integer"
                 },
                 "CustomScenarios": {
                   "type": "array",
+                  "maxItems": 0,
                   "items": {
                     "type": "object",
                     "properties": {

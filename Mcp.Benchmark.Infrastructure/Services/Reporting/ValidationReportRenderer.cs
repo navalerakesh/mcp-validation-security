@@ -556,6 +556,15 @@ public class ValidationReportRenderer : IValidationReportRenderer
             })
             .ToList();
 
+        var runProperties = new Dictionary<string, object?>
+        {
+            ["runTerminationOutcome"] = validationResult.Run.TerminationOutcome?.ToString(),
+            ["recommendedExitCode"] = AssuranceExitCodeMapper.Map(validationResult),
+            ["executionEvidenceAvailable"] = validationResult.Run.TerminationOutcome.HasValue
+        };
+        if (validationResult.Assessments.OfficialConformance?.Adapter is { } executionAdapter)
+            runProperties["executionAdapter"] = executionAdapter;
+
         var run = new
         {
             tool = new
@@ -574,12 +583,7 @@ public class ValidationReportRenderer : IValidationReportRenderer
                 id = validationResult.ValidationId,
                 description = new { text = "MCP validation run" }
             },
-            properties = new
-            {
-                runTerminationOutcome = validationResult.Run.TerminationOutcome?.ToString(),
-                recommendedExitCode = AssuranceExitCodeMapper.Map(validationResult),
-                executionEvidenceAvailable = validationResult.Run.TerminationOutcome.HasValue
-            },
+            properties = runProperties,
             invocations = validationResult.Run.TerminationOutcome.HasValue ? new object[]
             {
                 new
@@ -689,6 +693,11 @@ public class ValidationReportRenderer : IValidationReportRenderer
                     new XElement("property", new XAttribute("name", "operationalReadiness"), new XAttribute("value", validationResult.Assurance.Assessments.OperationalReadiness.Status.ToString())),
                     new XElement("property", new XAttribute("name", "policyMode"), new XAttribute("value", validationResult.PolicyOutcome?.Mode ?? string.Empty)),
                     new XElement("property", new XAttribute("name", "specProfile"), new XAttribute("value", validationResult.ValidationConfig?.Reporting?.SpecProfile ?? "latest"))));
+                if (validationResult.Assessments.OfficialConformance?.Adapter is { } adapter)
+                    suite.Element("properties")!.Add(
+                        new XElement("property", new XAttribute("name", "officialConformanceExecution"), new XAttribute("value", "adapted")),
+                        new XElement("property", new XAttribute("name", "conformanceAdapterId"), new XAttribute("value", adapter.Id)),
+                        new XElement("property", new XAttribute("name", "conformanceAdapterCodeSha256"), new XAttribute("value", adapter.CodeSha256)));
 
                 foreach (var testCase in group)
                 {
@@ -763,6 +772,12 @@ public class ValidationReportRenderer : IValidationReportRenderer
             new XAttribute("verificationStatus", assessment.VerificationStatus),
             new XAttribute("runState", assessment.RunState),
             new XAttribute("sourceEvidenceSha256", assessment.SourceEvidenceSha256),
+            assessment.Adapter is { } adapter ? new XElement("ExecutionAdapter",
+                new XAttribute("id", adapter.Id), new XAttribute("revision", adapter.Revision),
+                new XAttribute("validationId", adapter.ValidationId), new XAttribute("codeSha256", adapter.CodeSha256),
+                new XAttribute("dependencyLockSha256", adapter.DependencyLockSha256),
+                new XAttribute("manifestSha256", adapter.ManifestSha256),
+                new XAttribute("requestsObserved", adapter.Observed.Requests)) : null,
             new XElement("Runner",
                 new XAttribute("package", assessment.Runner.PackageName),
                 new XAttribute("version", assessment.Runner.Version),

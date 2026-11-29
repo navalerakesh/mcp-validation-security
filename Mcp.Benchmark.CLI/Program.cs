@@ -34,6 +34,7 @@ using Microsoft.Extensions.Logging;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using static Mcp.Benchmark.CLI.Utilities.StructuredCommandOutput;
 
 /// <summary>
 /// Entry point for the MCP Validator (mcpval) CLI application.
@@ -171,26 +172,22 @@ internal class Program
         }
     }
 
+    private static Option<string?> CreateOutputFormatOption()
+    {
+        var option = new Option<string?>("--output-format")
+        {
+            Description = "Console output format (human, json); json emits a machine-readable command envelope"
+        };
+        option.AcceptOnlyFromAmong("human", "json");
+        return option;
+    }
+
     private static bool IsStructuredOutput(IReadOnlyList<string> args) =>
         args.Any(argument => string.Equals(argument, "--output-format=json", StringComparison.OrdinalIgnoreCase)) ||
         args.Select((argument, index) => (argument, index)).Any(pair =>
             string.Equals(pair.argument, "--output-format", StringComparison.OrdinalIgnoreCase) &&
             pair.index + 1 < args.Count &&
             string.Equals(args[pair.index + 1], "json", StringComparison.OrdinalIgnoreCase));
-
-    private static void WriteStructuredError(string code, string category, string message, int exitCode, bool retryable)
-    {
-        Console.Error.WriteLine(JsonSerializer.Serialize(
-            new CliErrorEnvelope
-            {
-                Code = code,
-                Category = category,
-                Message = message,
-                ExitCode = exitCode,
-                Retryable = retryable
-            },
-            ArtifactJsonOptions.Create(writeIndented: false)));
-    }
 
     private static void ShowCliName()
     {
@@ -392,6 +389,7 @@ internal class Program
                 services.AddSingleton<IAggregateScoringStrategy, SecurityFocusedScoringStrategy>();
                 services.AddSingleton<IValidationApplicabilityResolver, ValidationApplicabilityResolver>();
                 services.AddSingleton<IOfficialConformanceEvidenceImporter, OfficialConformanceEvidenceImporter>();
+                services.AddSingleton<IOfficialConformanceCollector, OfficialConformanceCollector>();
                 services.AddScoped(typeof(IValidationPackRegistry<>), typeof(ValidationPackRegistry<>));
                 services.AddSingleton<IProtocolFeaturePack, BuiltInProtocolFeaturePack>();
                 services.AddSingleton<IValidationScenarioPack, BuiltInObservedSurfaceScenarioPack>();
@@ -692,6 +690,10 @@ internal class Program
         {
             Description = "Pinned official conformance evidence wrapper JSON"
         };
+        var collectConformanceOption = new Option<FileInfo?>("--collect-conformance")
+        {
+            Description = "Explicitly collect pinned external conformance using a nonsecret operator configuration (optional Node/npm runtime; requires Standard/Elevated and --output)"
+        };
         var identityBaselineOption = new Option<FileInfo?>("--identity-baseline")
         {
             Description = "Operator-selected signed identity baseline and public observer trust inputs"
@@ -722,11 +724,7 @@ internal class Program
             Description = "Block only regressions relative to --baseline"
         };
 
-        var outputFormatOption = new Option<string?>("--output-format")
-        {
-            Description = "Console output format (human, json)"
-        };
-        outputFormatOption.AcceptOnlyFromAmong("human", "json");
+        var outputFormatOption = CreateOutputFormatOption();
 
         var signAttestationOption = new Option<bool>("--sign-attestation")
         {
@@ -776,6 +774,7 @@ internal class Program
         validateCommand.Options.Add(assuranceProfileOption);
         validateCommand.Options.Add(baselineOption);
         validateCommand.Options.Add(conformanceResultsOption);
+        validateCommand.Options.Add(collectConformanceOption);
         validateCommand.Options.Add(identityBaselineOption);
         validateCommand.Options.Add(validationIdOption);
         validateCommand.Options.Add(providerHarnessOption);
@@ -829,7 +828,7 @@ internal class Program
 
             await using var commandScope = serviceProvider.CreateAsyncScope();
             var command = commandScope.ServiceProvider.GetRequiredService<ValidateCommand>();
-            await command.ExecuteAsync(server!, output, specProfile, config, verbose, token, interactive, serverProfile, maxConcurrency, policyMode, assuranceProfile, clientProfiles, reportDetail, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, timeoutSeconds, persistenceMode, redactLevel: redactionLevel, traceMode, confirmElevatedRisk, enableModelEval, contentSafetyContext, allowedOrigins, protocolEra, baseline, regressionOnly, outputFormat, signAttestation, conformanceResults, extensions, providerHarness, providerAuthorizationKey, cancellationToken, identityBaseline, validationId);
+            await command.ExecuteAsync(server!, output, specProfile, config, verbose, token, interactive, serverProfile, maxConcurrency, policyMode, assuranceProfile, clientProfiles, reportDetail, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, timeoutSeconds, persistenceMode, redactLevel: redactionLevel, traceMode, confirmElevatedRisk, enableModelEval, contentSafetyContext, allowedOrigins, protocolEra, baseline, regressionOnly, outputFormat, signAttestation, conformanceResults, extensions, providerHarness, providerAuthorizationKey, cancellationToken, identityBaseline, validationId, parseResult.GetValue(collectConformanceOption));
             return Environment.ExitCode;
         });
 
@@ -877,6 +876,8 @@ internal class Program
         Option<FileInfo?> configOption, Option<bool> verboseOption)
     {
         var healthCommand = new Command("health-check", "Perform a quick health check on the MCP server");
+        var outputFormatOption = CreateOutputFormatOption();
+        healthCommand.Options.Add(outputFormatOption);
 
         var serverOption = new Option<string>("--server", "-s")
         {
@@ -1006,7 +1007,7 @@ internal class Program
 
             await using var commandScope = serviceProvider.CreateAsyncScope();
             var command = commandScope.ServiceProvider.GetRequiredService<HealthCheckCommand>();
-            await command.ExecuteAsync(server, timeout, config, verbose, token, interactive, serverProfile, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, persistenceMode, redactionLevel, traceMode, confirmElevatedRisk, allowedOrigins, protocolEra, cancellationToken);
+            await command.ExecuteAsync(server, timeout, config, verbose, token, interactive, serverProfile, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, persistenceMode, redactionLevel, traceMode, confirmElevatedRisk, allowedOrigins, protocolEra, cancellationToken, parseResult.GetValue(outputFormatOption));
             return Environment.ExitCode;
         });
 
@@ -1024,6 +1025,8 @@ internal class Program
         Option<FileInfo?> configOption, Option<bool> verboseOption)
     {
         var discoverCommand = new Command("discover", "Discover MCP server capabilities and features");
+        var outputFormatOption = CreateOutputFormatOption();
+        discoverCommand.Options.Add(outputFormatOption);
 
         var serverOption = new Option<string>("--server", "-s")
         {
@@ -1161,7 +1164,7 @@ internal class Program
 
             await using var commandScope = serviceProvider.CreateAsyncScope();
             var command = commandScope.ServiceProvider.GetRequiredService<DiscoverCommand>();
-            await command.ExecuteAsync(server, format, timeout, config, verbose, token, interactive, serverProfile, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, persistenceMode, redactionLevel, traceMode, confirmElevatedRisk, allowedOrigins, protocolEra, cancellationToken);
+            await command.ExecuteAsync(server, format, timeout, config, verbose, token, interactive, serverProfile, executionMode, dryRun, allowedHosts, allowPrivateAddresses, maxRequests, persistenceMode, redactionLevel, traceMode, confirmElevatedRisk, allowedOrigins, protocolEra, cancellationToken, parseResult.GetValue(outputFormatOption));
             return Environment.ExitCode;
         });
 

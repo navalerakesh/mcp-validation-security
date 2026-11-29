@@ -1,17 +1,26 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Exceptions;
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Core.Services;
 using Mcp.Benchmark.Core.Utilities;
+using Mcp.Benchmark.Infrastructure.Validators;
 
 namespace Mcp.Benchmark.Infrastructure.Services;
 
 public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEvidenceImporter
 {
     private const string LayerId = "official-conformance";
+    private static readonly Lazy<JsonNode> AdapterSchema = new(() =>
+    {
+        using var stream = typeof(OfficialConformanceEvidenceImporter).Assembly.GetManifestResourceStream(
+            "Mcp.Benchmark.Infrastructure.Resources.conformance-adapter.schema.json")
+            ?? throw new InvalidOperationException("The embedded conformance adapter schema is unavailable.");
+        return JsonNode.Parse(stream) ?? throw new InvalidOperationException("The embedded conformance adapter schema is invalid.");
+    });
 
     public OfficialConformanceImportResult Import(string json, OfficialConformanceImportContext? context = null)
     {
@@ -41,7 +50,8 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
 
         ValidateDocument(document, context);
         var verified = OfficialConformanceContract.IsPinnedRunner(document.Runner) &&
-            OfficialConformanceContract.IsPinnedRequirementSet(document.RequirementSet);
+            OfficialConformanceContract.IsPinnedRequirementSet(document.RequirementSet) &&
+            (document.Adapter == null || OfficialConformanceContract.IsPinnedAdapter(document.Adapter));
         var verificationStatus = verified && document.Run.State == OfficialConformanceRunState.Completed
             ? OfficialConformanceVerificationStatus.Verified
             : document.Run.State == OfficialConformanceRunState.Completed
@@ -53,15 +63,38 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
         var observations = new List<ValidationObservation>();
         var scenarios = document.Scenarios
             .OrderBy(scenario => scenario.ScenarioId, StringComparer.Ordinal)
-            .Select(scenario => ProjectScenario(scenario, creditEligible, coverage, observations))
+            .Select(scenario => ProjectScenario(scenario, verificationStatus, coverage, observations))
             .ToArray();
         var checks = scenarios.SelectMany(scenario => scenario.Checks).ToArray();
+        if (document.Adapter is { } adapter)
+        {
+            var intentions = adapter.ScenarioAuth.ToDictionary(item => item.ScenarioId, item => item.Intention, StringComparer.Ordinal);
+            foreach (var observation in observations)
+            {
+                observation.Metadata["executionAdapterId"] = adapter.Id;
+                observation.Metadata["executionAdapterRevision"] = adapter.Revision;
+                if (observation.ScenarioId is { } scenarioId && intentions.TryGetValue(scenarioId, out var intention))
+                    observation.Metadata["credentialIntention"] = intention;
+            }
+            foreach (var blocked in adapter.BlockedScenarios)
+                coverage.Add(new ValidationCoverageDeclaration
+                {
+                    LayerId = LayerId, Scope = $"official-conformance/{blocked.ScenarioId}/adapter-admission",
+                    Status = ValidationCoverageStatus.Blocked, ObservedOutcome = ValidationOutcome.Blocked,
+                    Lane = EvaluationLane.ExternalConformance, Origin = EvidenceOrigin.DeterministicAggregation,
+                    Confidence = EvidenceConfidenceLevel.None,
+                    Reason = (blocked.ExecutionState == "partial"
+                        ? "The execution adapter could not complete this scenario: "
+                        : "The execution adapter did not start this scenario: ") + blocked.Reason
+                });
+        }
 
         return new OfficialConformanceImportResult
         {
             Assessment = new OfficialConformanceAssessment
             {
                 VerificationStatus = verificationStatus,
+                Adapter = document.Adapter?.CaptureAssessment(),
                 SourceEvidenceSha256 = CanonicalJsonDigest.ComputeText(json),
                 Runner = document.Runner,
                 RequirementSet = document.RequirementSet,
@@ -93,7 +126,8 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
             {
                 MaxDepth = OfficialConformanceContract.MaximumDocumentDepth,
                 CommentHandling = JsonCommentHandling.Disallow,
-                AllowTrailingCommas = false
+                AllowTrailingCommas = false,
+                AllowDuplicateProperties = false
             });
             var root = parsed.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
@@ -104,6 +138,15 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
             {
                 throw Invalid("Official conformance evidence has an unsupported document contract.");
             }
+            var adapted = schemaVersion == ArtifactContracts.AdaptedConformanceEvidenceSchemaVersion;
+            if (root.TryGetProperty("adapter", out var adapter))
+            {
+                if (!adapted || adapter.ValueKind != JsonValueKind.Object ||
+                    !new JsonSchemaValidator().Validate(JsonNode.Parse(adapter.GetRawText()), AdapterSchema.Value).IsValid)
+                    throw Invalid("Official conformance adapter metadata does not match the supported contract.");
+            }
+            else if (adapted)
+                throw Invalid("Adapted conformance evidence requires explicit adapter provenance.");
         }
         catch (OfficialConformanceEvidenceException)
         {
@@ -119,6 +162,9 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
         OfficialConformanceEvidenceDocument document,
         OfficialConformanceImportContext? context)
     {
+        if (document.Runner == null || document.RequirementSet == null || document.Target == null ||
+            document.Invocation == null || document.Run == null || document.Scenarios == null)
+            throw Invalid("Official conformance evidence is missing required records.");
         RequireText(document.Runner.PackageName, "runner package name");
         if (!string.Equals(document.Runner.PackageName, OfficialConformanceContract.PackageName, StringComparison.Ordinal))
         {
@@ -254,6 +300,36 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
         {
             ValidatePinnedServerScenarios(document, scenarioIds);
         }
+        if (document.Adapter is { } adapter)
+            ValidateAdapter(adapter, document, scenarioIds, context);
+    }
+
+    private static void ValidateAdapter(OfficialConformanceAdapterRecord adapter, OfficialConformanceEvidenceDocument document,
+        IReadOnlySet<string> observedScenarioIds, OfficialConformanceImportContext? context)
+    {
+        if (!ControlledEvidenceAdmission.IsValidIdentifier(adapter.ValidationId) ||
+            context?.ExpectedValidationId is { } expectedId && adapter.ValidationId != expectedId)
+            throw Invalid("Adapted conformance evidence does not match the reserved validation identity.");
+        if (!OfficialConformanceContract.IsPinnedRequirementSet(document.RequirementSet))
+            throw Invalid("Adapted conformance evidence requires the selected pinned requirement inventory.");
+        var expected = OfficialConformanceContract.RequiredServerScenarios
+            .Concat(OfficialConformanceContract.NotScoredServerScenarios.Select(item => item.ScenarioId))
+            .ToHashSet(StringComparer.Ordinal);
+        var intentions = adapter.ScenarioAuth.Select(item => item.ScenarioId).ToArray();
+        var prerequisites = adapter.Prerequisites.Select(item => item.ScenarioId).ToArray();
+        if (intentions.Length != expected.Count || prerequisites.Length != expected.Count ||
+            !expected.SetEquals(intentions) || !expected.SetEquals(prerequisites))
+            throw Invalid("Conformance adapter intentions and prerequisites must identify each pinned scenario exactly once.");
+        var blocked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in adapter.BlockedScenarios)
+            if (!expected.Contains(entry.ScenarioId) || !blocked.Add(entry.ScenarioId) ||
+                entry.ExecutionState is not ("notStarted" or "partial") ||
+                entry.ExecutionState == "notStarted" && observedScenarioIds.Contains(entry.ScenarioId))
+                throw Invalid("Conformance adapter blocked scenarios are ambiguous or conflict with executed evidence.");
+        if (blocked.Count > 0 && document.Run.State == OfficialConformanceRunState.Completed)
+            throw Invalid("A conformance collection with blocked scenarios cannot be completed.");
+        if (adapter.Observed.Requests > adapter.Limits.MaxRequests)
+            throw Invalid("Conformance adapter request accounting exceeds its admitted limit.");
     }
 
     private static void ValidatePinnedServerScenarios(
@@ -316,12 +392,12 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
 
     private static OfficialConformanceScenarioAssessment ProjectScenario(
         OfficialConformanceScenarioRecord scenario,
-        bool verified,
+        OfficialConformanceVerificationStatus verificationStatus,
         ICollection<ValidationCoverageDeclaration> coverage,
         ICollection<ValidationObservation> observations)
     {
         var checks = scenario.Checks
-            .Select((check, index) => ProjectCheck(scenario, check, index, verified, coverage, observations))
+            .Select((check, index) => ProjectCheck(scenario, check, index, verificationStatus, coverage, observations))
             .ToArray();
 
         return new OfficialConformanceScenarioAssessment
@@ -343,13 +419,13 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
         OfficialConformanceScenarioRecord scenario,
         OfficialConformanceCheckRecord check,
         int sourceIndex,
-        bool verified,
+        OfficialConformanceVerificationStatus verificationStatus,
         ICollection<ValidationCoverageDeclaration> coverage,
         ICollection<ValidationObservation> observations)
     {
         var hasError = !string.IsNullOrEmpty(check.ErrorMessage);
         var prerequisiteMissing = HasMissingPrerequisite(check);
-        var notApplicable = IsOptionalSseObservation(scenario, check, verified);
+        var notApplicable = IsOptionalSseObservation(scenario, check, verificationStatus == OfficialConformanceVerificationStatus.Verified);
         var evidenceId = OfficialConformanceContract.GetCheckEvidenceId(scenario.ScenarioId, check.Id, sourceIndex);
         observations.Add(new ValidationObservation
         {
@@ -364,7 +440,7 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
             {
                 ["checkId"] = check.Id,
                 ["status"] = check.Status.ToString(),
-                ["verificationStatus"] = verified ? "verified" : "unverified"
+                ["verificationStatus"] = verificationStatus.ToString().ToLowerInvariant()
             }
         });
 
@@ -372,7 +448,7 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
             ? Coverage(evidenceId, ValidationCoverageStatus.Inconclusive, ValidationOutcome.Inconclusive, "The pinned runner could not exercise this check because a prerequisite was missing.")
             : notApplicable
             ? Coverage(evidenceId, ValidationCoverageStatus.NotApplicable, ValidationOutcome.NotApplicable, "The pinned runner observed JSON responses; optional SSE-stream behavior was not applicable.")
-            : CreateCoverage(check, verified, evidenceId));
+            : CreateCoverage(check, verificationStatus, evidenceId));
         return new OfficialConformanceCheckAssessment
         {
             SourceIndex = sourceIndex,
@@ -416,13 +492,15 @@ public sealed class OfficialConformanceEvidenceImporter : IOfficialConformanceEv
 
     private static ValidationCoverageDeclaration CreateCoverage(
         OfficialConformanceCheckRecord check,
-        bool verified,
+        OfficialConformanceVerificationStatus verificationStatus,
         string scope)
     {
-        if (!verified)
+        if (verificationStatus != OfficialConformanceVerificationStatus.Verified)
         {
             return Coverage(scope, ValidationCoverageStatus.Inconclusive, ValidationOutcome.Inconclusive,
-                "Official conformance provenance is not pinned and verified.");
+                verificationStatus == OfficialConformanceVerificationStatus.Incomplete
+                    ? "The conformance collection did not complete; observed statuses do not earn completed-run credit."
+                    : "Official conformance provenance is not pinned and verified.");
         }
 
         return check.Status switch

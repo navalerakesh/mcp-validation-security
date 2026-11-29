@@ -25,6 +25,68 @@ namespace Mcp.Benchmark.Tests.Unit.Validators;
 public class ToolValidatorComprehensiveTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SelectedTools_ShouldInspectEntireCatalogButInvokeOnlyApprovedIdentity(bool executionOnly, bool explicitOnly)
+    {
+        UseEmbeddedSchemas();
+        SetupToolsList(_httpClient, """
+            [{"name":"owned-read","inputSchema":{"type":"object"}},{"name":"owned-write","inputSchema":{"type":"object"}}]
+            """, authenticated: executionOnly);
+        var received = new List<string>();
+        JsonRpcResponse Receive(object? parameters)
+        {
+            received.Add(parameters.Should().BeOfType<ToolCallParameters>().Subject.Name);
+            return new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"call","result":{"resultType":"complete","content":[{"type":"text","text":"ok"}]}}""" };
+        }
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, object? parameters, CancellationToken _) => Receive(parameters));
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, object? parameters, AuthenticationConfig? _, CancellationToken _) => Receive(parameters));
+        var configuration = new ToolTestingConfig();
+        if (explicitOnly)
+            configuration.CustomScenarios.Add(new ToolTestScenario { ToolName = "owned-read", Parameters = new() });
+        else
+            configuration.SpecificTools.Add("owned-read");
+        var server = new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2026-07-28" };
+        var result = executionOnly
+            ? await _validator.ValidateToolExecutionAsync(server, configuration)
+            : await _validator.ValidateToolDiscoveryAsync(server, configuration);
+
+        received.Should().Equal("owned-read");
+        result.DiscoveredToolNames.Should().BeEquivalentTo("owned-read", "owned-write");
+        var excluded = result.ToolResults.Single(tool => tool.ToolName == "owned-write");
+        excluded.ExecutionSuccessful.Should().BeFalse();
+        excluded.Status.Should().Be(TestStatus.Skipped);
+    }
+
+    [Theory]
+    [InlineData(false, "missing", false)]
+    [InlineData(true, "missing", false)]
+    [InlineData(false, "owned-read", true)]
+    [InlineData(true, "owned-read", true)]
+    public async Task UnresolvedToolSelection_ShouldPreventAllToolDispatch(bool executionOnly, string selected, bool duplicateCatalog)
+    {
+        UseEmbeddedSchemas();
+        var catalog = duplicateCatalog
+            ? """[{"name":"owned-read","inputSchema":{"type":"object"}},{"name":"owned-read","inputSchema":{"type":"object"}}]"""
+            : """[{"name":"owned-read","inputSchema":{"type":"object"}}]""";
+        SetupToolsList(_httpClient, catalog, authenticated: executionOnly);
+        var configuration = new ToolTestingConfig { SpecificTools = [selected] };
+        var server = new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2026-07-28" };
+        var result = executionOnly
+            ? await _validator.ValidateToolExecutionAsync(server, configuration)
+            : await _validator.ValidateToolDiscoveryAsync(server, configuration);
+
+        result.Status.Should().NotBe(TestStatus.Passed);
+        _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AutomaticModernInputRequired_ShouldRemainIncompleteWithoutInventingContentFailures(bool executionOnly)

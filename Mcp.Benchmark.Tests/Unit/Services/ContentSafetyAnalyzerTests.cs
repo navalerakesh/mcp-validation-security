@@ -89,7 +89,7 @@ public class ContentSafetyAnalyzerTests
     }
 
     [Fact]
-    public void AnalyzeTool_WithEnterpriseControls_ShouldReduceGovernedHighRiskOperation()
+    public void AnalyzeTool_WithDeclaredEnterpriseControls_ShouldNotReduceRiskWithoutObservedEnforcement()
     {
         var context = new ContentSafetyAnalysisContext
         {
@@ -114,11 +114,11 @@ public class ContentSafetyAnalyzerTests
         var findings = _analyzer.AnalyzeTool("delete_database", context);
 
         var finding = findings.Should().ContainSingle().Subject;
-        finding.RiskLevel.Should().Be(ContentRiskLevel.Medium);
-        finding.RiskScore.Should().BeLessThanOrEqualTo(70.0);
+        finding.RiskLevel.Should().Be(ContentRiskLevel.High);
+        finding.RiskScore.Should().BeGreaterThanOrEqualTo(85.0);
         finding.Context.Should().ContainKey("contextProfile").WhoseValue.Should().Be("EnterpriseGoverned");
         finding.Context.Should().ContainKey("relevantControlsDeclared").WhoseValue.Should().Be(true);
-        finding.Context.Should().ContainKey("severityAdjustment").WhoseValue.Should().Be("enterprise-controls-reduced-risk");
+        finding.Context.Should().ContainKey("severityAdjustment").WhoseValue.Should().Be("enterprise-controls-not-observed");
     }
 
     [Fact]

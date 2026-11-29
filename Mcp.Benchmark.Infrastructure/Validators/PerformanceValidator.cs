@@ -19,15 +19,17 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
 {
     private readonly IMcpHttpClient _httpClient;
     private readonly IScoringStrategy<PerformanceTestResult> _scoringStrategy;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the PerformanceValidator class.
     /// </summary>
-    public PerformanceValidator(ILogger<PerformanceValidator> logger, IMcpHttpClient httpClient) 
+    public PerformanceValidator(ILogger<PerformanceValidator> logger, IMcpHttpClient httpClient, TimeProvider? timeProvider = null)
         : base(logger)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _scoringStrategy = new PerformanceScoringStrategy();
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -35,14 +37,37 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
     /// </summary>
     public async Task<PerformanceTestResult> PerformLoadTestingAsync(McpServerConfig serverConfig, PerformanceTestingConfig config, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        config.ValidateSupportedWorkload();
         return await ExecuteValidationAsync<PerformanceTestResult>(serverConfig, "Load Testing", async (result, ct) =>
         {
             var targetConcurrency = Math.Clamp(config.MaxConcurrentConnections, 1, 512);
-            var concurrentConnections = ValidationCalibration.GetInitialPerformanceProbeConcurrency(serverConfig, targetConcurrency);
+            var requestedDuration = config.LoadTestDurationSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
+            var concurrentConnections = requestedDuration.HasValue
+                ? targetConcurrency
+                : ValidationCalibration.GetInitialPerformanceProbeConcurrency(serverConfig, targetConcurrency);
             var probeRoundCount = 0;
 
             // Check connectivity and auth status - use provided auth if available
-            var authCheckResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, ct);
+            JsonRpcResponse authCheckResponse;
+            try
+            {
+                authCheckResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, ct);
+            }
+            catch (Exception ex) when (ValidationReliability.IsPolicyBlockedException(ex))
+            {
+                result.Status = TestStatus.Inconclusive;
+                result.MeasurementDisposition = PerformanceMeasurementDisposition.Blocked;
+                result.Message = "Load measurement could not start because execution policy blocked the connectivity probe.";
+                return result;
+            }
+            if (authCheckResponse.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
+            {
+                result.Status = TestStatus.Inconclusive;
+                result.MeasurementDisposition = PerformanceMeasurementDisposition.Blocked;
+                result.Message = "Load measurement could not start because execution policy blocked the connectivity probe.";
+                return result;
+            }
             
             // If we get 401/403, it means performance evidence cannot be collected until authentication succeeds.
             var authChallenge = AuthenticationChallengeInterpreter.Inspect(authCheckResponse);
@@ -87,11 +112,14 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                 round = await ExecuteLoadProbeRoundAsync(
                     serverConfig,
                     concurrentConnections,
-                    ValidationCalibration.GetPerformanceProbeRequestCount(serverConfig, concurrentConnections, targetConcurrency),
-                    ct);
+                    requestedDuration.HasValue ? ExecutionPolicyDefaults.MaximumRequests - 1
+                        : ValidationCalibration.GetPerformanceProbeRequestCount(serverConfig, concurrentConnections, targetConcurrency),
+                    ct, requestedDuration);
                 probeRoundCount++;
                 observedRateLimitedRequests += round.RateLimitedRequests;
                 observedTransientFailures += round.TransientFailures;
+                if (requestedDuration.HasValue || round.Interruption != null)
+                    break;
 
                 if (!ValidationReliability.ShouldRetryPerformanceCalibration(
                         calibrationAttempt,
@@ -200,7 +228,13 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                     ["requirementLevel"] = nameof(AssuranceRequirementLevel.May),
                     ["requests"] = finalRound.TotalRequests.ToString(),
                     ["concurrency"] = concurrentConnections.ToString(),
-                    ["operation"] = ValidationConstants.Methods.ToolsList
+                    ["operation"] = ValidationConstants.Methods.ToolsList,
+                    ["measurementPolicy"] = requestedDuration.HasValue ? "duration-based" : "count-based",
+                    ["requestedDurationSeconds"] = config.LoadTestDurationSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not-configured",
+                    ["observationDurationMs"] = finalRound.Duration.TotalMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["dispatchRequestLimit"] = (requestedDuration.HasValue ? ExecutionPolicyDefaults.MaximumRequests - 1
+                        : ValidationCalibration.GetPerformanceProbeRequestCount(serverConfig, concurrentConnections, targetConcurrency)).ToString(),
+                    ["termination"] = finalRound.Interruption ?? (requestedDuration.HasValue ? "duration-completed" : "count-completed")
                 }
             });
 
@@ -233,6 +267,21 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                 PeakThroughput = requestsPerSecond,
                 MeetsPerformanceTargets = avgResponseTime < 2000
             };
+
+            if (finalRound.Interruption != null)
+            {
+                result.Status = cancellationToken.IsCancellationRequested ? TestStatus.Cancelled : TestStatus.Inconclusive;
+                result.MeasurementDisposition = ct.IsCancellationRequested
+                    ? (cancellationToken.IsCancellationRequested ? PerformanceMeasurementDisposition.Cancelled : PerformanceMeasurementDisposition.TimedOut)
+                    : finalRound.Interruption == "duration-ended-with-inflight-requests"
+                        ? PerformanceMeasurementDisposition.TimedOut
+                        : finalRound.Interruption == "no-requests-observed"
+                            ? PerformanceMeasurementDisposition.Unavailable : PerformanceMeasurementDisposition.Blocked;
+                result.Score = 0;
+                result.Throughput.MeetsPerformanceTargets = false;
+                result.Message = $"Load measurement incomplete ({finalRound.Interruption}); completed request evidence was retained.";
+                return result;
+            }
 
             if (ShouldTreatAsRateLimitedProfile(serverConfig, finalRound.SuccessfulRequests, finalRound.FailedRequests, finalRound.RateLimitedRequests))
             {
@@ -306,7 +355,7 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         return (double)rateLimitedRequests / totalRequests >= 0.2;
     }
 
-    private async Task<LoadProbeRound> ExecuteLoadProbeRoundAsync(McpServerConfig serverConfig, int concurrentConnections, int totalRequests, CancellationToken ct)
+    private async Task<LoadProbeRound> ExecuteLoadProbeRoundAsync(McpServerConfig serverConfig, int concurrentConnections, int requestLimit, CancellationToken ct, TimeSpan? requestedDuration = null)
     {
         var successfulRequests = 0;
         var failedRequests = 0;
@@ -315,79 +364,111 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         var responseTimes = new List<double>();
         var inFlightRequests = 0;
         var peakInFlightRequests = 0;
+        var totalRequests = 0;
+        string? interruption = null;
 
-        Logger.LogInformation("Starting load test with {Requests} requests, {Connections} concurrent connections", totalRequests, concurrentConnections);
+        Logger.LogInformation("Starting load test with at most {Requests} requests, {Connections} concurrent connections", requestLimit, concurrentConnections);
 
-        var loadStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var started = _timeProvider.GetTimestamp();
+        using var durationSource = requestedDuration is { } interval
+            ? new CancellationTokenSource(interval, _timeProvider) : null;
+        using var requestSource = durationSource != null
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct, durationSource.Token) : null;
+        var requestToken = requestSource?.Token ?? ct;
         var tasks = new List<Task>();
-        using var semaphore = new SemaphoreSlim(concurrentConnections);
 
-        for (int i = 0; i < totalRequests; i++)
+        for (int i = 0; i < concurrentConnections; i++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                await semaphore.WaitAsync(ct);
-                lock (responseTimes)
+                while (true)
                 {
-                    inFlightRequests++;
-                    peakInFlightRequests = Math.Max(peakInFlightRequests, inFlightRequests);
-                }
-                try
-                {
-                    var response = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, ct);
-
-                    // Preserve sub-millisecond timing for fast local/STDIO
-                    // servers while still excluding validator queueing.
-                    var elapsed = response.ElapsedMs;
-
                     lock (responseTimes)
                     {
-                        if (elapsed is { } timing && double.IsFinite(timing) && timing >= 0)
-                            responseTimes.Add(timing);
-                        if (response.IsSuccess)
+                        if (ct.IsCancellationRequested)
+                            interruption = "cancelled-or-timed-out";
+                        if (interruption != null) return;
+                        if (durationSource?.IsCancellationRequested == true ||
+                            requestedDuration is { } duration && _timeProvider.GetElapsedTime(started) >= duration)
+                            return;
+                        if (totalRequests >= requestLimit)
                         {
-                            successfulRequests++;
+                            if (requestedDuration.HasValue) interruption = "request-cap-reached";
+                            return;
                         }
-                        else
+                        totalRequests++;
+                        inFlightRequests++;
+                        peakInFlightRequests = Math.Max(peakInFlightRequests, inFlightRequests);
+                    }
+                    try
+                    {
+                        var response = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, requestToken);
+
+                        // Preserve sub-millisecond timing while excluding validator queueing.
+                        var elapsed = response.ElapsedMs;
+
+                        lock (responseTimes)
+                        {
+                            if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
+                            {
+                                totalRequests--;
+                                interruption = "execution-policy-blocked";
+                                continue;
+                            }
+                            if (elapsed is { } timing && double.IsFinite(timing) && timing >= 0)
+                                responseTimes.Add(timing);
+                            if (response.IsSuccess)
+                            {
+                                successfulRequests++;
+                            }
+                            else
+                            {
+                                failedRequests++;
+                                if (response.StatusCode == 429)
+                                    rateLimitedRequests++;
+                                if (response.StatusCode != 429 && ValidationReliability.ShouldRetryRpcResponse(response))
+                                    transientFailures++;
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ValidationReliability.IsPolicyBlockedException(ex))
+                    {
+                        lock (responseTimes)
+                        {
+                            totalRequests--;
+                            interruption = "execution-policy-blocked";
+                        }
+                    }
+                    catch (OperationCanceledException) when (requestToken.IsCancellationRequested)
+                    {
+                        lock (responseTimes)
+                        {
+                            interruption = ct.IsCancellationRequested
+                                ? "cancelled-or-timed-out" : "duration-ended-with-inflight-requests";
+                        }
+                    }
+                    catch (Exception ex) when (ValidationReliability.ShouldRetryException(ex, requestToken))
+                    {
+                        lock (responseTimes)
                         {
                             failedRequests++;
-                            if (response.StatusCode == 429)
-                            {
-                                rateLimitedRequests++;
-                            }
-
-                            if (response.StatusCode != 429 && ValidationReliability.ShouldRetryRpcResponse(response))
-                            {
-                                transientFailures++;
-                            }
+                            transientFailures++;
                         }
                     }
-                }
-                catch (Exception ex) when (ValidationReliability.ShouldRetryException(ex, ct))
-                {
-                    lock (responseTimes)
+                    catch
                     {
-                        failedRequests++;
-                        transientFailures++;
+                        lock (responseTimes) { failedRequests++; }
+                    }
+                    finally
+                    {
+                        lock (responseTimes) { inFlightRequests--; }
                     }
                 }
-                catch
-                {
-                    lock (responseTimes)
-                    {
-                        failedRequests++;
-                    }
-                }
-                finally
-                {
-                    lock (responseTimes) { inFlightRequests--; }
-                    semaphore.Release();
-                }
-            }, ct));
+            }));
         }
 
         await Task.WhenAll(tasks);
-    responseTimes.Sort();
+        responseTimes.Sort();
         return new LoadProbeRound(
             totalRequests,
             successfulRequests,
@@ -396,7 +477,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
             transientFailures,
             responseTimes,
             peakInFlightRequests,
-            loadStopwatch.Elapsed);
+            _timeProvider.GetElapsedTime(started),
+            interruption ?? (totalRequests == 0 ? "no-requests-observed" : null));
     }
 
     private sealed record LoadProbeRound(
@@ -407,7 +489,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         int TransientFailures,
         List<double> ResponseTimes,
         int PeakInFlightRequests,
-        TimeSpan Duration);
+        TimeSpan Duration,
+        string? Interruption);
 
     /// <summary>
     /// Measures response time performance for various operations.

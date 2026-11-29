@@ -29,8 +29,9 @@ public static class ValidationRequestDemand
         {
             var tools = ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
             var attempts = tools.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
-            stages.Add(new("explicit-tools", attempts, attempts, "Admitted explicit plans only, excluding transport retries and other discovered tools."));
-            stages.Add(new("discovered-tools", 0, null, "Catalog and execution admission determine other tool invocations."));
+            stages.Add(new("explicit-tools", attempts, attempts, "Explicit-only selection, excluding transport retries; other catalog tools remain unexecuted."));
+            if (tools.Count == 0)
+                stages.Add(new("discovered-tools", 0, null, "Only selected catalog identities may be invoked; parameter tests can dispatch calls."));
         }
         else if (categories.ToolTesting.CustomScenarios.Count > 0)
             stages.Add(new("explicit-tools-blocked", 0, 0, "Requested tool work is not admitted by the selected execution policy/category configuration."));
@@ -38,8 +39,9 @@ public static class ValidationRequestDemand
         {
             var prompts = ToolScenarioInputs.CapturePromptScenarios(categories.PromptTesting);
             var attempts = prompts.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
-            stages.Add(new("explicit-prompts", attempts, attempts, "Admitted explicit plans only, excluding retries and other discovered prompts."));
-            stages.Add(new("discovered-prompts", 0, null, "Catalog arguments and policy determine other prompt invocations."));
+            stages.Add(new("explicit-prompts", attempts, attempts, "Explicit-only selection, excluding retries; other catalog prompts remain unexecuted."));
+            if (prompts.Count == 0)
+                stages.Add(new("discovered-prompts", 0, null, "Only selected catalog identities may be retrieved."));
         }
         else if (categories.PromptTesting.CustomScenarios.Count > 0)
             stages.Add(new("explicit-prompts-blocked", 0, 0, "Requested prompt work is not admitted by the selected execution policy/category configuration."));

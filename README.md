@@ -198,7 +198,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate MCP server
-        uses: navalerakesh/mcp-validation-security@v2
+        uses: navalerakesh/mcp-validation-security@24fa211842973f112bc9d3f658b2ab5aef0243e9 # v3.0.0
         with:
           server: https://example.test/mcp
           access: authenticated

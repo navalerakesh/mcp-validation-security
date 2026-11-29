@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pinned conformance fixture-prerequisite readiness",
+  "type": "object",
+  "required": ["documentType", "documentSchemaVersion", "targetContacted", "adapter", "requirementSet", "prerequisites", "unsupportedScenarios", "state", "exitCode", "reason"],
+  "properties": {
+    "documentType": { "const": "mcpval.official-conformance-adapter-readiness" },
+    "documentSchemaVersion": { "const": "1.0.0" },
+    "targetContacted": { "const": false },
+    "adapter": {
+      "type": "object",
+      "required": ["id", "revision", "validationId", "codeSha256", "dependencyLockSha256", "manifestSha256", "execution"],
+      "properties": {
+        "id": { "$ref": "adapter.schema.json#/properties/id" },
+        "revision": { "$ref": "adapter.schema.json#/properties/revision" },
+        "validationId": { "$ref": "adapter.schema.json#/properties/validationId" },
+        "codeSha256": { "$ref": "adapter.schema.json#/properties/codeSha256" },
+        "dependencyLockSha256": { "$ref": "adapter.schema.json#/properties/dependencyLockSha256" },
+        "manifestSha256": { "$ref": "adapter.schema.json#/properties/manifestSha256" },
+        "execution": { "$ref": "adapter.schema.json#/properties/execution" }
+      },
+      "additionalProperties": false
+    },
+    "requirementSet": {
+      "type": "object", "required": ["revision", "sha256"],
+      "properties": {
+        "revision": { "$ref": "adapter.schema.json#/$defs/text" },
+        "sha256": { "$ref": "adapter.schema.json#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "prerequisites": { "$ref": "adapter.schema.json#/properties/prerequisites" },
+    "unsupportedScenarios": { "$ref": "adapter.schema.json#/properties/blockedScenarios" },
+    "state": { "enum": ["completed", "failed"] },
+    "exitCode": { "enum": [0, 1] },
+    "reason": { "type": ["string", "null"], "maxLength": 4096 }
+  },
+  "additionalProperties": false
+}

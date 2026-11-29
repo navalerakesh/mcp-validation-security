@@ -7,7 +7,7 @@
         "driver": {
           "name": "MCP Benchmark",
           "fullName": "MCP Benchmark Validation Suite",
-          "semanticVersion": "3.0.0",
+          "semanticVersion": "3.1.0",
           "informationUri": "https://github.com/navalerakesh/mcp-validation-security",
           "rules": [
             {
@@ -248,7 +248,7 @@
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-11-24.2",
+            "sourceRevision": "2026-11-28.1",
             "sourceSha256": null,
             "evidenceIds": [],
             "claimMetadata": {
@@ -284,7 +284,7 @@
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-11-24.2",
+            "sourceRevision": "2026-11-28.1",
             "sourceSha256": null,
             "evidenceIds": [],
             "claimMetadata": {
@@ -320,7 +320,7 @@
             "requirementLevel": "Should",
             "outcome": "ReviewRequired",
             "confidence": "High",
-            "sourceRevision": "2026-11-24.2",
+            "sourceRevision": "2026-11-28.1",
             "sourceSha256": null,
             "evidenceIds": [],
             "claimMetadata": {
@@ -394,7 +394,7 @@
             "requirementLevel": "SecurityControl",
             "outcome": "Violated",
             "confidence": "High",
-            "sourceRevision": "2026-11-24.2",
+            "sourceRevision": "2026-11-28.1",
             "sourceSha256": null,
             "evidenceIds": [
               "probe-prompt-get-reflection-200"

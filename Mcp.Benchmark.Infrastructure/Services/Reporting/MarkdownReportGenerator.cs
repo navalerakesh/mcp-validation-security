@@ -672,6 +672,13 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine("| :--- | :--- |");
         sb.AppendLine($"| Verification | **{assessment.VerificationStatus}** |");
         sb.AppendLine($"| Runner | `{EscapeInlineCode(assessment.Runner.PackageName)}@{EscapeInlineCode(assessment.Runner.Version)}` |");
+        if (assessment.Adapter is { } adapter)
+        {
+            sb.AppendLine($"| Adapted execution (not untouched upstream) | `{EscapeInlineCode(adapter.Id)}@{EscapeInlineCode(adapter.Revision)}` |");
+            sb.AppendLine($"| Adapter code SHA-256 | `{EscapeInlineCode(adapter.CodeSha256)}` |");
+            sb.AppendLine($"| Adapter collection run | `{EscapeInlineCode(adapter.ValidationId)}` |");
+            sb.AppendLine($"| External adapter requests (not native measurements) | {adapter.Observed.Requests} |");
+        }
         sb.AppendLine($"| Requirement Set | `{EscapeInlineCode(assessment.RequirementSet.Revision)}` |");
         sb.AppendLine($"| Runner Statuses (Success / Failure / Warning / Skipped / Informational) | {assessment.Passed} / {assessment.Failed} / {assessment.Warnings} / {assessment.Skipped} / {assessment.Informational} |");
         sb.AppendLine($"| Credited Passes | {assessment.CreditedPassed} |");

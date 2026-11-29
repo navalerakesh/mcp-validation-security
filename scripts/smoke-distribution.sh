@@ -40,6 +40,41 @@ assert_version() {
   assert_version_output "$output"
 }
 
+smoke_collection_admission() (
+  local executable="$1" kind="${2:-process}" root repo_root
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  root=$(mktemp -d "${TMPDIR:-/tmp}/mcpval-conformance-smoke.XXXXXX")
+  trap 'rm -rf "$root"' EXIT
+  node --input-type=module - "$repo_root" "$root/config.json" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+const pin = JSON.parse(fs.readFileSync(path.join(process.argv[2], 'Mcp.Benchmark.Core/Resources/official-conformance-pin.json'), 'utf8'));
+const scenarios = [...pin.requirementSet.requiredServerScenarios, ...pin.requirementSet.notScoredServerScenarios.map(item => item.scenarioId)];
+fs.writeFileSync(process.argv[3], JSON.stringify({
+  target: 'https://example.invalid/mcp',
+  scenarioAuth: scenarios.map(scenarioId => ({ scenarioId, intention: 'preserve' }))
+}));
+NODE
+  if [[ "$kind" == container ]]; then
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+      --mount "type=bind,source=$root/config.json,target=/input/config.json,readonly" \
+      "$executable" validate --server https://example.invalid/mcp --assurance inventory --mode standard \
+      --dry-run --output /tmp/results --collect-conformance /input/config.json --output-format json > "$root/plan.json"
+  else
+    DOTNET_ROLL_FORWARD=Major "$executable" validate --server https://example.invalid/mcp --assurance inventory --mode standard \
+      --dry-run --output "$root/results" --collect-conformance "$root/config.json" --output-format json > "$root/plan.json"
+  fi
+  node --input-type=module - "$root/plan.json" <<'NODE'
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const plan = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+assert.equal(plan.documentType, 'mcpval.cli-result');
+assert.equal(plan.exitCode, 0);
+assert.equal(plan.result.dryRun, true);
+assert.ok(plan.result.conformanceCollection);
+NODE
+)
+
 cleanup_container() {
   local status="$1" container_id="$2" smoke_root="$3"
   if [[ -n "$container_id" ]] && ! docker rm --force "$container_id" >/dev/null; then
@@ -82,6 +117,7 @@ smoke_container() (
 
 if [[ -n "$container_image" ]]; then
   smoke_container "$container_image"
+  smoke_collection_admission "$container_image" container
   echo "Container version and offline report smoke passed."
 fi
 
@@ -89,6 +125,7 @@ if [[ -n "$standalone" ]]; then
   [[ -f "$standalone" ]] || { echo "Standalone artifact not found: $standalone" >&2; exit 1; }
   chmod +x "$standalone"
   assert_version "$standalone"
+  smoke_collection_admission "$standalone"
 fi
 
 if [[ -n "$nuget_package" ]]; then
@@ -117,4 +154,5 @@ EOF
     tool_executable="${tool_executable}.exe"
   fi
   assert_version "$tool_executable"
+  smoke_collection_admission "$tool_executable"
 fi

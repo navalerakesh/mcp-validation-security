@@ -18,6 +18,43 @@ namespace Mcp.Benchmark.Tests.Integration;
 
 public class FixtureServerProcessIntegrationTests
 {
+    [Theory]
+    [InlineData("rpc")]
+    [InlineData("raw")]
+    [InlineData("probe")]
+    public async Task InvocationSelection_ShouldPreventUnselectedStdioDispatchWithoutPoisoningSession(string path)
+    {
+        var command = BuildFixtureCommand("client-input");
+        await using var adapter = await StartFixtureServerAsync(command);
+        adapter.ConfigureExecutionPolicy(new ExecutionPolicy { Mode = ExecutionMode.Standard, MaxRequests = 2 });
+        adapter.SetProtocolVersion("2026-07-28");
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned-client-input"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        const string raw = """{"jsonrpc":"2.0","id":"unselected","method":"tools/call","params":{"name":"unselected","arguments":{}}}""";
+        if (path == "rpc")
+        {
+            var rejected = await adapter.CallAsync(command, "tools/call", new { name = "unselected", arguments = new { } }, deadline.Token);
+            rejected.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.PolicyBlocked);
+        }
+        else if (path == "raw")
+        {
+            await FluentActions.Awaiting(() => adapter.SendRawJsonAsync(command, raw, deadline.Token))
+                .Should().ThrowAsync<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+        }
+        else
+        {
+            await FluentActions.Awaiting(() => adapter.SendStdioTransportProbeAsync(new StdioTransportProbeRequest
+                { Endpoint = command, ProbeId = "selected-dispatch", Kind = StdioTransportProbeKind.MessageExchange, RawMessage = raw }, deadline.Token))
+                .Should().ThrowAsync<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+        }
+        var stats = await adapter.CallAsync(command, "fixture/stats", null, deadline.Token);
+        stats.IsSuccess.Should().BeTrue();
+        using var document = JsonDocument.Parse(stats.RawJson!);
+        document.RootElement.GetProperty("result").GetProperty("calls").GetInt32().Should().Be(0);
+    }
+
     [Fact]
     public async Task RawNotification_ShouldObserveSilenceWithoutTimingOutOrPoisoningTheSession()
     {

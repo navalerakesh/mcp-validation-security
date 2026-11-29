@@ -10,6 +10,44 @@ namespace Mcp.Benchmark.Tests.Unit.Http;
 public sealed class GovernedConnectionFactoryTests
 {
     [Theory]
+    [InlineData("owned", true)]
+    [InlineData("other", false)]
+    [InlineData("OWNED", false)]
+    public async Task InvocationSelection_ShouldBeEnforcedAtGovernedHttpDispatch(string name, bool admitted)
+    {
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        ValidationInvocationScope.BindCatalog("tools/call", ["owned"], true).Should().BeTrue();
+        var context = new RunNetworkPolicyContext();
+        context.Configure(OperationPolicySnapshot.From(new ExecutionPolicy
+        { Mode = ExecutionMode.Standard, AllowedHosts = ["example.test"], MaxRequests = 1 }));
+        var receiver = new RecordingHttpHandler();
+        using var policy = new GovernedRequestPolicyHandler(context) { InnerHandler = receiver };
+        using var invoker = new HttpMessageInvoker(policy);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://example.test/mcp")
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(
+                new { jsonrpc = "2.0", id = "owned", method = "tools/call", @params = new { name, arguments = new { } } }),
+                Encoding.UTF8, "application/json")
+        };
+        if (admitted)
+        {
+            using var response = await invoker.SendAsync(request, CancellationToken.None);
+            receiver.RequestCount.Should().Be(1);
+        }
+        else
+        {
+            await FluentActions.Awaiting(() => invoker.SendAsync(request, CancellationToken.None))
+                .Should().ThrowAsync<Mcp.Benchmark.Core.Exceptions.OperationAdmissionException>();
+            receiver.RequestCount.Should().Be(0);
+            using var valid = new HttpRequestMessage(HttpMethod.Get, "https://example.test/mcp");
+            using var response = await invoker.SendAsync(valid, CancellationToken.None);
+            receiver.RequestCount.Should().Be(1);
+        }
+    }
+
+    [Theory]
     [InlineData("host")]
     [InlineData("mode")]
     [InlineData("budget")]

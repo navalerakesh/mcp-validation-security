@@ -110,6 +110,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         cancellationToken = runCancellation.Token;
         using var catalogBudget = ValidationCatalogBudget.BeginRun(request.OperationPolicy.MaxCatalogPayloadCharacters);
+        using var invocationScope = ValidationInvocationScope.BeginRun(configuration.Validation.Categories);
         var admissionErrors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, request.ConformanceEvidenceJson != null);
         if (admissionErrors.Count > 0)
             throw new ValidationSessionException(string.Join(" ", admissionErrors), ValidationStatus.Failed);
@@ -118,6 +119,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         {
             importedConformance = ConformanceImporter.Import(request.ConformanceEvidenceJson, new OfficialConformanceImportContext
             {
+                ExpectedValidationId = request.RequestId,
                 ExpectedTargetIdentitySha256 = request.TargetIdentitySha256,
                 ExpectedProtocolVersion = AssuranceProfileCatalog.Resolve(configuration.Assurance.Profile).ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId
                     ? configuration.Server.ProtocolVersion : null

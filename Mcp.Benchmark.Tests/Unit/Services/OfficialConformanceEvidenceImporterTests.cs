@@ -10,6 +10,150 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class OfficialConformanceEvidenceImporterTests
 {
+    [Fact]
+    public void AdaptedEvidence_WithUnknownAdapter_ShouldRemainUnverifiedAndRetainProvenance()
+    {
+        var node = CreateAdaptedDocumentNode();
+        var imported = _importer.Import(node.ToJsonString(), new() { ExpectedValidationId = "adapter-run" });
+        imported.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Unverified);
+        imported.Assessment.CreditedPassed.Should().Be(0);
+        imported.Assessment.Adapter!.ValidationId.Should().Be("adapter-run");
+        imported.Observations.Should().OnlyContain(observation => observation.Metadata["credentialIntention"] == "preserve");
+        Serialize(imported.Assessment).Should().NotContain("source-description-not-for-canonical-output");
+    }
+
+    [Fact]
+    public void AdaptedEvidence_WithExactTrustedAdapter_ShouldVerifyCompleteBoundEvidence()
+    {
+        var node = CreateAdaptedDocumentNode();
+        var pin = OfficialConformanceContract.ExecutionAdapters.Single();
+        node["adapter"]!["id"] = pin.Id;
+        node["adapter"]!["revision"] = pin.Revision;
+        node["adapter"]!["codeSha256"] = pin.CodeSha256;
+        node["adapter"]!["manifestSha256"] = pin.ManifestSha256;
+        node["adapter"]!["dependencyLockSha256"] = pin.DependencyLockSha256;
+        var imported = _importer.Import(node.ToJsonString(), new() { ExpectedValidationId = "adapter-run" });
+        imported.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Verified);
+        imported.Assessment.CreditedPassed.Should().Be(OfficialConformanceContract.RequiredServerScenarios.Count);
+        imported.Assessment.Adapter.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("Id")]
+    [InlineData("Revision")]
+    [InlineData("CodeSha256")]
+    [InlineData("ManifestSha256")]
+    [InlineData("DependencyLockSha256")]
+    public void AdapterTrust_ShouldRequireEveryExactPinnedIdentityField(string field)
+    {
+        var pin = OfficialConformanceContract.ExecutionAdapters.Single();
+        var identity = new OfficialConformanceAdapterIdentity
+        {
+            Id = pin.Id, Revision = pin.Revision, CodeSha256 = pin.CodeSha256,
+            ManifestSha256 = pin.ManifestSha256, DependencyLockSha256 = pin.DependencyLockSha256,
+            ValidationId = "adapter-run", Execution = "adapted"
+        };
+        OfficialConformanceContract.IsPinnedAdapter(identity).Should().BeTrue();
+        var node = JsonSerializer.SerializeToNode(identity)!;
+        node[field] = node[field]!.GetValue<string>() + "changed";
+        OfficialConformanceContract.IsPinnedAdapter(node.Deserialize<OfficialConformanceAdapterIdentity>()!).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AdaptedEvidence_ReportsShouldIdentifyAdaptationWithoutChangingRecordedOutcomes()
+    {
+        var node = CreateAdaptedDocumentNode();
+        var imported = _importer.Import(node.ToJsonString());
+        var result = new ValidationResult();
+        result.Assessments.OfficialConformance = imported.Assessment;
+        var renderer = new Mcp.Benchmark.Infrastructure.Services.Reporting.ValidationReportRenderer();
+        renderer.GenerateHtmlReport(result, new ReportingConfig(), false).Should().Contain("Adapted execution:");
+        new Mcp.Benchmark.Infrastructure.Services.Reporting.MarkdownReportGenerator().GenerateReport(result)
+            .Should().Contain("Adapted execution (not untouched upstream)");
+        renderer.GenerateXmlReport(result, false).Should().Contain("ExecutionAdapter");
+        renderer.GenerateJunitReport(result).Should().Contain("officialConformanceExecution").And.Contain("mcpval.pinned-http-conformance");
+        renderer.GenerateSarifReport(result).Should().Contain("executionAdapter").And.Contain("mcpval.pinned-http-conformance");
+        imported.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Unverified);
+        imported.Assessment.CreditedPassed.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("missing-adapter")]
+    [InlineData("legacy-adapter")]
+    [InlineData("missing-intention")]
+    [InlineData("duplicate-prerequisite")]
+    [InlineData("blocked-and-executed")]
+    [InlineData("wrong-run")]
+    public void AdaptedEvidence_ShouldRejectContradictoryOrUnboundMetadata(string fault)
+    {
+        var node = CreateAdaptedDocumentNode();
+        switch (fault)
+        {
+            case "missing-adapter": node.AsObject().Remove("adapter"); break;
+            case "legacy-adapter": node["documentSchemaVersion"] = ArtifactContracts.OfficialConformanceEvidenceSchemaVersion; break;
+            case "missing-intention": node["adapter"]!["scenarioAuth"]!.AsArray().RemoveAt(0); break;
+            case "duplicate-prerequisite":
+                node["adapter"]!["prerequisites"]![1] = node["adapter"]!["prerequisites"]![0]!.DeepClone(); break;
+            case "blocked-and-executed":
+                node["adapter"]!["blockedScenarios"]!.AsArray().Add(JsonSerializer.SerializeToNode(
+                    new { scenarioId = OfficialConformanceContract.RequiredServerScenarios[0], reason = "not-executed", executionState = "notStarted" })); break;
+            case "wrong-run": node["adapter"]!["validationId"] = "other-run"; break;
+        }
+
+        FluentActions.Invoking(() => _importer.Import(node.ToJsonString(), new() { ExpectedValidationId = "adapter-run" }))
+            .Should().Throw<OfficialConformanceEvidenceException>();
+    }
+
+    [Fact]
+    public void AdaptedEvidence_PartialScenario_ShouldRetainObservedFailureWithoutCompletionCredit()
+    {
+        var node = CreateAdaptedDocumentNode();
+        node["run"]!["state"] = "failed";
+        node["run"]!["exitCode"] = 2;
+        var checks = OfficialConformanceContract.SerializeChecks([CreateCheck("observed-failure", OfficialConformanceCheckStatus.Failure)]);
+        node["scenarios"]![0]!["checksBase64"] = Convert.ToBase64String(checks);
+        node["scenarios"]![0]!["checksSha256"] = OfficialConformanceContract.ComputeChecksSha256(checks);
+        node["adapter"]!["blockedScenarios"]!.AsArray().Add(JsonSerializer.SerializeToNode(new
+        {
+            scenarioId = OfficialConformanceContract.RequiredServerScenarios[0],
+            reason = "prerequisite-unavailable", executionState = "partial"
+        }));
+        var result = _importer.Import(node.ToJsonString());
+        result.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Incomplete);
+        result.Assessment.CreditedPassed.Should().Be(0);
+        result.Assessment.Failed.Should().Be(1);
+        result.Coverage.Should().Contain(item => item.Status == ValidationCoverageStatus.Blocked &&
+            item.Origin == EvidenceOrigin.DeterministicAggregation);
+    }
+
+    private static System.Text.Json.Nodes.JsonNode CreateAdaptedDocumentNode()
+    {
+        var node = JsonSerializer.SerializeToNode(CreateDocument([CreateCheck("adapter-check", OfficialConformanceCheckStatus.Success)]),
+            OfficialConformanceContract.CreateJsonOptions())!;
+        node["documentSchemaVersion"] = ArtifactContracts.AdaptedConformanceEvidenceSchemaVersion;
+        var scenarios = OfficialConformanceContract.RequiredServerScenarios
+            .Concat(OfficialConformanceContract.NotScoredServerScenarios.Select(item => item.ScenarioId)).ToArray();
+        node["adapter"] = JsonSerializer.SerializeToNode(new
+        {
+            id = "mcpval.pinned-http-conformance", revision = "1.0.1", validationId = "adapter-run",
+            codeSha256 = new string('b', 64), dependencyLockSha256 = new string('c', 64), manifestSha256 = new string('d', 64),
+            execution = "adapted",
+            scenarioAuth = scenarios.Select(scenarioId => new { scenarioId, intention = "preserve" }).ToArray(),
+            blockedScenarios = Array.Empty<object>(),
+            prerequisites = scenarios.Select(scenarioId => new
+            {
+                scenarioId, description = "source-description-not-for-canonical-output",
+                source = new { introducedIn = OfficialConformanceContract.RequirementSetRevision },
+                classification = "unresolved", sourcePath = (string?)null,
+                authority = "https://github.com/modelcontextprotocol/conformance/tree/" + OfficialConformanceContract.SourceCommit
+            }).ToArray(),
+            limits = new { maxRequests = 1, maxConcurrency = 1, maxResponseBytes = 1024, maxOutputBytes = 1024,
+                maxEvidenceBytes = 8192, scenarioTimeoutMs = 1000, runTimeoutMs = 1000 },
+            observed = new { requests = 1, responseBytes = 128, outputBytes = 128 }
+        });
+        return node;
+    }
+
     [Theory]
     [InlineData("PackageName")]
     [InlineData("Version")]

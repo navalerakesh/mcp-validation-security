@@ -16,7 +16,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
     {
         Key = new ValidationDescriptorKey("scenario-pack/skills-preview"),
         Kind = ValidationPackKind.ScenarioPack,
-        Revision = new ValidationRevision("2026-11-04.1"),
+        Revision = new ValidationRevision("2026-11-28.1"),
         DisplayName = "MCP Skills Security Preview",
         Stability = ValidationStability.Preview,
         DocumentationUrl = McpExtensionCatalog.Skills.SpecificationUrl,
@@ -41,7 +41,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("skills-passive-catalog"),
-            Revision = new ValidationRevision("2026-11-04.1"),
+            Revision = new ValidationRevision("2026-11-28.1"),
             DisplayName = "Skills Passive Catalog Security",
             LayerKey = "extension/skills",
             Stability = ValidationStability.Preview,
@@ -52,6 +52,9 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
             ValidationScenarioContext context,
             CancellationToken cancellationToken)
         {
+            if (!context.ValidationConfiguration.Validation.Categories.ResourceTesting.TestResourceDiscovery)
+                return NoEvidence(TestStatus.Skipped, ValidationCoverageStatus.Skipped, ValidationOutcome.Skipped,
+                    "Passive Skills listing requires admitted resource discovery.");
             var collection = await SkillsCatalogCollector.CollectAsync(httpClient, context.ServerConfig, cancellationToken);
             if (!collection.IsComplete)
             {
@@ -156,7 +159,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("skills-authorized-content"),
-            Revision = new ValidationRevision("2026-11-04.1"),
+            Revision = new ValidationRevision("2026-11-28.1"),
             DisplayName = "Skills Authorized Content Security",
             LayerKey = "extension/skills",
             Stability = ValidationStability.Preview,
@@ -169,13 +172,15 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
         {
             var mode = context.ValidationConfiguration.Execution?.Mode ?? ExecutionMode.Safe;
             if (mode == ExecutionMode.Safe ||
+                !context.ValidationConfiguration.Validation.Categories.ResourceTesting.TestResourceDiscovery ||
+                !context.ValidationConfiguration.Validation.Categories.ResourceTesting.TestResourceReading ||
                 !context.ApplicabilityContext.SelectedExtensionIds.Contains(McpExtensionCatalog.Skills.Id, StringComparer.Ordinal))
             {
                 return NoEvidence(
                     TestStatus.Skipped,
                     ValidationCoverageStatus.Skipped,
                     ValidationOutcome.Skipped,
-                    "Skill content reads require standard or elevated mode and explicit Skills extension selection.");
+                    "Skill content reads require admitted resource discovery/reading, standard or elevated mode, and explicit Skills extension selection.");
             }
 
             var collection = await SkillsCatalogCollector.CollectAsync(httpClient, context.ServerConfig, cancellationToken);
@@ -211,8 +216,16 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
             }
 
             var analyses = new List<SkillContentAnalysis>();
+            var selection = Mcp.Benchmark.Core.Services.InvocationSelection.Capture(
+                context.ValidationConfiguration.Validation.Categories.ResourceTesting.SpecificResources);
+            var blockedReads = 0;
             foreach (var entry in entries)
             {
+                if (!selection.Includes(entry.Uri))
+                {
+                    blockedReads++;
+                    continue;
+                }
                 try
                 {
                     var response = await httpClient.CallAsync(
@@ -221,12 +234,21 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
                         new { uri = entry.Uri },
                         context.ServerConfig.Authentication,
                         cancellationToken);
+                    if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
+                    {
+                        blockedReads++;
+                        continue;
+                    }
                     if (!response.IsSuccess || string.IsNullOrWhiteSpace(response.RawJson))
                     {
                         analyses.Add(FailedRead(entry.Uri));
                         continue;
                     }
                     analyses.Add(SkillContentAnalyzer.Analyze(entry, entry.Resources[entry.Uri], response.RawJson));
+                }
+                catch (Mcp.Benchmark.Core.Exceptions.OperationAdmissionException)
+                {
+                    blockedReads++;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -242,8 +264,8 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
                 {
                     ScenarioId = Descriptor.Key.Value,
                     DisplayName = Descriptor.DisplayName,
-                    Status = failed ? TestStatus.Failed : TestStatus.Passed,
-                    Summary = $"Verified and analyzed {analyses.Count} SKILL.md document(s) without executing instructions or scripts.",
+                    Status = failed ? TestStatus.Failed : blockedReads > 0 ? TestStatus.Inconclusive : TestStatus.Passed,
+                    Summary = $"Verified and analyzed {analyses.Count} SKILL.md document(s) without executing instructions or scripts; {blockedReads} read(s) excluded by operation selection.",
                     Findings = findings
                 },
                 Coverage =
@@ -252,11 +274,11 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
                     {
                         LayerId = Descriptor.LayerKey,
                         Scope = Descriptor.Key.Value,
-                        Status = ValidationCoverageStatus.Covered,
-                        ObservedOutcome = failed ? ValidationOutcome.Failed : ValidationOutcome.Succeeded,
+                        Status = blockedReads > 0 && !failed ? ValidationCoverageStatus.Inconclusive : ValidationCoverageStatus.Covered,
+                        ObservedOutcome = failed ? ValidationOutcome.Failed : blockedReads > 0 ? ValidationOutcome.Inconclusive : ValidationOutcome.Succeeded,
                         Lane = EvaluationLane.ExtensionReadiness,
                         Origin = EvidenceOrigin.DeterministicObservation,
-                        Confidence = EvidenceConfidenceLevel.High
+                        Confidence = blockedReads > 0 && !failed ? EvidenceConfidenceLevel.None : EvidenceConfidenceLevel.High
                     }
                 ],
                 Observations = analyses.Select(analysis => new ValidationObservation

@@ -1,11 +1,15 @@
 /**
  * Tool handlers — maps MCP tool calls to mcpval CLI execution.
  * Each handler builds CLI args from validated input, runs the CLI, and formats output.
- * All outputs are sanitized to prevent injection payload reflection.
+ * Target-derived outputs retain explicit untrusted-data labels.
  */
 import { runCli, getCliAvailability, getCliVersion, type CliResult } from "./cli-runner.js";
 import { config } from "./config.js";
-import type { z } from "zod";
+import { resolveCredential } from "./credential-aliases.js";
+import { contextFailure, prepareApprovedContext } from "./approved-contexts.js";
+import { z } from "zod";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ArtifactStoreError } from "./artifact-store.js";
 import type { ValidateInputSchema, HealthCheckInputSchema, DiscoverInputSchema } from "./tools.js";
 
 type ValidateInput = z.infer<typeof import("./tools.js").ValidateInputSchema>;
@@ -28,11 +32,14 @@ const untrustedContentMetadata = {
  * Handles the `validate` tool call.
  */
 export async function handleValidate(input: ValidateInput, signal?: AbortSignal): Promise<ToolExecutionResult> {
+  if (input.contextId !== undefined) return handleApprovedValidation(input, signal);
   const targetPolicyFailure = enforceTargetPolicy(input.server);
   if (targetPolicyFailure) return targetPolicyFailure;
+  const credential = resolveCredential(input, config.credentialAliases);
+  if ("code" in credential) return commandError("validate", credential.code, credential.message);
 
   const preflight = await checkCliAvailability("validate", signal);
-  if (preflight) return preflight;
+  if ("text" in preflight) return preflight;
 
   const args: string[] = [];
   if (input.policy) args.push("--policy", input.policy);
@@ -78,23 +85,50 @@ export async function handleValidate(input: ValidateInput, signal?: AbortSignal)
 
   const result = await runCli({
     command: "validate",
+    cliPath: preflight.cliPath,
     signal,
     args,
     captureResultJson: true,
-    configJson: buildServerConfig(input.server, input.access, input.token, input.interactive),
-  }, buildTokenEnvironment(input.token));
+    configJson: buildServerConfig(input.server, input.access ?? "public", credential.token, input.interactive ?? false),
+  }, buildTokenEnvironment(credential.token));
+  return formatValidationExecution(result);
+}
 
+async function handleApprovedValidation(input: ValidateInput, signal?: AbortSignal): Promise<ToolExecutionResult> {
+  try {
+    const approved = await prepareApprovedContext(input, config.contextDirectory, signal);
+    const credential = resolveCredential(approved.credentialInput, config.credentialAliases);
+    if ("code" in credential) return commandError("validate", credential.code, credential.message);
+    const preflight = await checkCliAvailability("validate", signal);
+    if ("text" in preflight) return preflight;
+    const result = await runCli({
+      command: "validate", cliPath: preflight.cliPath, signal,
+      configFile: approved.configurationFile, args: approved.args, beforeLaunch: approved.beforeLaunch, deadline: approved.deadline,
+      captureResultJson: true,
+    }, buildTokenEnvironment(credential.token) ?? { MCPVAL_TOKEN: "" });
+    return formatValidationExecution(result);
+  } catch (error) {
+    const failure = contextFailure(error);
+    return commandError("validate", failure.errorCode!, failure.stderr, failure.exitCode);
+  }
+}
+
+function formatValidationExecution(result: CliResult): ToolExecutionResult {
+  if (result.errorCode) return commandError("validate", result.errorCode, result.stderr, result.exitCode);
   const cleanupFailure = unconfirmedCleanup("validate", result);
   if (cleanupFailure) return cleanupFailure;
   if (result.resultJson) {
     return {
-      text: frameUntrusted(formatValidationResult(result.resultJson)),
+      text: frameUntrusted(formatValidationResult(result.resultJson)) +
+        (result.artifactError ? "\n\nArtifact retention failed; no durable report references were issued." : ""),
       isError: result.exitCode !== 0,
       structuredContent: {
         command: "validate",
         exitCode: result.exitCode,
         contentTrust: untrustedContentMetadata,
         result: result.resultJson,
+        ...(result.artifacts ? { artifacts: result.artifacts } : {}),
+        ...(result.artifactError ? { error: result.artifactError } : {}),
       },
     };
   }
@@ -117,33 +151,28 @@ export async function handleValidate(input: ValidateInput, signal?: AbortSignal)
 export async function handleHealthCheck(input: HealthCheckInput, signal?: AbortSignal): Promise<ToolExecutionResult> {
   const targetPolicyFailure = enforceTargetPolicy(input.server);
   if (targetPolicyFailure) return targetPolicyFailure;
+  const credential = resolveCredential(input, config.credentialAliases);
+  if ("code" in credential) return commandError("health-check", credential.code, credential.message);
 
   const preflight = await checkCliAvailability("health-check", signal);
-  if (preflight) return preflight;
+  if ("text" in preflight) return preflight;
 
   const args: string[] = [];
   if (input.protocolEra) args.push("--protocol-era", input.protocolEra);
   if (input.interactive) args.push("--interactive");
+  args.push("--output-format", "json");
 
   const result = await runCli({
     command: "health-check",
+    cliPath: preflight.cliPath,
     signal,
     args,
-    configJson: buildServerConfig(input.server, input.access, input.token, input.interactive),
-  }, buildTokenEnvironment(input.token));
+    configJson: buildServerConfig(input.server, input.access, credential.token, input.interactive),
+  }, buildTokenEnvironment(credential.token));
 
   const cleanupFailure = unconfirmedCleanup("health-check", result);
   if (cleanupFailure) return cleanupFailure;
-  return {
-    text: frameUntrusted(result.stdout || result.stderr || "Health check completed."),
-    isError: result.exitCode !== 0,
-    structuredContent: {
-      command: "health-check",
-      exitCode: result.exitCode,
-      contentTrust: untrustedContentMetadata,
-      output: cleanOutput(result.stdout || result.stderr || "Health check completed."),
-    },
-  };
+  return structuredCommandResult("health-check", result);
 }
 
 /**
@@ -152,23 +181,28 @@ export async function handleHealthCheck(input: HealthCheckInput, signal?: AbortS
 export async function handleDiscover(input: DiscoverInput, signal?: AbortSignal): Promise<ToolExecutionResult> {
   const targetPolicyFailure = enforceTargetPolicy(input.server);
   if (targetPolicyFailure) return targetPolicyFailure;
+  const credential = resolveCredential(input, config.credentialAliases);
+  if ("code" in credential) return commandError("discover", credential.code, credential.message);
 
   const preflight = await checkCliAvailability("discover", signal);
-  if (preflight) return preflight;
+  if ("text" in preflight) return preflight;
 
   const args = ["--format", input.format];
   if (input.protocolEra) args.push("--protocol-era", input.protocolEra);
   if (input.interactive) args.push("--interactive");
+  if (input.format === "json") args.push("--output-format", "json");
 
   const result = await runCli({
     command: "discover",
+    cliPath: preflight.cliPath,
     signal,
     args,
-    configJson: buildServerConfig(input.server, input.access, input.token, input.interactive),
-  }, buildTokenEnvironment(input.token));
+    configJson: buildServerConfig(input.server, input.access, credential.token, input.interactive),
+  }, buildTokenEnvironment(credential.token));
 
   const cleanupFailure = unconfirmedCleanup("discover", result);
   if (cleanupFailure) return cleanupFailure;
+  if (input.format === "json") return structuredCommandResult("discover", result);
   return {
     text: frameUntrusted(result.stdout || result.stderr || "Discovery completed."),
     isError: result.exitCode !== 0,
@@ -182,6 +216,96 @@ export async function handleDiscover(input: DiscoverInput, signal?: AbortSignal)
 }
 
 // ─── Output Handling ─────────────────────────────────────────
+
+const commandEnvelopeVersion = z.string().regex(/^1\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+const commandResultEnvelope = z.object({
+  documentType: z.literal("mcpval.cli-result"),
+  documentSchemaVersion: commandEnvelopeVersion,
+  commandName: z.enum(["health-check", "discover"]),
+  exitCode: z.number().int(),
+  result: z.record(z.string(), z.unknown()),
+});
+const commandErrorEnvelope = z.object({
+  documentType: z.literal("mcpval.cli-error"),
+  documentSchemaVersion: commandEnvelopeVersion,
+  exitCode: z.number().int(),
+  code: z.string().min(1),
+  category: z.string().min(1),
+  message: z.string(),
+  retryable: z.boolean(),
+});
+
+function structuredCommandResult(command: "health-check" | "discover", result: CliResult): ToolExecutionResult {
+  const invalidOutput = (): ToolExecutionResult => {
+    if (result.exitCode === 124)
+      return commandError(command, "CLI_CANCELLED_OR_TIMED_OUT", "CLI operation was cancelled or timed out.", 124);
+    if (result.exitCode === 75)
+      return commandError(command, "CLI_BUSY", "CLI operation queue is full; retry later.", 75);
+    return commandError(command, "CLI_OUTPUT_INVALID",
+      "CLI did not return a valid matching command envelope. Upgrade the CLI and wrapper together; no probe result was accepted.", 70);
+  };
+  let parsed: unknown;
+  const output = result.stdout.trim() ? result.stdout : result.stderr;
+  try {
+    parsed = JSON.parse(output);
+  } catch (error) {
+    if (error instanceof SyntaxError) return invalidOutput();
+    throw error;
+  }
+  if (result.stdout.trim()) {
+    const envelope = commandResultEnvelope.safeParse(parsed);
+    if (!envelope.success || envelope.data.commandName !== command || envelope.data.exitCode !== result.exitCode)
+      return invalidOutput();
+    return {
+      text: frameUntrusted(JSON.stringify(envelope.data.result)),
+      isError: result.exitCode !== 0,
+      structuredContent: {
+        command, exitCode: result.exitCode, contentTrust: untrustedContentMetadata,
+        result: envelope.data.result, output: cleanOutput(output),
+      },
+    };
+  }
+  const envelope = commandErrorEnvelope.safeParse(parsed);
+  if (!envelope.success || result.exitCode === 0 || envelope.data.exitCode !== result.exitCode)
+    return invalidOutput();
+  return {
+    text: frameUntrusted(envelope.data.message),
+    isError: true,
+    structuredContent: {
+      command, exitCode: result.exitCode, contentTrust: untrustedContentMetadata,
+      error: { code: envelope.data.code, message: envelope.data.message }, output: cleanOutput(output),
+    },
+  };
+}
+
+export async function handleArtifactRead(uri: URL, signal?: AbortSignal) {
+  if (uri.protocol !== "mcpval:" || uri.host !== "artifacts" || uri.username || uri.password ||
+      uri.search || uri.hash || !uri.pathname.startsWith("/") || uri.pathname.slice(1).includes("/"))
+    throw new McpError(-32602, "Invalid retained artifact URI.");
+  if (!config.artifactStore)
+    throw new McpError(-32002, "Durable artifact storage is disabled.");
+  try {
+    const deadline = AbortSignal.timeout(config.artifactOperationTimeoutMs);
+    const { artifact, bytes } = await config.artifactStore.read(
+      uri.pathname.slice(1), signal ? AbortSignal.any([signal, deadline]) : deadline);
+    return {
+      contents: [{
+        uri: uri.href,
+        mimeType: artifact.mimeType,
+        blob: bytes.toString("base64"),
+        _meta: {
+          contentTrust: untrustedContentMetadata,
+          sha256: artifact.sha256,
+          expiresAt: artifact.expiresAt,
+        },
+      }],
+    };
+  } catch (error) {
+    if (!(error instanceof ArtifactStoreError)) throw error;
+    console.error(`Retained artifact read rejected: ${error.code}`);
+    throw new McpError(-32002, "Retained artifact is unavailable.", { code: error.code });
+  }
+}
 
 /**
  * Processes CLI output before returning to AI agents.
@@ -228,21 +352,25 @@ function enforceTargetPolicy(server: string): ToolExecutionResult | undefined {
   return undefined;
 }
 
-async function checkCliAvailability(command: string, signal?: AbortSignal): Promise<ToolExecutionResult | undefined> {
+async function checkCliAvailability(command: string, signal?: AbortSignal): Promise<ToolExecutionResult | CliResult> {
   if (signal?.aborted) return commandError(command, "CLI_CANCELLED", "CLI operation cancelled before availability probing.", 124);
   const availability = await getCliAvailability(signal);
   const cleanupFailure = unconfirmedCleanup(command, availability);
   if (cleanupFailure) return cleanupFailure;
   if (signal?.aborted || availability.exitCode === 124)
     return commandError(command, "CLI_CANCELLED_OR_TIMED_OUT", "CLI availability probing was cancelled or timed out.", 124);
+  if (availability.exitCode === 75)
+    return commandError(command, "CLI_BUSY", "CLI operation queue is full; retry later.", 75);
   if (availability.exitCode !== 0)
-    return commandError(command, "CLI_NOT_AVAILABLE", cliNotInstalledMessage(), 70);
+    return commandError(command, "CLI_NOT_AVAILABLE", process.env[config.cliPathEnvVar] !== undefined
+      ? "The configured MCPVAL_CLI_PATH is invalid or unavailable. Correct the override; fallback is disabled."
+      : cliNotInstalledMessage(), 70);
   const requiredMajor = config.server.version.split(".")[0];
   const cliVersion = /^mcpval ([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(availability.stdout.trim());
   if (!/^[1-9][0-9]*$/.test(requiredMajor) || cliVersion?.[1] !== requiredMajor)
     return commandError(command, "CLI_VERSION_INCOMPATIBLE",
       "The selected CLI must be a stable release from the same major release family as this wrapper. Upgrade both packages together or correct MCPVAL_CLI_PATH. No target command was launched.", 70);
-  return undefined;
+  return availability;
 }
 
 function unconfirmedCleanup(command: string, result: CliResult): ToolExecutionResult | undefined {

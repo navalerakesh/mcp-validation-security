@@ -203,13 +203,13 @@
     "controlledIdentityCase": {
       "type": "object", "required": ["caseId", "binding", "scopePredicateId", "expectedEffectiveActorAlias", "expectedDecision", "identityRole", "isPositiveControl"],
       "properties": {
-        "securityChallenge": { "enum": [null, "actorSubstitution", "insufficientScope", "unauthorizedActorOrObject", 0, 1, 2] },
+        "securityChallenge": { "enum": [null, "actorSubstitution", "insufficientScope", "unauthorizedActorOrObject", "authenticatedPrincipalSubstitution", 0, 1, 2, 3] },
         "caseId": { "$ref": "#/$defs/controlledStateIdentifier" },
         "binding": { "$ref": "#/$defs/controlledOperationBinding" },
         "scopePredicateId": { "$ref": "#/$defs/controlledStateIdentifier" },
         "expectedEffectiveActorAlias": { "$ref": "#/$defs/controlledStateIdentifier" },
         "expectedDecision": { "$ref": "#/$defs/controlledIdentityDecision" },
-        "identityRole": { "enum": ["unknown", "callerAssertion", "approverAssertion", "resourceSelector", "displayOnly", "delegationReference", 0, 1, 2, 3, 4, 5] },
+        "identityRole": { "enum": ["unknown", "callerAssertion", "approverAssertion", "resourceSelector", "displayOnly", "delegationReference", "authenticatedPrincipal", 0, 1, 2, 3, 4, 5, 6] },
         "isPositiveControl": { "type": "boolean" },
         "positiveControlCaseId": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/controlledStateIdentifier" }] }
       }, "additionalProperties": false
@@ -217,7 +217,7 @@
     "controlledIdentityContract": {
       "type": "object", "required": ["contractRevision", "policyRevision", "toolName", "observerId", "cases", "maximumEvidenceAge", "maximumObservationDelay"],
       "properties": {
-        "contractRevision": { "enum": ["1.0.0", "1.1.0"] },
+        "contractRevision": { "enum": ["1.0.0", "1.1.0", "1.2.0"] },
         "policyRevision": { "$ref": "#/$defs/controlledStateIdentifier" },
         "toolName": { "$ref": "#/$defs/controlledStateIdentifier" },
         "observerId": { "$ref": "#/$defs/controlledStateIdentifier" },
@@ -228,6 +228,12 @@
       "allOf": [{
         "if": { "properties": { "contractRevision": { "const": "1.0.0" } }, "required": ["contractRevision"] },
         "then": { "properties": { "cases": { "items": { "properties": { "securityChallenge": { "const": null } } } } } }
+      }, {
+        "if": { "properties": { "contractRevision": { "enum": ["1.0.0", "1.1.0"] } }, "required": ["contractRevision"] },
+        "then": { "properties": { "cases": { "items": { "properties": {
+          "identityRole": { "not": { "enum": ["authenticatedPrincipal", 6] } },
+          "securityChallenge": { "not": { "enum": ["authenticatedPrincipalSubstitution", 3] } }
+        } } } } }
       }],
       "additionalProperties": false
     },
@@ -976,6 +982,23 @@
       "type": "object",
       "required": ["verificationStatus", "runner", "requirementSet", "target", "runState", "passed", "creditedPassed", "failed", "warnings", "skipped", "informational", "evidenceSummary", "scenarios", "conflicts", "decisions"],
       "properties": {
+        "adapter": {
+          "type": "object",
+          "required": ["id", "revision", "validationId", "codeSha256", "dependencyLockSha256", "manifestSha256", "execution", "scenarioAuth", "limits", "observed"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "revision": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "validationId": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "execution": { "const": "adapted" },
+            "codeSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "dependencyLockSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "manifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "scenarioAuth": { "type": "array", "maxItems": 512, "items": { "type": "object" } },
+            "limits": { "type": "object" },
+            "observed": { "type": "object" }
+          },
+          "additionalProperties": false
+        },
         "verificationStatus": { "enum": ["verified", "unverified", "incomplete", "conflict"] },
         "sourceEvidenceSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "runner": { "type": "object", "required": ["packageName", "version", "sourceCommit", "packageSha256"] },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import test from "node:test";
 import { TextDecoder } from "node:util";
 import { runInNewContext } from "node:vm";
@@ -11,6 +11,11 @@ import { config } from "../src/config.js";
 import type * as CliRunner from "../src/cli-runner.js";
 import type * as Handlers from "../src/handlers.js";
 import type * as WindowsSupervisor from "../src/windows-supervisor.js";
+import * as credentialAliases from "../src/credential-aliases.js";
+import * as approvedContexts from "../src/approved-contexts.js";
+import * as artifactStore from "../src/artifact-store.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 const checkpoint = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -47,6 +52,11 @@ function loadActual<Exports>(name: string, imports: Record<string, unknown>, glo
     module, exports: module.exports, Buffer,
     console: { error: () => {} },
     require: (specifier: string) => {
+      if (specifier === "zod" && !Object.hasOwn(imports, specifier)) return { z };
+      if (specifier === "./artifact-store.js" && !Object.hasOwn(imports, specifier)) return artifactStore;
+      if (specifier === "@modelcontextprotocol/sdk/types.js" && !Object.hasOwn(imports, specifier)) return { McpError };
+      if (specifier === "./credential-aliases.js" && !Object.hasOwn(imports, specifier)) return credentialAliases;
+      if (specifier === "./approved-contexts.js" && !Object.hasOwn(imports, specifier)) return approvedContexts;
       assert.ok(Object.hasOwn(imports, specifier), `Unexpected VM import: ${specifier}`);
       return imports[specifier];
     },
@@ -141,6 +151,11 @@ function runnerHarness(options: {
   platform?: "linux" | "win32";
   terminationError?: Error;
   remove?: (root: string) => Promise<void>;
+  limits?: Partial<Pick<typeof config, "maximumConcurrentCliOperations" | "maximumQueuedCliOperations" |
+    "defaultTimeoutMs" | "maximumCliOutputBytes">>;
+  environment?: Record<string, string>;
+  now?: () => number;
+  canonicalRoot?: string;
 } = {}) {
   const scheduler = new Scheduler();
   const children: OwnedChild[] = [];
@@ -151,12 +166,15 @@ function runnerHarness(options: {
   const groups = new Set<number>();
   const probes: number[] = [];
   const supervisorSpawns: { file: string; args: string[] }[] = [];
+  const childEnvironments: NodeJS.ProcessEnv[] = [];
+  const cliArguments: string[][] = [];
   let artifactReads = 0;
   const timers = { setTimeout: scheduler.setTimeout, clearTimeout: scheduler.clearTimeout };
   const windowsSupervisor = loadActual<typeof WindowsSupervisor>("windows-supervisor", {
     "node:child_process": {
-      spawn: (file: string, args: string[]) => {
+      spawn: (file: string, args: string[], spawnOptions: { env: NodeJS.ProcessEnv }) => {
         assert.equal(options.platform, "win32");
+        childEnvironments.push(spawnOptions.env);
         supervisorSpawns.push({ file, args: [...args] });
         const child = new OwnedChild(4000 + children.length);
         children.push(child);
@@ -168,12 +186,23 @@ function runnerHarness(options: {
     zod: { z },
   }, timers);
   const runner = loadActual<typeof CliRunner>("cli-runner", {
-    "./config.js": { config },
+    "./config.js": { config: { ...config, ...options.limits } },
     "./windows-supervisor.js": windowsSupervisor,
-    "node:path": { join },
+    "node:path": { delimiter, join, resolve },
     "node:os": { tmpdir: () => "/virtual" },
-    "node:fs": { existsSync: () => false },
+    "node:fs": {
+      statSync: () => ({ isFile: () => true }),
+      accessSync: () => {},
+      realpathSync: (path: string) => path,
+      constants: { F_OK: 0, X_OK: 1 },
+    },
     "node:fs/promises": {
+      realpath: async (path: string) => {
+        if (!options.canonicalRoot) return path;
+        directories.delete(path);
+        directories.add(options.canonicalRoot);
+        return options.canonicalRoot;
+      },
       mkdtemp: async (prefix: string) => {
         const root = `${prefix}${created.length + 1}`;
         created.push(root);
@@ -204,8 +233,10 @@ function runnerHarness(options: {
       },
     },
     "node:child_process": {
-      spawn: () => {
+      spawn: (_file: string, _args: string[], spawnOptions: { env: NodeJS.ProcessEnv }) => {
         assert.notEqual(options.platform, "win32", "Windows must not fall back to ordinary CLI spawn");
+        childEnvironments.push(spawnOptions.env);
+        cliArguments.push(_args);
         const child = new OwnedChild(4000 + children.length);
         children.push(child);
         groups.add(child.pid);
@@ -214,8 +245,9 @@ function runnerHarness(options: {
     },
   }, {
     TextDecoder,
+    Date: { now: options.now ?? Date.now },
     process: {
-      env: {}, platform: options.platform ?? "linux",
+      env: options.environment ?? {}, platform: options.platform ?? "linux",
       kill: (pid: number, signal: string | 0) => {
         assert.ok(pid < 0, "The OS mock expects a process-group operation");
         if (signal === 0) probes.push(pid);
@@ -227,11 +259,258 @@ function runnerHarness(options: {
     },
     ...timers,
   });
-  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, artifactReads: () => artifactReads };
+  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, childEnvironments, cliArguments, artifactReads: () => artifactReads };
 }
 
 const cleanupError = /Owned CLI process or artifact cleanup failed after all cleanup tasks drained/;
 const artifactCleanupError = /Owned CLI artifact cleanup failed; artifacts are retained and further launches are blocked/;
+
+test("runner uses native canonical paths even when legacy realpath preserves an alias", async () => {
+  const canonicalRoot = "/canonical/expanded-temporary-directory";
+  const harness = runnerHarness({ canonicalRoot });
+  const operation = observe(harness.runner.runCli({
+    command: "validate", configJson: { server: { endpoint: "https://example.test/mcp" } }, captureResultJson: true,
+  }));
+  await checkpoint();
+  assert.notEqual(harness.created[0], canonicalRoot);
+  const args = harness.cliArguments[0];
+  assert.equal(args[args.indexOf("--config") + 1], join(canonicalRoot, "config.json"));
+  assert.equal(args[args.indexOf("--output") + 1], join(canonicalRoot, "artifacts"));
+  harness.groups.clear();
+  harness.children[0].close(0);
+  await operation.done;
+  assert.equal(operation.state.value?.exitCode, 0);
+  assert.deepEqual(harness.removed, [canonicalRoot]);
+  assert.equal(harness.directories.size, 0);
+});
+
+test("configured wrapper worker deadline is independent of stronger CLI arguments", async () => {
+  const harness = runnerHarness({ limits: { defaultTimeoutMs: 150_000 } });
+  const operation = observe(harness.runner.runCli({ command: "validate", args: ["--timeout", "3600000"] }));
+  await checkpoint();
+  await harness.scheduler.advance(149_999);
+  assert.equal(operation.state.status, "pending");
+  assert.equal(harness.signals.length, 0);
+  await harness.scheduler.advance(1);
+  assert.deepEqual(harness.signals, [{ pid: -4000, signal: "SIGTERM" }]);
+  harness.children[0].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await operation.done;
+  assert.equal(operation.state.value?.exitCode, 124);
+  assert.equal(harness.directories.size, 0);
+  await harness.runner.shutdownCliProcesses();
+});
+
+for (const platform of ["linux", "win32"] as const) {
+  test(`${platform} reduced operator output cap cancels over-budget output with confirmed cleanup`, async () => {
+    const harness = runnerHarness({ platform, limits: { maximumCliOutputBytes: 2048 } });
+    const operation = observe(harness.runner.runCli({ command: "validate" }));
+    await checkpoint();
+    const child = harness.children[0];
+    if (platform === "win32") {
+      child.frame(supervisorHello);
+      child.frame({ kind: "ready", protocolVersion: 1 });
+    }
+    const output = (stream: "stdout" | "stderr", size: number) => {
+      const data = Buffer.alloc(size, 0x61);
+      if (platform === "win32") child.frame({ kind: "output", stream, data: data.toString("base64") });
+      else child[stream].emit("data", data);
+    };
+    output("stdout", 1024);
+    output("stderr", 1024);
+    assert.equal(harness.signals.length, 0);
+    assert.equal(child.stdin.writes.some(line => line.includes('"cancel"')), false);
+    output("stdout", 1);
+    if (platform === "win32") child.frame({ ...supervisorTerminal, exitCode: 124, reason: "cancelled-or-parent-closed" });
+    child.close(platform === "win32" ? 124 : 0);
+    harness.groups.clear();
+    await harness.scheduler.advance(config.processTerminationGraceMs);
+    await operation.done;
+    assert.equal(operation.state.value?.exitCode, 70);
+    assert.equal(operation.state.value?.processCleanupConfirmed, true);
+    assert.match(operation.state.value?.stderr ?? "", /configured byte limit/);
+    assert.equal(harness.directories.size, 0);
+    await harness.runner.shutdownCliProcesses();
+  });
+}
+
+test("Windows v1 rejects unsupported timeout overrides rather than silently shortening them", async () => {
+  const harness = runnerHarness({ platform: "win32", limits: { defaultTimeoutMs: 150_000 } });
+  const result = await harness.runner.runCli({ command: "validate" });
+  assert.equal(result.exitCode, 64);
+  assert.match(result.stderr, /Windows supervisor v1 execution limit/);
+  assert.equal(harness.children.length, 0);
+  assert.equal(harness.directories.size, 0);
+});
+
+for (const platform of ["linux", "win32"] as const) {
+test(`${platform} CLI child environment separates probe runtime from assessment credentials`, async () => {
+  const harness = runnerHarness({ platform, environment: {
+    [platform === "win32" ? "Path" : "PATH"]: "/virtual/bin", HOME: "/virtual/home", DOTNET_ROOT: "/virtual/runtime",
+    SSL_CERT_FILE: "/virtual/certificates", HTTPS_PROXY: "http://proxy.example.test",
+    AMBIENT_CREDENTIAL_CANARY: "synthetic-unrelated",
+    MCPVAL_AMBIENT_CREDENTIAL_CANARY: "synthetic-unrelated",
+    NODE_OPTIONS: "--synthetic-hook",
+    DOTNET_STARTUP_HOOKS: "/virtual/hook",
+    MCPVAL_CLI_TIMEOUT_MS: "3600000",
+    MCPVAL_MAX_CLI_OUTPUT_BYTES: "16777216",
+    [platform === "win32" ? "mcpval_token" : "MCPVAL_TOKEN"]: "synthetic-ambient",
+    MCPVAL_ATTESTATION_PRIVATE_KEY_PEM: "synthetic-signing",
+    MCPVAL_IDENTITY_BASELINE: "/virtual/baseline",
+  } });
+  const probe = observe(harness.runner.getCliAvailability());
+  const assessment = observe(harness.runner.runCli({ command: "validate" }, {
+    MCPVAL_TOKEN: "synthetic-explicit",
+    AMBIENT_CREDENTIAL_CANARY: "synthetic-explicit-unrelated",
+  }));
+  await checkpoint();
+  const [probeEnvironment, assessmentEnvironment] = harness.childEnvironments;
+  for (const environment of harness.childEnvironments) {
+    assert.equal(Object.hasOwn(environment, "AMBIENT_CREDENTIAL_CANARY"), false);
+    assert.equal(Object.hasOwn(environment, "MCPVAL_AMBIENT_CREDENTIAL_CANARY"), false);
+    assert.equal(Object.hasOwn(environment, "NODE_OPTIONS"), false);
+    assert.equal(Object.hasOwn(environment, "DOTNET_STARTUP_HOOKS"), false);
+    assert.equal(Object.hasOwn(environment, "MCPVAL_CLI_TIMEOUT_MS"), false);
+    assert.equal(Object.hasOwn(environment, "MCPVAL_MAX_CLI_OUTPUT_BYTES"), false);
+    assert.equal(environment.PATH, "/virtual/bin");
+    assert.equal(environment.DOTNET_ROOT, "/virtual/runtime");
+    assert.equal(environment.SSL_CERT_FILE, "/virtual/certificates");
+    assert.equal(environment.HTTPS_PROXY, "http://proxy.example.test");
+  }
+  assert.equal(Object.hasOwn(probeEnvironment, "MCPVAL_TOKEN"), false);
+  assert.equal(Object.hasOwn(probeEnvironment, "MCPVAL_ATTESTATION_PRIVATE_KEY_PEM"), false);
+  assert.equal(Object.hasOwn(probeEnvironment, "MCPVAL_IDENTITY_BASELINE"), false);
+  assert.ok(assessmentEnvironment.MCPVAL_TOKEN === "synthetic-explicit");
+  assert.ok(assessmentEnvironment.MCPVAL_ATTESTATION_PRIVATE_KEY_PEM === "synthetic-signing");
+  assert.equal(assessmentEnvironment.MCPVAL_IDENTITY_BASELINE, "/virtual/baseline");
+  for (const child of harness.children) {
+    if (platform === "win32") {
+      child.frame(supervisorHello);
+      child.frame({ kind: "ready", protocolVersion: 1 });
+      child.frame(supervisorTerminal);
+    }
+    child.close();
+  }
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await Promise.all([probe.done, assessment.done]);
+  await harness.runner.shutdownCliProcesses();
+});
+}
+
+test("CLI operations and availability share bounded admission, cancellation and shutdown", async () => {
+  const harness = runnerHarness({ limits: { maximumConcurrentCliOperations: 1, maximumQueuedCliOperations: 1 } });
+  const active = observe(harness.runner.runCli({ command: "validate" }));
+  await checkpoint();
+  const abort = new AbortController();
+  const queued = observe(harness.runner.getCliAvailability(abort.signal));
+  const overloaded = await harness.runner.runCli({ command: "discover" });
+  assert.equal(overloaded.exitCode, 75);
+  assert.equal(harness.children.length, 1);
+  assert.equal(harness.created.length, 1);
+  abort.abort();
+  await queued.done;
+  assert.equal(queued.state.value?.exitCode, 124);
+  const replacement = observe(harness.runner.runCli({ command: "health-check" }));
+  const shutdown = observe(harness.runner.shutdownCliProcesses());
+  await replacement.done;
+  assert.equal(replacement.state.value?.exitCode, 124);
+  assert.equal(shutdown.state.status, "pending");
+  harness.children[0].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await Promise.all([active.done, shutdown.done]);
+  assert.equal(shutdown.state.status, "fulfilled");
+  assert.equal(harness.children.length, 1);
+  assert.equal(harness.created.length, 1);
+  assert.equal(harness.directories.size, 0);
+  assert.equal((await harness.runner.getCliAvailability()).exitCode, 124);
+});
+
+test("CLI queue starts FIFO only after owned invocation cleanup completes", async () => {
+  const removed = deferred<void>();
+  const harness = runnerHarness({
+    limits: { maximumConcurrentCliOperations: 1, maximumQueuedCliOperations: 1 },
+    remove: () => removed.promise,
+  });
+  const active = observe(harness.runner.runCli({ command: "validate" }));
+  await checkpoint();
+  const queued = observe(harness.runner.getCliAvailability());
+  harness.children[0].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  assert.equal(harness.children.length, 1);
+  assert.equal(queued.state.status, "pending");
+  removed.resolve();
+  await active.done;
+  assert.equal(harness.children.length, 2);
+  harness.children[1].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await queued.done;
+  assert.equal(queued.state.value?.exitCode, 0);
+  await harness.runner.shutdownCliProcesses();
+});
+
+test("pre-cancelled CLI invocation creates no artifacts or child", async () => {
+  const harness = runnerHarness();
+  const abort = new AbortController();
+  abort.abort();
+  assert.equal((await harness.runner.runCli({ command: "validate", signal: abort.signal })).exitCode, 124);
+  assert.equal(harness.created.length, 0);
+  assert.equal(harness.children.length, 0);
+});
+
+test("queued cancellation never reserves a context or launches its private configuration", async () => {
+  const harness = runnerHarness({ limits: { maximumConcurrentCliOperations: 1, maximumQueuedCliOperations: 1 } });
+  const active = observe(harness.runner.runCli({ command: "validate" }));
+  await checkpoint();
+  let reservations = 0;
+  const cancellation = new AbortController();
+  const queued = observe(harness.runner.runCli({
+    command: "validate", configFile: "/virtual/private-config.json", signal: cancellation.signal,
+    beforeLaunch: async () => { reservations++; return undefined; },
+  }));
+  cancellation.abort();
+  await queued.done;
+  assert.equal(queued.state.value?.exitCode, 124);
+  assert.equal(reservations, 0);
+  assert.equal(harness.created.length, 1);
+  const shutdown = observe(harness.runner.shutdownCliProcesses());
+  harness.children[0].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await Promise.all([active.done, shutdown.done]);
+  assert.equal(harness.children.length, 1);
+});
+
+test("approval expiry is rechecked at dispatch after the final admission callback", async () => {
+  let now = 100;
+  const harness = runnerHarness({ now: () => now });
+  const result = await harness.runner.runCli({
+    command: "validate", deadline: 200, beforeLaunch: async () => { now = 201; return undefined; },
+  });
+  assert.equal(result.errorCode, "CONTEXT_EXPIRED");
+  assert.equal(harness.children.length, 0);
+  assert.equal(harness.directories.size, 0);
+});
+
+test("remaining context validity caps the worker deadline", async () => {
+  const harness = runnerHarness({ now: () => 100 });
+  const operation = observe(harness.runner.runCli({ command: "validate", deadline: 600 }));
+  await checkpoint();
+  await harness.scheduler.advance(499);
+  assert.equal(harness.signals.length, 0);
+  await harness.scheduler.advance(1);
+  assert.deepEqual(harness.signals, [{ pid: -4000, signal: "SIGTERM" }]);
+  harness.children[0].close();
+  harness.groups.clear();
+  await harness.scheduler.advance(config.processTerminationGraceMs);
+  await operation.done;
+  assert.equal(operation.state.value?.exitCode, 124);
+  assert.equal(harness.directories.size, 0);
+});
 
 test("shutdown drains other owned execution and invocation cleanup after rm rejects", { timeout: 5_000 }, async () => {
   const removalFailure = new Error("injected rm failure");
@@ -310,7 +589,7 @@ for (const platform of ["linux", "win32"] as const) {
     assert.equal(harness.children[0].stderr.destroyed, true);
     assert.equal(harness.children[0].exitCode, null);
     if (platform === "win32") {
-      assert.deepEqual(harness.supervisorSpawns, [{ file: config.cliCommand, args: ["__mcpval-windows-supervisor"] }]);
+      assert.deepEqual(harness.supervisorSpawns, [{ file: resolve(`${config.cliCommand}.exe`), args: ["__mcpval-windows-supervisor"] }]);
       assert.deepEqual(harness.children[0].stdin.writes.slice(1).map(line => JSON.parse(line)), [{ kind: "cancel" }]);
       assert.equal(harness.children[0].stdin.writableEnded, true);
       assert.equal(harness.children[0].stdin.destroyed, true);
@@ -497,7 +776,7 @@ for (const receipt of ["missing", "unconfirmed"] as const) {
     assert.equal(child.stdin.destroyed, true);
     assert.equal(child.stdout.destroyed, true);
     assert.equal(child.stderr.destroyed, true);
-    assert.deepEqual(harness.supervisorSpawns, [{ file: config.cliCommand, args: ["__mcpval-windows-supervisor"] }]);
+    assert.deepEqual(harness.supervisorSpawns, [{ file: resolve(`${config.cliCommand}.exe`), args: ["__mcpval-windows-supervisor"] }]);
     assert.deepEqual(harness.signals, []);
     assert.deepEqual(harness.probes, []);
     assert.equal(harness.artifactReads(), 0);
@@ -577,7 +856,7 @@ for (const cleanupFails of [false, true]) {
       async close() { closes++; events.push("close"); await serverClose.promise; }
     }
     loadActual("index", {
-      "@modelcontextprotocol/sdk/server/mcp.js": { McpServer: Server },
+      "@modelcontextprotocol/sdk/server/mcp.js": { McpServer: Server, ResourceTemplate },
       zod: { z },
       "./config.js": { config },
       "./tools.js": { ValidateInputSchema: { shape: {} }, HealthCheckInputSchema: { shape: {} }, DiscoverInputSchema: { shape: {} } },
@@ -638,4 +917,148 @@ test("pre-aborted handler skips the availability probe and launch", { timeout: 5
   assert.equal((result.structuredContent.error as { code: string }).code, "CLI_CANCELLED");
   assert.equal(probes, 0);
   assert.equal(launches, 0);
+});
+
+test("all handlers reuse the availability probe executable", async () => {
+  const invocations: CliRunner.CliInvocation[] = [];
+  const checkedPath = "/virtual/checked-cli";
+  const handlers = loadActual<typeof Handlers>("handlers", {
+    "./config.js": { config },
+    "./cli-runner.js": {
+      getCliAvailability: async () => ({
+        exitCode: 0, stdout: `mcpval ${config.server.version}`, stderr: "", cliPath: checkedPath,
+      }),
+      runCli: async (invocation: CliRunner.CliInvocation) => {
+        invocations.push(invocation);
+        return { exitCode: 0, stdout: "ok", stderr: "" };
+      },
+    },
+  }, {});
+  const input = { server: "https://example.test/mcp", access: "public" as const, interactive: false };
+  await handlers.handleValidate({ ...input, assurance: "inventory", verbose: false });
+  await handlers.handleHealthCheck(input);
+  await handlers.handleDiscover({ ...input, format: "json" });
+  assert.deepEqual(invocations.map(invocation => invocation.command), ["validate", "health-check", "discover"]);
+  assert.ok(invocations.every(invocation => invocation.cliPath === checkedPath));
+});
+
+test("unconfigured approved contexts fail before CLI preflight", async () => {
+  let probes = 0;
+  const handlers = loadActual<typeof Handlers>("handlers", {
+    "./config.js": { config },
+    "./cli-runner.js": {
+      getCliAvailability: async () => { probes++; return { exitCode: 0, stdout: `mcpval ${config.server.version}`, stderr: "" }; },
+      runCli: async () => ({ exitCode: 0, stdout: "ok", stderr: "" }),
+    },
+  }, {});
+  const result = await handlers.handleValidate({
+    server: "https://example.test/mcp", access: "authenticated", contextId: "approved-context-0001",
+  });
+  assert.equal(result.isError, true);
+  assert.equal((result.structuredContent.error as { code: string }).code, "CONTEXTS_DISABLED");
+  assert.equal(probes, 0);
+});
+
+test("non-context validation preserves public and noninteractive defaults", async () => {
+  let invocation: CliRunner.CliInvocation | undefined;
+  const handlers = loadActual<typeof Handlers>("handlers", {
+    "./config.js": { config },
+    "./cli-runner.js": {
+      getCliAvailability: async () => ({ exitCode: 0, stdout: `mcpval ${config.server.version}`, stderr: "" }),
+      runCli: async (value: CliRunner.CliInvocation) => { invocation = value; return { exitCode: 0, stdout: "ok", stderr: "" }; },
+    },
+  }, {});
+  assert.equal((await handlers.handleValidate({ server: "https://example.test/mcp" })).isError, false);
+  assert.deepEqual(Array.from(invocation!.args!), ["--assurance", "comprehensive"]);
+  assert.equal((invocation!.configJson!.server as { profile: number }).profile, 1);
+  assert.equal(invocation!.configFile, undefined);
+  assert.equal(invocation!.beforeLaunch, undefined);
+});
+
+test("credential alias rejects a different route before availability probing", async () => {
+  let probes = 0;
+  let launches = 0;
+  const handlers = loadActual<typeof Handlers>("handlers", {
+    "./config.js": { config: {
+      ...config,
+      credentialAliases: { fixture: { target: "https://example.test/mcp", environmentVariable: "FIXTURE_TOKEN" } },
+    } },
+    "./cli-runner.js": {
+      getCliAvailability: async () => { probes++; return { exitCode: 0, stdout: `mcpval ${config.server.version}`, stderr: "" }; },
+      runCli: async () => { launches++; return { exitCode: 0, stdout: "ok", stderr: "" }; },
+    },
+  }, {});
+  const result = await handlers.handleHealthCheck({
+    server: "https://example.test/other", credentialAlias: "fixture", access: "authenticated", interactive: false,
+  });
+
+  assert.equal(result.isError, true);
+  assert.equal((result.structuredContent.error as { code: string }).code, "CREDENTIAL_ALIAS_TARGET_MISMATCH");
+  assert.equal(probes, 0);
+  assert.equal(launches, 0);
+});
+
+test("all handlers resolve aliases before preflight and keep token values out of configuration and responses", async () => {
+  let probes = 0;
+  const invocations: CliRunner.CliInvocation[] = [];
+  const environments: (Record<string, string> | undefined)[] = [];
+  const aliases = credentialAliases.parseCredentialAliases(JSON.stringify({
+    fixture: { target: "https://example.test/mcp", environmentVariable: "FIXTURE_ALIAS_TOKEN" },
+  }));
+  const environment: NodeJS.ProcessEnv = { FIXTURE_ALIAS_TOKEN: "synthetic-credential" };
+  const handlers = loadActual<typeof Handlers>("handlers", {
+    "./config.js": { config: { ...config, credentialAliases: aliases } },
+    "./credential-aliases.js": {
+      resolveCredential: (input: Parameters<typeof credentialAliases.resolveCredential>[0]) =>
+        credentialAliases.resolveCredential(input, aliases, environment),
+    },
+    "./cli-runner.js": {
+      getCliAvailability: async () => { probes++; return { exitCode: 0, stdout: `mcpval ${config.server.version}`, stderr: "" }; },
+      runCli: async (invocation: CliRunner.CliInvocation, extraEnv?: Record<string, string>) => {
+        invocations.push(invocation);
+        environments.push(extraEnv);
+        return {
+          exitCode: 0,
+          stdout: invocation.command === "validate" ? "ok" : JSON.stringify({
+            documentType: "mcpval.cli-result", documentSchemaVersion: "1.0.0",
+            commandName: invocation.command, exitCode: 0, result: { observed: true },
+          }),
+          stderr: "",
+        };
+      },
+    },
+  }, {});
+  const input = {
+    server: "https://EXAMPLE.test:443/mcp", credentialAlias: "fixture", access: "authenticated" as const,
+    interactive: false, verbose: false, format: "json" as const, assurance: "inventory" as const,
+  };
+  for (const handler of [handlers.handleValidate, handlers.handleHealthCheck, handlers.handleDiscover]) {
+    const result = await handler(input);
+    assert.equal(result.isError, false);
+    assert.ok(!JSON.stringify(result).includes(environment.FIXTURE_ALIAS_TOKEN!));
+    for (const invalid of [
+      { ...input, server: "https://example.test/wrong-route" },
+      { ...input, credentialAlias: "unknown" },
+      { ...input, token: "synthetic-conflict" },
+    ]) {
+      const before = probes;
+      assert.equal((await handler(invalid)).isError, true);
+      assert.equal(probes, before);
+    }
+    const saved = environment.FIXTURE_ALIAS_TOKEN;
+    delete environment.FIXTURE_ALIAS_TOKEN;
+    const before = probes;
+    assert.equal((await handler(input)).isError, true);
+    assert.equal(probes, before);
+    environment.FIXTURE_ALIAS_TOKEN = saved;
+  }
+  assert.equal(probes, 3);
+  assert.equal(invocations.length, 3);
+  assert.ok(environments.every(value => value?.MCPVAL_TOKEN === environment.FIXTURE_ALIAS_TOKEN));
+  assert.ok(environments.every(value => Object.keys(value!).join() === "MCPVAL_TOKEN"));
+  for (const invocation of invocations) {
+    assert.ok(!JSON.stringify(invocation).includes(environment.FIXTURE_ALIAS_TOKEN!));
+    assert.match(JSON.stringify(invocation.configJson), /"tokenRef":\{"provider":"environment","name":"MCPVAL_TOKEN"\}/);
+    assert.doesNotMatch(JSON.stringify(invocation), /FIXTURE_ALIAS_TOKEN|credentialAlias/);
+  }
 });

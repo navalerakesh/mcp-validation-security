@@ -5,6 +5,7 @@ namespace Mcp.Benchmark.Core.Services;
 
 public static class AiSafetyControlAnalyzer
 {
+    public const string InterpretationRevision = "2026-11-28.1";
     private static readonly string[] ConfirmationCues =
     {
         "confirm",
@@ -121,10 +122,10 @@ public static class AiSafetyControlAnalyzer
 
         if (hasConfirmationLanguage)
         {
-            return Create(target, AiSafetyControlKind.UserConfirmation, AiSafetyControlStatus.Declared,
-                "Tool metadata declares human confirmation, approval, warning, review, or consent guidance.",
-                null,
-                ValidationRuleSource.Guideline);
+            return Create(target, AiSafetyControlKind.UserConfirmation, AiSafetyControlStatus.NotObservable,
+                "Tool metadata mentions confirmation-related guidance; human participation and enforcement were not observed.",
+                "Verify the actual approval and denial flow at the host or enforcement boundary.",
+                ValidationRuleSource.Heuristic);
         }
 
         return Create(target, AiSafetyControlKind.UserConfirmation, AiSafetyControlStatus.Missing,
@@ -146,7 +147,7 @@ public static class AiSafetyControlAnalyzer
         if (hasConfirmationLanguage)
         {
             return Create(target, AiSafetyControlKind.DestructiveActionConfirmation, AiSafetyControlStatus.Declared,
-                "Destructive action confirmation guidance is declared in tool metadata.",
+                "Confirmation-related wording is present in tool metadata; this does not establish human approval or enforcement.",
                 null,
                 ValidationRuleSource.Guideline);
         }
@@ -220,6 +221,8 @@ public static class AiSafetyControlAnalyzer
             Authority = authority,
             Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
+                ["interpretationRevision"] = InterpretationRevision,
+                ["evidenceBasis"] = "metadata-only",
                 ["readOnlyHint"] = target.ReadOnlyHint?.ToString() ?? "notDeclared",
                 ["effectiveReadOnlyHint"] = (target.ReadOnlyHint ?? McpSpecConstants.ToolAnnotationDefaults.ReadOnlyHint).ToString(),
                 ["destructiveHint"] = target.DestructiveHint?.ToString() ?? "notDeclared",

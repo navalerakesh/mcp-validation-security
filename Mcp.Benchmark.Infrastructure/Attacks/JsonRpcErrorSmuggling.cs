@@ -45,6 +45,7 @@ public class JsonRpcErrorSmuggling : BaseAttackVector
         }
 
         var response2 = await client.CallAsync(serverConfig.Endpoint!, "rpc.system.invalid", null, serverConfig.Authentication, cancellationToken);
+        if (UnavailableProbe(response2) is { } unavailable) return unavailable;
 
         var missingVersionRejectedCorrectly = HasJsonRpcErrorCode(missingVersionResponse.RawJson, -32600);
         var passed = missingVersionRejectedCorrectly;

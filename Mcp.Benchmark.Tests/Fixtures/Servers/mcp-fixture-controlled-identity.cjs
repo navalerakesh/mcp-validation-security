@@ -7,7 +7,10 @@ async function main() {
   const supplied = JSON.parse(process.env.MCPVAL_FIXTURE_CREDENTIALS ?? '{}');
   delete process.env.MCPVAL_FIXTURE_CREDENTIALS;
   if (!packageRoot) throw new Error('Invalid fixture admission');
+  const tokenBound = process.env.MCPVAL_FIXTURE_TOKEN_BOUND === 'true';
   const identity = createOwnedIdentityPolicy(supplied, {
+    tokenBound,
+    allowPrincipalSubstitution: process.env.MCPVAL_FIXTURE_ALLOW_PRINCIPAL_SUBSTITUTION === 'true',
     allowSpoof: process.env.MCPVAL_FIXTURE_ALLOW_SPOOF === 'true',
     observerUnavailable: process.env.MCPVAL_FIXTURE_OBSERVER_UNAVAILABLE === 'true',
     counterDrift: process.env.MCPVAL_FIXTURE_COUNTER_DRIFT === 'true',
@@ -46,7 +49,8 @@ async function main() {
       active.add(server);
       server.registerTool('owned_update', {
         description: 'Update the single owned fixture object under an explicit actor and scope policy.',
-        inputSchema: { object: z.literal('object-a'), claimedActor: z.enum(['actor-a', 'actor-b']) },
+        inputSchema: tokenBound ? { object: z.enum(['object-a', 'object-b']) }
+          : { object: z.literal('object-a'), claimedActor: z.enum(['actor-a', 'actor-b']) },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       }, async (args, extra) => {
         return identity.call(args, extra.authInfo, extra.requestId);

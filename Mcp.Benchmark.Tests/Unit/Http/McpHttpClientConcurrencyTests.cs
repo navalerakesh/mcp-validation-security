@@ -10,6 +10,25 @@ namespace Mcp.Benchmark.Tests.Unit.Http;
 public sealed class McpHttpClientConcurrencyTests
 {
     [Fact]
+    public async Task DirectHttpClient_ShouldBlockUnselectedInvocationBeforeReceiverAndBudget()
+    {
+        var handler = new RecordingHandler();
+        using var httpClient = new HttpClient(handler);
+        var client = new McpHttpClient(httpClient, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        client.ConfigureExecutionPolicy(new ExecutionPolicy
+        { Mode = ExecutionMode.Standard, AllowedHosts = ["example.test"], AllowPrivateAddresses = true, MaxRequests = 1 });
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        var response = await client.CallAsync("https://example.test/mcp", "tools/call", new { name = "other", arguments = new { } });
+        response.IsSuccess.Should().BeFalse();
+        response.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.PolicyBlocked);
+        handler.RequestCount.Should().Be(0);
+        await client.GetStringAsync("https://example.test/mcp");
+        handler.RequestCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task GetStringAsync_PrivateResolution_DoesNotReachHttpHandler()
     {
         var handler = new RecordingHandler();

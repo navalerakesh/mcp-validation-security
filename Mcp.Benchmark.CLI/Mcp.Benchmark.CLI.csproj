@@ -40,6 +40,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../scripts/run-official-conformance.mjs;../scripts/official-conformance-package.json;../scripts/official-conformance-package-lock.json"
+             LogicalName="conformance/scripts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../scripts/conformance-adapter/adapter.mjs;../scripts/conformance-adapter/ca-certificate.mjs;../scripts/conformance-adapter/boundary.mjs;../scripts/conformance-adapter/dispatcher.mjs;../scripts/conformance-adapter/node-http.mjs;../scripts/conformance-adapter/policy.mjs;../scripts/conformance-adapter/runner-http.mjs;../scripts/conformance-adapter/worker.mjs;../scripts/conformance-adapter/manifest.json;../scripts/conformance-adapter/adapter.schema.json;../scripts/conformance-adapter/README.md"
+             LogicalName="conformance/scripts/conformance-adapter/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Mcp.Benchmark.Core/Resources/official-conformance-pin.json"
+             LogicalName="conformance/Mcp.Benchmark.Core/Resources/official-conformance-pin.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Mcp.Benchmark.ClientProfiles\Mcp.Benchmark.ClientProfiles.csproj" />
     <ProjectReference Include="..\Mcp.Benchmark.Core\Mcp.Benchmark.Core.csproj" />
     <ProjectReference Include="..\Mcp.Benchmark.Infrastructure\Mcp.Benchmark.Infrastructure.csproj" />

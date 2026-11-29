@@ -12,6 +12,56 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class ResourceValidatorUnitTests
 {
     [Fact]
+    public async Task MissingResourceMethod_ShouldRetainExplicitSelectionWithoutPassCredit()
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"list","error":{"code":-32601,"message":"Method not found"}}""" });
+        var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
+            Mock.Of<ISchemaValidator>(), Mock.Of<ISchemaRegistry>(), Mock.Of<IContentSafetyAnalyzer>());
+        var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp" },
+            new() { SpecificResources = ["https://example.invalid/owned"] });
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.Score.Should().Be(0);
+        result.ResourceResults.Should().ContainSingle(resource => resource.ResourceUri == "https://example.invalid/owned" &&
+            resource.Status == TestStatus.Inconclusive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResourceSelection_ShouldRetainCatalogButReadOnlyResolvedExactUris(bool missing)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"result":{"resources":[{"uri":"https://example.invalid/owned","name":"owned"},{"uri":"https://example.invalid/other","name":"other"}]}}""" });
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/templates/list", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200, RawJson = """{"result":{"resourceTemplates":[]}}""" });
+        var received = new List<string>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/read", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, object? parameters, AuthenticationConfig? _, CancellationToken _) =>
+            {
+                var uri = System.Text.Json.JsonSerializer.SerializeToElement(parameters).GetProperty("uri").GetString()!;
+                received.Add(uri);
+                return Task.FromResult(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                    RawJson = """{"result":{"contents":[{"uri":"https://example.invalid/owned","mimeType":"text/plain","text":"owned"}]}}""" });
+            });
+        var safety = new Mock<IContentSafetyAnalyzer>();
+        safety.Setup(service => service.AnalyzeResource(It.IsAny<string>(), It.IsAny<string>())).Returns([]);
+        var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
+            Mock.Of<ISchemaValidator>(), Mock.Of<ISchemaRegistry>(), safety.Object);
+        var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp" },
+            new() { SpecificResources = [missing ? "https://example.invalid/missing" : "https://example.invalid/owned"], TestSubscriptions = false });
+
+        received.Should().Equal(missing ? [] : new[] { "https://example.invalid/owned" });
+        result.DiscoveredResourceUris.Should().BeEquivalentTo("https://example.invalid/owned", "https://example.invalid/other");
+        result.ResourceResults.Single(resource => resource.ResourceName == "other").Status.Should().Be(missing ? TestStatus.Inconclusive : TestStatus.Skipped);
+        result.Status.Should().NotBe(TestStatus.Passed);
+    }
+
+    [Fact]
     public async Task ValidateResourceDiscoveryAsync_CancelAfterLastItem_ShouldNotStartTemplateRequest()
     {
         using var cancellation = new CancellationTokenSource();

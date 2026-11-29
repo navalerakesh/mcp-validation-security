@@ -10,6 +10,27 @@ namespace Mcp.Benchmark.Tests.Unit.Scenarios;
 public sealed class McpAppsResourceScenarioTests
 {
     [Fact]
+    public async Task ExecuteAsync_UnselectedLinkedResource_ShouldRetainGapWithoutTargetFailure()
+    {
+        var client = new Mock<IMcpHttpClient>(MockBehavior.Strict);
+        var execution = await ExecuteAsync(client.Object, ExecutionMode.Standard, selectedResources: ["ui://other"]);
+        execution.Scenario.Status.Should().Be(TestStatus.Inconclusive);
+        execution.Scenario.Findings.Should().BeEmpty();
+        execution.Coverage.Should().OnlyContain(item => item.ObservedOutcome == ValidationOutcome.Inconclusive);
+        client.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DisabledResourceReads_ShouldNotExpandStandardExecution()
+    {
+        var client = new Mock<IMcpHttpClient>(MockBehavior.Strict);
+        var execution = await ExecuteAsync(client.Object, ExecutionMode.Standard, readResources: false);
+        execution.Scenario.Status.Should().Be(TestStatus.Skipped);
+        execution.Coverage.Should().OnlyContain(item => item.ObservedOutcome == ValidationOutcome.Skipped);
+        client.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_SafeMode_ShouldNotReadLinkedResource()
     {
         var client = new Mock<IMcpHttpClient>(MockBehavior.Strict);
@@ -47,7 +68,7 @@ public sealed class McpAppsResourceScenarioTests
 
     private static async Task<ValidationScenarioExecutionResult> ExecuteAsync(
         IMcpHttpClient client,
-        ExecutionMode mode)
+        ExecutionMode mode, bool readResources = true, List<string>? selectedResources = null)
     {
         var result = new ValidationResult
         {
@@ -69,6 +90,8 @@ public sealed class McpAppsResourceScenarioTests
             }
         };
         result.ValidationConfig.Execution = new ExecutionPolicy { Mode = mode };
+        result.ValidationConfig.Validation.Categories.ResourceTesting.TestResourceReading = readResources;
+        result.ValidationConfig.Validation.Categories.ResourceTesting.SpecificResources = selectedResources ?? [];
         var scenario = new McpAppsSecurityScenarioPack(client).GetScenarios()
             .Single(item => item.Descriptor.Key.Value == "apps-linked-resource-security");
         return await scenario.ExecuteAsync(new ValidationScenarioContext

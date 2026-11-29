@@ -127,6 +127,11 @@ public sealed class CalibrationTargetIntegrationTests : IClassFixture<McpServerT
                 assurance.Assessments.CoreConformance.Status.Should().NotBe(CoreConformanceStatus.Nonconformant, evidence);
             if (targetKind == "vulnerable")
                 assurance.Assessments.SecurityAssurance.Status.Should().Be(SecurityAssuranceStatus.IssuesFound, evidence);
+            if (targetKind == "throttled")
+            {
+                securityResult.Status.Should().Be(TestStatus.Inconclusive);
+                securityResult.AttackSimulations.Should().OnlyContain(attack => !attack.DefenseSuccessful);
+            }
             score.OverallScore.Should().Be(expected.Score,
                 "{0}; protocol {1}: {2}; security {3}: {4}", targetKind,
                 protocolResult.Status, protocolResult.Message, securityResult.Status, securityResult.Message);

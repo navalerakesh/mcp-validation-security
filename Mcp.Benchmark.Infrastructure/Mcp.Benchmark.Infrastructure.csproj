@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mcp.Benchmark.Tests" />
+    <EmbeddedResource Include="../scripts/conformance-adapter/adapter.schema.json"
+                      LogicalName="Mcp.Benchmark.Infrastructure.Resources.conformance-adapter.schema.json" />
   </ItemGroup>
 
   <ItemGroup>

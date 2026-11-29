@@ -11,6 +11,30 @@ namespace Mcp.Benchmark.Tests.Unit.Contracts;
 public sealed class PublicArtifactSchemaTests
 {
     [Fact]
+    public void PerformanceScenarioSchema_ShouldRejectUnimplementedWorkloadRequests()
+    {
+        var configuration = new McpValidatorConfiguration();
+        AssertConforms("mcpval-configuration-v1.schema.json", JsonSerializer.SerializeToNode(configuration)!);
+        configuration.Validation.Categories.PerformanceTesting.CustomScenarios.Add(new PerformanceTestScenario());
+        AssertDoesNotConform("mcpval-configuration-v1.schema.json", JsonSerializer.SerializeToNode(configuration)!);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, true)]
+    [InlineData(PerformanceTestingConfig.MaximumLoadTestDurationSeconds, true)]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(PerformanceTestingConfig.MaximumLoadTestDurationSeconds + 1, false)]
+    public void PerformanceDurationSchema_ShouldMatchSupportedRuntimeRange(int? seconds, bool valid)
+    {
+        var configuration = JsonSerializer.SerializeToNode(new McpValidatorConfiguration())!;
+        configuration["validation"]!["categories"]!["performance"]!["LoadTestDurationSeconds"] = seconds;
+        if (valid) AssertConforms("mcpval-configuration-v1.schema.json", configuration);
+        else AssertDoesNotConform("mcpval-configuration-v1.schema.json", configuration);
+    }
+
+    [Fact]
     public void ReportQualityCorpus_ShouldConformToPublicResultSchema()
     {
         foreach (var name in Mcp.Benchmark.Tests.Fixtures.ReportQualityTestData.Names)

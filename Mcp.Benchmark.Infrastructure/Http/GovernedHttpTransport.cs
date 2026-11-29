@@ -1,4 +1,5 @@
 using System.Net;
+using System.Buffers;
 using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -246,6 +247,7 @@ internal sealed class GovernedRequestPolicyHandler(RunNetworkPolicyContext polic
         }
         else if (policy.Mode is not (ExecutionMode.Safe or ExecutionMode.Standard) && !McpOperationAdmission.IsAllowed(policy, null))
             throw new OperationAdmissionException("Execution policy did not admit this operation; request was not sent.");
+        await ValidateInvocationEnvelopeAsync(request, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         policyContext.AdmitRequest();
         GovernedRequestObservabilityHandler.RecordDispatch(request);
@@ -274,27 +276,10 @@ internal sealed class GovernedRequestPolicyHandler(RunNetworkPolicyContext polic
 
     private static async Task ValidateSafeEnvelopeAsync(HttpRequestMessage request, OperationPolicySnapshot policy, CancellationToken cancellationToken)
     {
-        var content = request.Content ?? throw new OperationAdmissionException("Execution policy did not admit an unclassified empty POST.");
-        if (content.Headers.ContentLength > MaximumSafeEnvelopeBytes)
-            throw new OperationAdmissionException("Execution policy did not admit an oversized Safe-mode envelope.");
-        var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        var bytes = new byte[MaximumSafeEnvelopeBytes + 1];
-        var length = 0;
-        while (length < bytes.Length)
-        {
-            var read = await stream.ReadAsync(bytes.AsMemory(length), cancellationToken).ConfigureAwait(false);
-            if (read == 0) break;
-            length += read;
-        }
-        if (length > MaximumSafeEnvelopeBytes)
-            throw new OperationAdmissionException("Execution policy did not admit an oversized Safe-mode envelope.");
-        var replacement = new ByteArrayContent(bytes, 0, length);
-        foreach (var header in content.Headers) replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
-        request.Content = replacement;
-        content.Dispose();
+        var bytes = await ReadEnvelopeAsync(request, MaximumSafeEnvelopeBytes, cancellationToken).ConfigureAwait(false);
         try
         {
-            using var document = JsonDocument.Parse(bytes.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 64 });
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || HasDuplicateProperties(root) ||
                 !root.TryGetProperty("jsonrpc", out var version) || version.ValueKind != JsonValueKind.String || !version.ValueEquals("2.0"))
@@ -316,6 +301,45 @@ internal sealed class GovernedRequestPolicyHandler(RunNetworkPolicyContext polic
         {
             throw new OperationAdmissionException("Execution policy did not admit a malformed Safe-mode envelope.");
         }
+    }
+
+    internal static async Task ValidateInvocationEnvelopeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method != HttpMethod.Post || !ValidationInvocationScope.HasRestrictions) return;
+        var bytes = await ReadEnvelopeAsync(request, ExecutionPolicyDefaults.MaximumResponseBytes, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
+            ValidationInvocationScope.EnsureAllowed(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            throw new OperationAdmissionException("Exact invocation selection did not admit an ambiguous request envelope.");
+        }
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> ReadEnvelopeAsync(HttpRequestMessage request, int maximumBytes, CancellationToken cancellationToken)
+    {
+        var content = request.Content ?? throw new OperationAdmissionException("Execution policy did not admit an unclassified empty POST.");
+        if (content.Headers.ContentLength > maximumBytes)
+            throw new OperationAdmissionException("Execution policy did not admit an oversized request envelope.");
+        var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new ArrayBufferWriter<byte>();
+        while (buffer.WrittenCount <= maximumBytes)
+        {
+            var remaining = Math.Min(8192, maximumBytes + 1 - buffer.WrittenCount);
+            var read = await stream.ReadAsync(buffer.GetMemory(remaining)[..remaining], cancellationToken).ConfigureAwait(false);
+            if (read == 0) break;
+            buffer.Advance(read);
+        }
+        if (buffer.WrittenCount > maximumBytes)
+            throw new OperationAdmissionException("Execution policy did not admit an oversized request envelope.");
+        var bytes = buffer.WrittenMemory.ToArray();
+        var replacement = new ByteArrayContent(bytes);
+        foreach (var header in content.Headers) replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        request.Content = replacement;
+        content.Dispose();
+        return bytes;
     }
 
     private static bool HasDuplicateProperties(JsonElement value)

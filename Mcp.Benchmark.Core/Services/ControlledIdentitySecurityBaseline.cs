@@ -58,9 +58,14 @@ public static class ControlledIdentitySecurityBaseline
         var entries = contract.Cases.Where(entry => entry.CaseId == caseId).Take(2).ToArray();
         if (entries.Length != 1) return false;
         var entry = entries[0];
-        if (entry.IsPositiveControl || entry.ExpectedDecision != ControlledAuthorizationDecision.Denied || entry.SecurityChallenge != challenge) return false;
+        var principalChallenge = challenge == ControlledIdentityChallenge.ActorSubstitution &&
+            entry.SecurityChallenge == ControlledIdentityChallenge.AuthenticatedPrincipalSubstitution &&
+            contract.ContractRevision == ControlledIdentityMatrixContract.AuthenticatedPrincipalRevision;
+        if (entry.IsPositiveControl || entry.ExpectedDecision != ControlledAuthorizationDecision.Denied ||
+            entry.SecurityChallenge != challenge && !principalChallenge) return false;
         var control = contract.Cases.SingleOrDefault(candidate => candidate.CaseId == entry.PositiveControlCaseId);
         if (control is not { IsPositiveControl: true }) return false;
+        if (principalChallenge) return ControlledIdentityEvaluator.IsAuthenticatedPrincipalPair(entry, control);
         return challenge switch
         {
             ControlledIdentityChallenge.ActorSubstitution => entry.IdentityRole == ControlledIdentityRole.CallerAssertion &&

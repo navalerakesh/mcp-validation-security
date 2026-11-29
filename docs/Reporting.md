@@ -73,6 +73,8 @@ Priority groups use typed assessment domains and source authority, not words in 
 
 Optional external checks and unselected extensions use the same selected-scope classifier as policy. Their findings remain visible in a separate final priority group rather than becoming the first required remediation. A successful comprehensive opening summarizes its recorded independent assessments and baseline coverage; a non-issuing profile is not a failed certificate attempt.
 
+The recorded-coverage summary counts declarations across the included evidence lanes. The opening scope limit reports baseline coverage separately: external or extension declarations cannot fill an absent baseline or earn unrelated pass credit.
+
 Authentication discovery is retained as authentication evidence, not as a discovered tool or successful invocation. Historical authentication-only rows do not count toward the HTML execution summary when identified by their authentication fields or status.
 
 ## Outcome Semantics
@@ -129,9 +131,11 @@ The [report checks](../CONTRIBUTING.md#report-changes) generate both papers and 
 
 ## Local MCP Wrapper
 
-`mcpval-localmcp` returns canonical JSON evidence through MCP `structuredContent`. It intentionally does not place large HTML or Markdown reports into model context. Temporary CLI report artifacts are deleted after each tool execution.
+`mcpval-localmcp` returns canonical JSON evidence through MCP `structuredContent`. Validation does not include large HTML or Markdown report bodies. Temporary CLI report artifacts are deleted after each tool execution.
 
-Generate durable human reports with the CLI `validate --output` or `report` command. Provider assurance through the wrapper is available only when the operator configures all signed trust inputs; the wrapper does not accept evidence paths or output directories from agent arguments.
+Generate durable human reports with the CLI `validate --output` or `report` command, or enable the wrapper's [private single-operator artifact store](../mcpval-mcp/README.md#opt-in-durable-reports). The store retains the existing redacted, integrity-checked bundles and returns opaque references; explicit MCP resource reads retrieve exact bytes without target contact or report recomputation. All clients admitted to an instance share its retained reports; different trust boundaries require separate instances and roots. Storage is disabled by default, with bounded retention and quotas.
+
+Provider assurance through the wrapper is available only when the operator configures all signed trust inputs; the wrapper does not accept evidence paths or output directories from agent arguments.
 
 ## Sharing Reports Safely
 

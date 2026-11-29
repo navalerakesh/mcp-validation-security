@@ -17,7 +17,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
     {
         Key = new ValidationDescriptorKey("scenario-pack/apps-server-security"),
         Kind = ValidationPackKind.ScenarioPack,
-        Revision = new ValidationRevision("2026-11-04.1"),
+        Revision = new ValidationRevision("2026-11-28.1"),
         DisplayName = "MCP Apps Server Security",
         Stability = ValidationStability.Stable,
         DocumentationUrl = McpExtensionCatalog.Apps.SpecificationUrl,
@@ -42,7 +42,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("apps-linked-resource-security"),
-            Revision = new ValidationRevision("2026-11-04.1"),
+            Revision = new ValidationRevision("2026-11-28.1"),
             DisplayName = "Apps Linked Resource Security",
             LayerKey = "extension/apps",
             Stability = ValidationStability.Stable,
@@ -53,13 +53,14 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
             ValidationScenarioContext context,
             CancellationToken cancellationToken)
         {
-            if ((context.ValidationConfiguration.Execution?.Mode ?? ExecutionMode.Safe) == ExecutionMode.Safe)
+            if ((context.ValidationConfiguration.Execution?.Mode ?? ExecutionMode.Safe) == ExecutionMode.Safe ||
+                !context.ValidationConfiguration.Validation.Categories.ResourceTesting.TestResourceReading)
             {
                 return NoEvidence(
                     TestStatus.Skipped,
                     ValidationCoverageStatus.Skipped,
                     ValidationOutcome.Skipped,
-                    "Linked UI resources are read only in standard or elevated mode.");
+                    "Linked UI resources require admitted resource reading in standard or elevated mode.");
             }
             if (httpClient == null)
             {
@@ -96,8 +97,16 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
             }
 
             var analyses = new List<AppsResourceAnalysis>();
+            var selection = Mcp.Benchmark.Core.Services.InvocationSelection.Capture(
+                context.ValidationConfiguration.Validation.Categories.ResourceTesting.SpecificResources);
+            var blockedReads = 0;
             foreach (var resourceUri in resourceUris)
             {
+                if (!selection.Includes(resourceUri))
+                {
+                    blockedReads++;
+                    continue;
+                }
                 try
                 {
                     var response = await httpClient.CallAsync(
@@ -106,12 +115,21 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                         new { uri = resourceUri },
                         context.ServerConfig.Authentication,
                         cancellationToken);
+                    if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
+                    {
+                        blockedReads++;
+                        continue;
+                    }
                     if (!response.IsSuccess || string.IsNullOrWhiteSpace(response.RawJson))
                     {
                         analyses.Add(FailedRead(resourceUri));
                         continue;
                     }
                     analyses.Add(McpAppResourceAnalyzer.Analyze(resourceUri, response.RawJson));
+                }
+                catch (Mcp.Benchmark.Core.Exceptions.OperationAdmissionException)
+                {
+                    blockedReads++;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -129,8 +147,8 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                 {
                     ScenarioId = Descriptor.Key.Value,
                     DisplayName = Descriptor.DisplayName,
-                    Status = failed ? TestStatus.Failed : TestStatus.Passed,
-                    Summary = $"Read and statically analyzed {analyses.Count} linked MCP Apps UI resource(s).",
+                    Status = failed ? TestStatus.Failed : blockedReads > 0 ? TestStatus.Inconclusive : TestStatus.Passed,
+                    Summary = $"Read and statically analyzed {analyses.Count} linked MCP Apps UI resource(s); {blockedReads} read(s) excluded by operation selection.",
                     Findings = findings
                 },
                 Coverage =
@@ -139,11 +157,11 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                     {
                         LayerId = Descriptor.LayerKey,
                         Scope = Descriptor.Key.Value,
-                        Status = ValidationCoverageStatus.Covered,
-                        ObservedOutcome = failed ? ValidationOutcome.Failed : ValidationOutcome.Succeeded,
+                        Status = blockedReads > 0 && !failed ? ValidationCoverageStatus.Inconclusive : ValidationCoverageStatus.Covered,
+                        ObservedOutcome = failed ? ValidationOutcome.Failed : blockedReads > 0 ? ValidationOutcome.Inconclusive : ValidationOutcome.Succeeded,
                         Lane = EvaluationLane.ExtensionReadiness,
                         Origin = EvidenceOrigin.DeterministicObservation,
-                        Confidence = EvidenceConfidenceLevel.High
+                        Confidence = blockedReads > 0 && !failed ? EvidenceConfidenceLevel.None : EvidenceConfidenceLevel.High
                     }
                 ],
                 Observations = analyses.Select(analysis => new ValidationObservation

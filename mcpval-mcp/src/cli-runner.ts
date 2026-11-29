@@ -3,21 +3,66 @@
  * Single responsibility: spawn process, capture stdout/stderr, parse results.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { mkdtemp, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { config } from "./config.js";
-import { startWindowsSupervisedCli } from "./windows-supervisor.js";
+import { ArtifactStoreError } from "./artifact-store.js";
+import { startWindowsSupervisedCli, windowsSupervisorLimits } from "./windows-supervisor.js";
 
 const activeExecutions = new Set<{ cancel: () => void; settled: Promise<CliResult>; cleanup: { failed: boolean } }>();
 const activeInvocations = new Set<Promise<CliResult>>();
 const unresolvedArtifactRoots = new Set<string>();
 let shuttingDown = false;
 let cleanupDegraded = false;
+let runningOperations = 0;
+const operationQueue: { launch: () => void; cancel: () => void }[] = [];
+
+function scheduleCliOperation(operation: () => Promise<CliResult>, signal?: AbortSignal): Promise<CliResult> {
+  const cancelled = (): CliResult => ({ exitCode: 124, stdout: "", stderr: "CLI operation cancelled before launch." });
+  if (shuttingDown || signal?.aborted) return Promise.resolve(cancelled());
+  if (runningOperations >= config.maximumConcurrentCliOperations &&
+      operationQueue.length >= config.maximumQueuedCliOperations)
+    return Promise.resolve({ exitCode: 75, stdout: "", stderr: "CLI operation queue is full; retry later." });
+  const pending = new Promise<CliResult>((accept, reject) => {
+    const detach = () => signal?.removeEventListener("abort", queued.cancel);
+    const queued = {
+      cancel: () => {
+        const index = operationQueue.indexOf(queued);
+        if (index < 0) return;
+        operationQueue.splice(index, 1);
+        detach();
+        accept(cancelled());
+      },
+      launch: () => {
+        detach();
+        if (shuttingDown || signal?.aborted) { accept(cancelled()); return; }
+        runningOperations++;
+        void (async () => {
+          try { accept(await operation()); }
+          catch (error) { reject(error); }
+          finally {
+            runningOperations--;
+            operationQueue.shift()?.launch();
+          }
+        })();
+      },
+    };
+    if (runningOperations < config.maximumConcurrentCliOperations) queued.launch();
+    else {
+      operationQueue.push(queued);
+      signal?.addEventListener("abort", queued.cancel, { once: true });
+      if (signal?.aborted) queued.cancel();
+    }
+  });
+  activeInvocations.add(pending);
+  return pending.finally(() => activeInvocations.delete(pending));
+}
 
 export async function shutdownCliProcesses(): Promise<void> {
   shuttingDown = true;
+  for (const queued of [...operationQueue]) queued.cancel();
   const executions = [...activeExecutions];
   for (const execution of executions) execution.cancel();
   const outcomes = await Promise.allSettled([...executions.map(execution => execution.settled), ...activeInvocations]);
@@ -32,14 +77,26 @@ export interface CliResult {
   /** Parsed JSON result from the output directory, if available */
   resultJson?: Record<string, unknown>;
   processCleanupConfirmed?: boolean;
+  /** Absolute executable selected for this availability probe. */
+  cliPath?: string;
+  errorCode?: string;
+  artifacts?: import("./artifact-store.js").StoredArtifact[];
+  artifactError?: { code: string; message: string };
 }
 
 export interface CliInvocation {
   command: "validate" | "health-check" | "discover";
   args?: string[];
   configJson?: Record<string, unknown>;
+  /** Original operator-owned private configuration; never copied into temporary config JSON. */
+  configFile?: string;
+  beforeLaunch?: () => Promise<CliResult | undefined>;
+  /** Operator approval expiry, also bounding the worker's remaining runtime. */
+  deadline?: number;
   captureResultJson?: boolean;
   signal?: AbortSignal;
+  /** Reuse the executable checked by the handler's availability probe. */
+  cliPath?: string;
 }
 
 async function terminateOwnedTree(child: ChildProcess, abandoned: () => boolean): Promise<void> {
@@ -60,11 +117,20 @@ async function terminateOwnedTree(child: ChildProcess, abandoned: () => boolean)
   }
 }
 
-async function executeOwnedCli(file: string, args: string[], environment: NodeJS.ProcessEnv, signal?: AbortSignal, timeoutMs: number = config.defaultTimeoutMs): Promise<CliResult> {
+async function executeOwnedCli(file: string, args: string[], environment: NodeJS.ProcessEnv, signal?: AbortSignal, timeoutMs: number = config.defaultTimeoutMs, deadline?: number): Promise<CliResult> {
   if (cleanupDegraded) return { exitCode: 70, stdout: "", stderr: "Owned CLI cleanup is unconfirmed; new launches are blocked.", processCleanupConfirmed: false };
   if (shuttingDown || signal?.aborted) return { exitCode: 124, stdout: "", stderr: "CLI operation cancelled before launch." };
+  if (deadline !== undefined) {
+    const remaining = deadline - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0)
+      return { exitCode: 64, stdout: "", stderr: "The approved context expired before worker launch.", errorCode: "CONTEXT_EXPIRED" };
+    timeoutMs = Math.min(timeoutMs, remaining);
+  }
   if (process.platform === "win32") {
-    const execution = startWindowsSupervisedCli(file, args, environment, signal, timeoutMs);
+    if (timeoutMs > windowsSupervisorLimits.maximumRunMs)
+      return { exitCode: 64, stdout: "", stderr: "Configured CLI timeout exceeds the Windows supervisor v1 execution limit; no worker was launched." };
+    const execution = startWindowsSupervisedCli(file, args, environment, signal, timeoutMs,
+      Math.min(config.maximumCliOutputBytes, windowsSupervisorLimits.maximumOutputBytes));
     activeExecutions.add(execution);
     try { return await execution.settled; }
     finally {
@@ -144,14 +210,41 @@ async function executeOwnedCli(file: string, args: string[], environment: NodeJS
   finally { if (!cleanup.failed) activeExecutions.delete(execution); }
 }
 
+function buildCliEnvironment(command?: CliInvocation["command"], extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
+  const normalize = (name: string) => process.platform === "win32" ? name.toUpperCase() : name;
+  const allowed = new Set<string>([
+    ...config.cliEnvironment.runtime,
+    ...(command ? config.cliEnvironment.assessment : []),
+    ...(command === "validate" ? config.cliEnvironment.signing : []),
+  ].map(normalize));
+  const environment: NodeJS.ProcessEnv = {};
+  for (const source of [process.env, extraEnv ?? {}]) {
+    for (const [name, value] of Object.entries(source)) {
+      const key = normalize(name);
+      if (value !== undefined && allowed.has(key)) environment[key] = value;
+    }
+  }
+  return environment;
+}
+
 /**
  * Resolves the path to the mcpval CLI executable.
  * Priority: MCPVAL_CLI_PATH env var → known dotnet tool paths → PATH lookup.
  */
 export function resolveCliPath(): string {
-  // 1. Environment variable override
   const envPath = process.env[config.cliPathEnvVar];
-  if (envPath && existsSync(envPath)) return envPath;
+  const executable = (path: string): string | undefined => {
+    try {
+      if (!path || !statSync(path).isFile()) return undefined;
+      accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+      return realpathSync(resolve(path));
+    } catch { return undefined; }
+  };
+  if (envPath !== undefined) {
+    const path = executable(envPath);
+    if (!path) throw new Error("MCPVAL_CLI_PATH must select an existing executable file; fallback is disabled.");
+    return path;
+  }
 
   // 2. Check known dotnet global tool install locations
   const home = process.env.HOME || process.env.USERPROFILE || "";
@@ -161,24 +254,33 @@ export function resolveCliPath(): string {
       join(home, ".dotnet", "tools", "mcpval.exe"),          // Windows
     ];
     for (const p of knownPaths) {
-      if (existsSync(p)) return p;
+      const path = executable(p);
+      if (path) return path;
     }
   }
 
-  // 3. Default: assume it's on PATH
-  return config.cliCommand;
+  const command = process.platform === "win32" ? `${config.cliCommand}.exe` : config.cliCommand;
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    const path = executable(join(directory, command));
+    if (path) return path;
+  }
+  throw new Error("CLI executable could not be resolved.");
 }
 
 /**
  * Checks if the mcpval CLI is available.
  */
-export async function getCliAvailability(signal?: AbortSignal): Promise<CliResult> {
-  try {
-    const cliPath = resolveCliPath();
-    return await executeOwnedCli(cliPath, ["--version"], process.env, signal, config.cliVersionTimeoutMs);
-  } catch {
-    return { exitCode: 70, stdout: "", stderr: "CLI availability could not be established." };
-  }
+export function getCliAvailability(signal?: AbortSignal): Promise<CliResult> {
+  return scheduleCliOperation(async () => {
+    try {
+      const cliPath = resolveCliPath();
+      return { ...await executeOwnedCli(cliPath, ["--version"], buildCliEnvironment(), signal, config.cliVersionTimeoutMs), cliPath };
+    } catch {
+      return { exitCode: 70, stdout: "", stderr: process.env[config.cliPathEnvVar] !== undefined
+        ? "MCPVAL_CLI_PATH is invalid or unavailable; fallback is disabled."
+        : "CLI availability could not be established." };
+    }
+  }, signal);
 }
 
 export async function isCliAvailable(signal?: AbortSignal): Promise<boolean> {
@@ -189,13 +291,8 @@ export async function isCliAvailable(signal?: AbortSignal): Promise<boolean> {
  * Gets the installed CLI version.
  */
 export async function getCliVersion(): Promise<string> {
-  try {
-    const cliPath = resolveCliPath();
-    const result = await executeOwnedCli(cliPath, ["--version"], process.env, undefined, config.cliVersionTimeoutMs);
-    return result.exitCode === 0 ? result.stdout.trim() : "not installed";
-  } catch {
-    return "not installed";
-  }
+  const result = await getCliAvailability();
+  return result.exitCode === 0 ? result.stdout.trim() : "not installed";
 }
 
 /**
@@ -204,17 +301,17 @@ export async function getCliVersion(): Promise<string> {
  * @param extraEnv Additional environment variables
  */
 export function runCli(invocation: CliInvocation, extraEnv?: Record<string, string>): Promise<CliResult> {
-  const pending = runCliInvocation(invocation, extraEnv);
-  activeInvocations.add(pending);
-  return pending.finally(() => activeInvocations.delete(pending));
+  return scheduleCliOperation(() => runCliInvocation(invocation, extraEnv), invocation.signal);
 }
 
 async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<string, string>): Promise<CliResult> {
   if (cleanupDegraded) return { exitCode: 70, stdout: "", stderr: "Owned CLI cleanup is unconfirmed; new launches are blocked.", processCleanupConfirmed: false };
-  const cliPath = resolveCliPath();
-  const tempRoot = await mkdtemp(join(tmpdir(), "mcpval-mcp-"));
+  if (invocation.configFile !== undefined && invocation.configJson !== undefined)
+    return { exitCode: 64, stdout: "", stderr: "Only one CLI configuration source may be supplied." };
+  const cliPath = invocation.cliPath ?? resolveCliPath();
+  const tempRoot = await realpath(await mkdtemp(join(tmpdir(), "mcpval-mcp-")));
   const outputDir = join(tempRoot, "artifacts");
-  const configPath = invocation.configJson ? join(tempRoot, "config.json") : undefined;
+  const configPath = invocation.configFile ?? (invocation.configJson ? join(tempRoot, "config.json") : undefined);
 
   const fullArgs = [invocation.command, ...(invocation.args ?? [])];
   let preserveArtifacts = false;
@@ -222,10 +319,13 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
   try {
     if (configPath && invocation.configJson) {
       await writeFile(configPath, `${JSON.stringify(invocation.configJson, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
-      fullArgs.push("--config", configPath);
     }
+    if (configPath) fullArgs.push("--config", configPath);
     if (invocation.captureResultJson) fullArgs.push("--output", outputDir);
-    const execution = await executeOwnedCli(cliPath, fullArgs, { ...process.env, ...extraEnv }, invocation.signal);
+    const admissionFailure = await invocation.beforeLaunch?.();
+    if (admissionFailure) return admissionFailure;
+    const execution = await executeOwnedCli(cliPath, fullArgs, buildCliEnvironment(invocation.command, extraEnv), invocation.signal,
+      config.defaultTimeoutMs, invocation.deadline);
 
     preserveArtifacts = execution.processCleanupConfirmed === false;
     const resultJson = invocation.captureResultJson && !preserveArtifacts ? await loadResultJson(outputDir) : undefined;
@@ -233,6 +333,21 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
       return { ...execution, exitCode: 70, stderr: "CLI completed without one readable committed result artifact.", resultJson };
     }
 
+    if (config.artifactStore && resultJson && !preserveArtifacts) {
+      try {
+        const storageDeadline = AbortSignal.timeout(config.artifactOperationTimeoutMs);
+        const storageSignal = invocation.signal ? AbortSignal.any([invocation.signal, storageDeadline]) : storageDeadline;
+        const artifacts = await config.artifactStore.retain(outputDir, execution.exitCode, storageSignal);
+        return { ...execution, resultJson, artifacts };
+      } catch (error) {
+        if (!(error instanceof ArtifactStoreError)) throw error;
+        console.error("Committed validation artifacts could not be retained.");
+        return {
+          ...execution, exitCode: 70, resultJson,
+          artifactError: { code: error.code, message: error.message },
+        };
+      }
+    }
     return { ...execution, resultJson };
   } catch {
     const resultJson = invocation.captureResultJson ? await loadResultJson(outputDir) : undefined;

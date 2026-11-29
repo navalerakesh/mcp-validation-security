@@ -18,6 +18,7 @@ using Mcp.Benchmark.Core.Utilities;
 using Microsoft.Extensions.Logging;
 using Mcp.Benchmark.CLI.Utilities;
 using Mcp.Benchmark.CLI.Utilities.Logging;
+using static Mcp.Benchmark.CLI.Utilities.StructuredCommandOutput;
 
 namespace Mcp.Benchmark.CLI;
 
@@ -43,6 +44,7 @@ public class ValidateCommand
     private readonly CliSessionContext _sessionContext;
     private readonly IOfficialConformanceEvidenceImporter _officialConformanceEvidenceImporter;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfficialConformanceCollector _conformanceCollector;
 
     public ValidateCommand(
         IMcpValidatorService validatorService,
@@ -59,7 +61,8 @@ public class ValidateCommand
         IMcpHttpClient httpClient,
         CliSessionContext sessionContext,
         IOfficialConformanceEvidenceImporter? officialConformanceEvidenceImporter = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IOfficialConformanceCollector? conformanceCollector = null)
     {
         _validatorService = validatorService ?? throw new ArgumentNullException(nameof(validatorService));
         _consoleOutput = consoleOutput ?? throw new ArgumentNullException(nameof(consoleOutput));
@@ -76,6 +79,7 @@ public class ValidateCommand
         _sessionContext = sessionContext ?? throw new ArgumentNullException(nameof(sessionContext));
         _officialConformanceEvidenceImporter = officialConformanceEvidenceImporter ?? UnavailableOfficialConformanceEvidenceImporter.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _conformanceCollector = conformanceCollector ?? new OfficialConformanceCollector();
     }
 
     private sealed class UnavailableOfficialConformanceEvidenceImporter : IOfficialConformanceEvidenceImporter
@@ -128,7 +132,8 @@ public class ValidateCommand
         FileInfo? providerAuthorizationKeyFile = null,
         CancellationToken cancellationToken = default,
         FileInfo? identityBaselineFile = null,
-        string? validationId = null)
+        string? validationId = null,
+        FileInfo? collectConformanceFile = null)
     {
         var structuredOutput = string.Equals(outputFormat, "json", StringComparison.OrdinalIgnoreCase);
         _consoleOutput.SetVerbose(verbose);
@@ -136,9 +141,13 @@ public class ValidateCommand
         _nextStepAdvisor.Reset();
         McpValidatorConfiguration? configuration = null;
         var targetEndpoint = server;
+        ExecutionPlan? collectionExecutionPlan = null;
+        var collectionArtifactsPublished = false;
 
         try
         {
+            if (collectConformanceFile != null && conformanceResultsFile != null)
+                throw new CliUsageException("--collect-conformance and --conformance-results are mutually exclusive.");
             if (string.IsNullOrWhiteSpace(server) && (configFile == null || !configFile.Exists))
             {
                 throw new CliUsageException("Server endpoint or configuration file must be provided.");
@@ -179,7 +188,7 @@ public class ValidateCommand
                 sources);
             configuration.Execution ??= new ExecutionPolicy();
             ApplyTestExecutionOverrides(configuration, configuration.Execution.MaxConcurrency, sources);
-            var comprehensiveErrors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, conformanceResultsFile != null, configuration.Execution.DryRun);
+            var comprehensiveErrors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, conformanceResultsFile != null || collectConformanceFile != null, configuration.Execution.DryRun);
             if (comprehensiveErrors.Count > 0)
                 throw new CliUsageException(string.Join(" ", comprehensiveErrors));
             if (configuration.Assurance.Profile == AssuranceProfileCatalog.Comprehensive.ProfileId && !configuration.Execution.DryRun &&
@@ -271,6 +280,8 @@ public class ValidateCommand
             {
                 throw new CliUsageException(BuildExecutionErrorMessage(executionPlan.ValidationErrors));
             }
+            var collectionConfig = collectConformanceFile == null ? null :
+                await ConformanceCollectionAdmission.PrepareAsync(collectConformanceFile, executionPlan, configuration, cancellationToken);
             executionPlan.ProviderExecutionPlanSha256 = ComputeProviderExecutionPlanDigest(executionPlan);
 
             var conformanceEvidenceJson = await LoadOfficialConformanceEvidenceAsync(
@@ -279,6 +290,7 @@ public class ValidateCommand
                 configuration.Assurance.Profile == AssuranceProfileCatalog.Comprehensive.ProfileId && !configuration.Execution.DryRun
                     ? new OfficialConformanceImportContext
                     {
+                        ExpectedValidationId = executionPlan.ValidationId,
                         ExpectedTargetIdentitySha256 = executionPlan.TargetDigest,
                         ExpectedProtocolVersion = executionPlan.ResolvedSchemaVersion
                     } : null).ConfigureAwait(false);
@@ -370,10 +382,54 @@ public class ValidateCommand
                 ?? throw new InvalidOperationException("Validation execution plan is missing the configured total-run deadline.");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(deadlineMinutes), _timeProvider);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            if (collectionConfig != null) collectionExecutionPlan = executionPlan;
+            using var invocationScope = ValidationInvocationScope.BeginRun(configuration.Validation.Categories);
             var targetResolutionErrors = await _executionGovernanceService.ValidateTargetResolutionAsync(executionPlan, cts.Token);
             if (targetResolutionErrors.Count > 0)
             {
                 throw new CliUsageException(BuildExecutionErrorMessage(targetResolutionErrors));
+            }
+
+            if (collectionConfig != null)
+            {
+                var collected = await _conformanceCollector.CollectAsync(
+                    new ConformanceCollectionRequest(collectionConfig, explicitOutputDirectory!), cts.Token);
+                cts.Token.ThrowIfCancellationRequested();
+                var imported = _officialConformanceEvidenceImporter.Import(collected.EvidenceJson,
+                    new OfficialConformanceImportContext
+                    {
+                        ExpectedValidationId = executionPlan.ValidationId,
+                        ExpectedTargetIdentitySha256 = executionPlan.TargetDigest,
+                        ExpectedProtocolVersion = executionPlan.ResolvedSchemaVersion
+                    });
+                var adapter = imported.Assessment.Adapter;
+                var split = executionPlan.ConformanceCollection!;
+                if (adapter == null || adapter.ValidationId != executionPlan.ValidationId ||
+                    imported.Assessment.Target.IdentitySha256 != executionPlan.TargetDigest ||
+                    imported.Assessment.Target.ProtocolVersion != executionPlan.ResolvedSchemaVersion ||
+                    adapter.Limits.MaxRequests != split.EffectiveExternalRequestBudget ||
+                    adapter.Limits.MaxConcurrency != collectionConfig.Limits["maxConcurrency"] ||
+                    adapter.Limits.MaxResponseBytes != collectionConfig.Limits["maxResponseBytes"] ||
+                    adapter.Limits.MaxOutputBytes != collectionConfig.Limits["maxOutputBytes"] ||
+                    adapter.Limits.MaxEvidenceBytes != collectionConfig.Limits["maxEvidenceBytes"] ||
+                    adapter.Limits.ScenarioTimeoutMs != collectionConfig.Limits["scenarioTimeoutMs"] ||
+                    adapter.Limits.RunTimeoutMs != collectionConfig.Limits["runTimeoutMs"] ||
+                    adapter.Observed.Requests < 0 || adapter.Observed.Requests > split.EffectiveExternalRequestBudget ||
+                    !adapter.ScenarioAuth.SequenceEqual(collectionConfig.ScenarioAuth))
+                    throw new CliUsageException("Collected conformance evidence does not match the admitted target, run, intentions, or request budget.");
+                split.AcceptedEvidenceJson = collected.EvidenceJson;
+                split.ExternalObserved = adapter.Observed;
+                split.CollectorExitCode = collected.ExitCode;
+                split.RecommendedExitCode = collected.ExitCode != 0 || imported.Assessment.Failed > 0
+                    ? AssuranceExitCodeMapper.Failed
+                    : imported.Assessment.RunState != OfficialConformanceRunState.Completed ||
+                      imported.Assessment.VerificationStatus != OfficialConformanceVerificationStatus.Verified
+                        ? AssuranceExitCodeMapper.Incomplete : AssuranceExitCodeMapper.Satisfied;
+                split.EffectiveNativeRequestBudget = checked(executionPlan.MaxRequests - (int)adapter.Observed.Requests);
+                if (split.EffectiveNativeRequestBudget < 1)
+                    throw new CliUsageException("External collection exhausted the reserved native request budget.");
+                configuration.Execution.MaxRequests = split.EffectiveNativeRequestBudget.Value;
+                conformanceEvidenceJson = collected.EvidenceJson;
             }
 
             var transportExecutionPolicy = configuration.Execution.Clone();
@@ -409,13 +465,15 @@ public class ValidateCommand
             {
                 throw new CliUsageException(ex.Message);
             }
-            if (conformanceEvidenceJson != null && _validatorService is not ICorrelatedMcpValidatorService)
+            if (conformanceEvidenceJson != null &&
+                (_validatorService is not ICorrelatedMcpValidatorService || result.Assessments.OfficialConformance == null))
             {
                 AttachOfficialConformanceEvidence(
                     result,
                     conformanceEvidenceJson,
                     executionPlan.TargetDigest,
-                    result.ProtocolVersion ?? executionPlan.ResolvedSchemaVersion);
+                    result.ProtocolVersion ?? executionPlan.ResolvedSchemaVersion,
+                    collectionConfig == null ? null : executionPlan.ValidationId);
             }
 
             var assuranceProfileManifest = AssuranceProfileCatalog.Resolve(configuration.Assurance.Profile);
@@ -525,6 +583,7 @@ public class ValidateCommand
                         executionPlan,
                         modelEvaluationArtifact,
                         artifactPersistence.Token);
+                    collectionArtifactsPublished = true;
                 }
                 catch (OperationCanceledException exception)
                 {
@@ -548,6 +607,8 @@ public class ValidateCommand
             _gitHubActionsReporter.PublishValidationResult(safeResult, artifactPaths);
 
             Environment.ExitCode = AssuranceExitCodeMapper.Map(result);
+            if (executionPlan.ConformanceCollection?.RecommendedExitCode is { } collectionExit && Environment.ExitCode == 0)
+                Environment.ExitCode = collectionExit;
             if (structuredOutput)
             {
                 Console.Out.WriteLine(JsonSerializer.Serialize(
@@ -605,6 +666,19 @@ public class ValidateCommand
         }
         finally
         {
+            if (collectionExecutionPlan != null && !collectionArtifactsPublished)
+            {
+                collectionExecutionPlan.ConformanceCollection!.RecommendedExitCode = Environment.ExitCode;
+                try
+                {
+                    using var persistence = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    await PersistCollectionFailureAsync(collectionExecutionPlan, persistence.Token);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException)
+                {
+                    _consoleOutput.WriteError("Conformance failure artifacts could not be published.");
+                }
+            }
             if (!structuredOutput)
             {
                 _nextStepAdvisor.Render();
@@ -612,18 +686,24 @@ public class ValidateCommand
         }
     }
 
-    private static void WriteStructuredError(string code, string category, string message, int exitCode, bool retryable)
+    private async Task PersistCollectionFailureAsync(ExecutionPlan plan, CancellationToken token)
     {
-        Console.Error.WriteLine(JsonSerializer.Serialize(
-            new CliErrorEnvelope
+        await AtomicFileWriter.WriteBundleAsync(plan.OutputDirectory!, CreateArtifactBaseName(plan.ValidationId) + "-collection",
+            async (staging, cancellation) =>
             {
-                Code = code,
-                Category = category,
-                Message = message,
-                ExitCode = exitCode,
-                Retryable = retryable
-            },
-            ArtifactJsonOptions.Create(writeIndented: false)));
+                var paths = new List<string>();
+                if (plan.ConformanceCollection?.AcceptedEvidenceJson is { } evidence)
+                {
+                    var evidencePath = Path.Combine(staging, "conformance-evidence.json");
+                    await AtomicFileWriter.WriteAllTextAsync(evidencePath, evidence, staging, cancellation);
+                    paths.Add(evidencePath);
+                }
+                var audit = _executionGovernanceService.BuildAuditManifest(plan, null, paths, null);
+                var auditPath = Path.Combine(staging, "audit.json");
+                await AtomicFileWriter.WriteAllTextAsync(auditPath, JsonSerializer.Serialize(audit, ArtifactJsonOptions.Create()), staging, cancellation);
+                paths.Add(auditPath);
+                return paths;
+            }, token);
     }
 
     private static async Task<ValidationResult> LoadBaselineAsync(FileInfo baselineFile, CancellationToken cancellationToken)
@@ -760,12 +840,14 @@ public class ValidateCommand
         ValidationResult result,
         string json,
         string targetIdentitySha256,
-        string protocolVersion)
+        string protocolVersion,
+        string? expectedValidationId = null)
     {
         try
         {
             var imported = _officialConformanceEvidenceImporter.Import(json, new OfficialConformanceImportContext
             {
+                ExpectedValidationId = expectedValidationId,
                 ExpectedTargetIdentitySha256 = targetIdentitySha256,
                 ExpectedProtocolVersion = protocolVersion
             });
@@ -1163,6 +1245,12 @@ public class ValidateCommand
         await AtomicFileWriter.WriteAllTextAsync(junitPath, junit, outputDirectory, cancellationToken);
 
         var savedPaths = new List<string> { markdownPath, htmlPath, jsonPath, sarifPath, junitPath };
+        if (executionPlan.ConformanceCollection?.AcceptedEvidenceJson is { } evidenceJson)
+        {
+            var evidencePath = Path.Combine(outputDirectory, $"{baseName}-conformance-evidence.json");
+            await AtomicFileWriter.WriteAllTextAsync(evidencePath, evidenceJson, outputDirectory, cancellationToken);
+            savedPaths.Add(evidencePath);
+        }
 
         if (safeResult.ValidationConfig.Reporting.SignAttestation)
         {
@@ -1286,11 +1374,19 @@ public class ValidateCommand
         Console.WriteLine($"Timeout: {executionPlan.TimeoutSeconds}s per request");
         Console.WriteLine($"Response Limit: {executionPlan.MaxResponseBytes} bytes");
         Console.WriteLine($"Request Budget: {executionPlan.MaxRequests}");
+        if (executionPlan.ConformanceCollection is { } collection)
+        {
+            Console.WriteLine($"External conformance: requested {collection.RequestedExternalRequestBudget}, admitted {collection.EffectiveExternalRequestBudget}; native reserve {collection.ReservedNativeRequestBudget} target attempts.");
+            Console.WriteLine(collection.SetupPolicy);
+        }
         Console.WriteLine($"Catalog Payload Budget: {executionPlan.MaxCatalogPayloadCharacters} characters across native catalogs");
         Console.WriteLine($"Total Run Deadline: {executionPlan.GlobalTimeoutMinutes} minutes");
         if (executionPlan.RequestDemand is { } demand)
             Console.WriteLine($"Planned Request Demand: at least {demand.KnownMinimumAttempts} for successful admitted scope; upper estimate {(demand.HasUnknownExpansion ? "unknown" : demand.KnownMinimumAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture))}. Actual limit: {demand.EnforcedAttemptLimit}.");
         Console.WriteLine($"Concurrency: {executionPlan.MaxConcurrency}");
+        foreach (var selection in executionPlan.InvocationSelections)
+            Console.WriteLine($"Invocation Selection: {selection.Method}, {selection.Identities.Count} exact identities, {(selection.ExplicitInputsOnly ? "explicit inputs only" : "generated arguments permitted")}; catalog binding required before execution.");
+        Console.WriteLine("Extension traffic: advertisement-dependent; resource category flags and exact selections also apply.");
         Console.WriteLine($"Provider Plan SHA-256: {executionPlan.ProviderExecutionPlanSha256}");
         Console.WriteLine($"Allowed Hosts: {(executionPlan.AllowedHosts.Count == 0 ? "(target host only)" : string.Join(", ", executionPlan.AllowedHosts))}");
         Console.WriteLine($"Allowed Origins: {(executionPlan.AllowedOrigins.Count == 0 ? "none" : string.Join(", ", executionPlan.AllowedOrigins))}");
@@ -1320,13 +1416,14 @@ public class ValidateCommand
     internal static string ComputeProviderExecutionPlanDigest(ExecutionPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return CanonicalJsonDigest.ComputeObject(new
+        var nativeDigest = CanonicalJsonDigest.ComputeObject(new
         {
             plan.TargetDigest,
             plan.Transport,
             plan.ResolvedSchemaVersion,
             plan.ProtocolEra,
             plan.ExecutionMode,
+            plan.InvocationSelections,
             plan.MaxRequests,
             plan.MaxConcurrency,
             plan.TimeoutSeconds,
@@ -1336,6 +1433,15 @@ public class ValidateCommand
             AllowedHosts = plan.AllowedHosts.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             AllowedOrigins = plan.AllowedOrigins.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             PlannedChecks = plan.PlannedChecks.OrderBy(value => value, StringComparer.Ordinal).ToArray()
+        });
+        return plan.ConformanceCollection is not { } collection ? nativeDigest : CanonicalJsonDigest.ComputeObject(new
+        {
+            NativeExecutionPlanSha256 = nativeDigest,
+            collection.ConfigurationSha256,
+            collection.TotalTargetRequestBudget,
+            collection.RequestedExternalRequestBudget,
+            collection.EffectiveExternalRequestBudget,
+            collection.ReservedNativeRequestBudget
         });
     }
 

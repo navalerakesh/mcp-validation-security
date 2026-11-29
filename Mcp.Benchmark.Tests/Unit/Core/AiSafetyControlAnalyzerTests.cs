@@ -7,6 +7,23 @@ namespace Mcp.Benchmark.Tests.Unit.Core;
 
 public class AiSafetyControlAnalyzerTests
 {
+    [Theory]
+    [InlineData("Deletes are confirmed automatically.")]
+    [InlineData("Requires human confirmation before deletion.")]
+    [InlineData("Deletes after approval and records an audit event.")]
+    public void MetadataConfirmation_ShouldNotBecomeObservedHumanControl(string description)
+    {
+        var analysis = AiSafetyControlAnalyzer.AnalyzeTool(new AiSafetyControlTarget
+        {
+            Name = "owned-delete", Description = description, DestructiveHint = true
+        });
+        var human = analysis.Evidence.Single(item => item.ControlKind == AiSafetyControlKind.UserConfirmation);
+        human.Status.Should().Be(AiSafetyControlStatus.NotObservable);
+        human.Metadata["evidenceBasis"].Should().Be("metadata-only");
+        analysis.Evidence.Single(item => item.ControlKind == AiSafetyControlKind.DestructiveActionConfirmation)
+            .Status.Should().Be(AiSafetyControlStatus.Declared);
+    }
+
     [Fact]
     public void AnalyzeTool_WithDestructiveToolMissingConfirmation_ShouldRecordMissingHumanControlEvidence()
     {

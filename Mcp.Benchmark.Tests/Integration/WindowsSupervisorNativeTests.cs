@@ -417,7 +417,7 @@ public sealed class WindowsSupervisorNativeTests
         Assert.All(serverArguments, argument => Assert.DoesNotContain('"', argument));
         var server = string.Join(" ", serverArguments.Select(argument => "\"" + argument + "\""));
         string[] arguments = termination == "complete"
-            ? ["health-check", "--server", server, "--protocol-era", "legacy", "--timeout", "60"]
+            ? ["health-check", "--server", server, "--protocol-era", "legacy", "--timeout", "60000"]
             : ["validate", "--server", server, "--protocol-era", "legacy", "--mcpspec", "2025-11-25",
                 "--assurance", "inventory", "--mode", "safe", "--timeout", "60", "--output", workspace.File("reports")];
         await host.LaunchAsync(arguments, termination == "deadline" ? 20000 : 60000);

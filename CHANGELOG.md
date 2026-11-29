@@ -6,6 +6,35 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.1.0 - 2026-11-28
+
+Release preparation; publication remains conditional on protected checks and deployment approvals.
+
+### Added
+
+- Opt-in single-operator durable report storage reuses committed redacted CLI bundles and the Action's integrity verifier. Validation returns opaque references; explicit MCP resource reads enforce expiry, store binding and byte integrity without rerunning targets. Storage is disabled by default and all admitted clients share the configured instance/root boundary.
+- `health-check` and `discover` accept opt-in `--output-format json` using the existing CLI result/error envelopes. The local MCP wrapper returns native health and JSON discovery objects in `structuredContent.result`, with explicit malformed-output errors and unchanged nonzero outcomes. CLI human presentation and explicit discovery YAML/table output remain unchanged; upgrade both packages together.
+- Explicit `--collect-conformance` integrates a separately attributed pinned external adapter without changing ordinary validation or dry-run behavior. Adapted v2 evidence records run-bound provenance and partial/unstarted debt; CLI prelaunch integrity, target/deadline/request admission and atomic artifact retention remain independent of upstream conformance outcomes.
+- Opt-in signed identity contract `1.2.0` supports authenticated-principal substitution without requiring caller-identity arguments. Paired positive/denial observations retain signature, actor/object/input, run/route and freshness checks; older signed revisions cannot use the new role/challenge. Owned HTTP correct/broken/unavailable controls qualify this bounded path, not delegated identity or an external identity provider.
+
+### Fixed
+
+- Schema-choice advice abstains for dynamic/discovery-supplied selectors and no longer treats `actionUrl`/`actionPath` as closed-choice fields. Format guidance distinguishes relative URI references from absolute URIs without narrowing accepted inputs based on names.
+- Confirmation wording remains metadata guidance, not evidence of human participation. Declared audit/approval text no longer lowers enterprise/internal heuristic risk, and the control-interpretation revision is recorded with the evidence.
+- Performance duration is no longer ignored: omitted/null uses bounded count-based catalog probing, while explicit 1-3600 second values request duration measurement. Interrupted or capped intervals retain non-success evidence; configuration and schema admission reject invalid durations.
+- Exact tool, prompt, and resource selections now constrain execution without hiding catalog entries. Custom tool/prompt inputs are explicit-only: unrelated discovered operations no longer fall back to generated calls. Ambiguous catalog identities, changed explicit inputs, and unselected HTTP/STDIO dispatch are rejected with retained execution gaps.
+- Complete catalog binding is required at dispatch across native invocation producers, including security probes. Local selection denials cannot become successful sanitization evidence, and absent resource methods retain explicitly requested resource obligations.
+- Security attack probes retain local policy denials and unavailable responses as inconclusive, never successful defenses. Interrupted advanced-probe obligations remain visible. Rule catalog revision `2026-11-28.1` identifies the updated evidence interpretation.
+- Apps and Skills extension reads/listing now honor resource category admission. Operation-selection denials do not become target protocol findings; partial Apps observations remain retained.
+- The local MCP wrapper rejects invalid explicit CLI paths, bounds aggregate worker admission and queued requests, settles blocked STDIO output on closure/failure, and guides unconfigured assessments toward explicit Safe inventory.
+- Operator-owned credential aliases bind transient tokens to exact HTTPS endpoints without placing token values in MCP tool arguments. Child environments are allowlisted; availability probes receive no target credentials or signing keys. The legacy raw-token argument remains compatible and retains its documented client-history exposure.
+- The official companion rejects unsupported and duplicate arguments before download or execution instead of silently ignoring them. Current authentication and fixture-applicability limitations are explicit; its trusted upstream pin and evidence authority are unchanged.
+
+### Compatibility
+
+- An explicitly persisted `LoadTestDurationSeconds: 60` now requests an actual duration interval. Omit the field or set it to null to preserve count-based behavior.
+- Configurations that depended on generated calls outside a nonempty custom-scenario list must explicitly declare the intended operations. Restricted selection does not grant comprehensive coverage or authorize active parameter tests. See the [execution selection contract](Mcp.Benchmark.CLI/README.md).
+
 ## 3.0.0 - 2026-11-25
 
 Release preparation: the heading date records preparation, not publication. The GitHub release records the actual publication timestamp after required gates and deployment approvals complete.

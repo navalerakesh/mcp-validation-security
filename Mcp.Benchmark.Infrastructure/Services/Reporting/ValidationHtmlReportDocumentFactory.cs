@@ -245,7 +245,9 @@ internal sealed class ValidationHtmlReportDocumentFactory
     {
         var baseline = result.Evidence.Coverage.Where(ValidationEvidenceLaneClassifier.IsBaseline).ToArray();
         if (baseline.Length == 0)
-            return "No coverage declarations were recorded; missing evidence earns no pass credit.";
+            return result.Evidence.Coverage.Count == 0
+                ? "No coverage declarations were recorded; missing evidence earns no pass credit."
+                : "No baseline coverage declarations were recorded; external or extension evidence remains separate and earns no unrelated pass credit.";
         var limitation = baseline
             .Where(item => item.Status is not (ValidationCoverageStatus.Covered or ValidationCoverageStatus.NotApplicable))
             .OrderBy(item => item.Status switch
@@ -515,7 +517,7 @@ internal sealed class ValidationHtmlReportDocumentFactory
             Summary = coverageDeclarations.Count == 0 ? "No coverage declarations were recorded."
                 : applicableCount == 0 ? "All recorded declarations are not applicable; no pass credit is implied."
                 : incompleteCount == 0
-                ? "All applicable baseline coverage declarations produced evidence."
+                ? "All applicable recorded declarations across the included evidence lanes produced evidence; baseline coverage is reported separately."
                 : $"{incompleteCount} applicable coverage declaration(s) remain incomplete.",
             ActionLabel = blockedCount > 0
                 ? "Resolve blocked scopes or document why the affected evidence cannot be collected safely."

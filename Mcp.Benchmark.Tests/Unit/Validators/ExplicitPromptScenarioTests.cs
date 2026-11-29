@@ -10,6 +10,41 @@ namespace Mcp.Benchmark.Tests.Unit.Validators;
 
 public sealed class ExplicitPromptScenarioTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PromptSelection_ShouldInspectAllMetadataAndRetrieveOnlyResolvedIdentities(bool explicitOnly, bool missing)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(call => call.CallAsync(It.IsAny<string>(), "prompts/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"list","result":{"resultType":"complete","cacheScope":"public","ttlMs":0,"prompts":[{"name":"owned","description":"Approved"},{"name":"other","description":"Unselected"}]}}""" });
+        var received = new List<string>();
+        client.Setup(call => call.CallAsync(It.IsAny<string>(), "prompts/get", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, object? parameters, AuthenticationConfig? _, CancellationToken _) =>
+            {
+                var name = parameters is PromptCallParameters supplied ? supplied.Name :
+                    ((Dictionary<string, object>)parameters!)["name"].ToString()!;
+                received.Add(name);
+                return Task.FromResult(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                    RawJson = """{"jsonrpc":"2.0","id":"get","result":{"resultType":"complete","messages":[]}}""" });
+            });
+        var configuration = new PromptTestingConfig();
+        if (explicitOnly) configuration.CustomScenarios = [new() { PromptName = "owned", Arguments = new() }];
+        else configuration.SpecificPrompts = [missing ? "missing" : "owned"];
+        var safety = new Mock<IContentSafetyAnalyzer>();
+        safety.Setup(analyzer => analyzer.AnalyzePrompt(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int>())).Returns([]);
+        var validator = new PromptValidator(Mock.Of<ILogger<PromptValidator>>(), client.Object, new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(), safety.Object);
+        var result = await validator.ValidatePromptDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2026-07-28" }, configuration);
+
+        received.Should().Equal(missing ? [] : new[] { "owned" });
+        result.DiscoveredPromptNames.Should().BeEquivalentTo("owned", "other");
+        result.PromptResults.Single(prompt => prompt.PromptName == "other").ExecutionSuccessful.Should().BeFalse();
+        result.Status.Should().NotBe(TestStatus.Passed);
+    }
+
     public static IEnumerable<object[]> CompletedContentCases()
     {
         foreach (var version in new[] { "2025-11-25", "2026-07-28" })

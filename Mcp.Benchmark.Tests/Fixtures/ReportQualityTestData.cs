@@ -10,7 +10,8 @@ public static class ReportQualityTestData
     public static readonly string[] Names =
     [
         "inventory", "mixed", "interrupted", "dense", "sparse", "ci",
-        "comprehensive", "comprehensive-failed", "comprehensive-missing", "client-unverified", "client-undiscovered"
+        "comprehensive", "comprehensive-failed", "comprehensive-missing", "client-unverified", "client-undiscovered",
+        "adapted-conformance"
     ];
 
     public static ValidationResult Create(string name)
@@ -100,6 +101,55 @@ public static class ReportQualityTestData
             result.InitializationHandshake = null;
             result.CapabilitySnapshot = null;
             result.ClientCompatibility = new ClientProfileEvaluator().Evaluate(result, new() { Profiles = ["claude-code"] });
+        }
+
+        if (name == "adapted-conformance")
+        {
+            result.ProtocolVersion = OfficialConformanceContract.RequirementSetRevision;
+            result.Run.SchemaVersion = result.ProtocolVersion;
+            var coverage = new ValidationCoverageDeclaration
+            {
+                LayerId = "official-conformance", Scope = "tools-list/adapter-admission",
+                Lane = EvaluationLane.ExternalConformance, Origin = EvidenceOrigin.DeterministicAggregation,
+                Status = ValidationCoverageStatus.Blocked, ObservedOutcome = ValidationOutcome.Blocked,
+                Confidence = EvidenceConfidenceLevel.None,
+                Reason = "Synthetic adapted collection stopped before completing its admitted scope."
+            };
+            result.Evidence.Coverage.Add(coverage);
+            result.Assessments.OfficialConformance = new OfficialConformanceAssessment
+            {
+                VerificationStatus = OfficialConformanceVerificationStatus.Incomplete,
+                SourceEvidenceSha256 = new string('a', 64),
+                Runner = new()
+                {
+                    PackageName = OfficialConformanceContract.PackageName, Version = OfficialConformanceContract.PackageVersion,
+                    SourceCommit = OfficialConformanceContract.SourceCommit, PackageSha256 = OfficialConformanceContract.PackageSha256,
+                    PackageIntegrity = OfficialConformanceContract.PackageIntegrity
+                },
+                RequirementSet = new() { Revision = OfficialConformanceContract.RequirementSetRevision, Sha256 = OfficialConformanceContract.RequirementSetSha256 },
+                Target = new() { IdentitySha256 = ValidationTargetIdentity.ComputeDigest(result.ServerConfig), Transport = "http", ProtocolVersion = result.ProtocolVersion },
+                RunState = OfficialConformanceRunState.TimedOut,
+                Adapter = new()
+                {
+                    Id = "mcpval.pinned-http-conformance", Revision = "synthetic-fixture", ValidationId = result.ValidationId,
+                    Execution = "adapted", CodeSha256 = new string('b', 64),
+                    DependencyLockSha256 = new string('c', 64), ManifestSha256 = new string('d', 64),
+                    ScenarioAuth = [new("tools-list", "preserve")],
+                    Limits = new(8, 1, 1024, 1024, 8192, 1000, 1000), Observed = new(1, 64, 64)
+                },
+                Failed = 1,
+                Scenarios = [new()
+                {
+                    ScenarioId = "tools-list", ScoringDisposition = OfficialConformanceScoringDisposition.Required, Failed = 1,
+                    Checks = [new()
+                    {
+                        Id = "synthetic-adapter-observation", Name = "Partial catalog observation",
+                        Description = "Synthetic recorded check; incomplete collection cannot establish a verified result.",
+                        Status = OfficialConformanceCheckStatus.Failure
+                    }]
+                }],
+                EvidenceSummary = ValidationEvidenceSummarizer.Summarize([coverage])
+            };
         }
 
         result.Assurance = AssuranceAssessmentEngine.Evaluate(result, profile,

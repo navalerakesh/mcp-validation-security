@@ -257,12 +257,6 @@ public class ContentSafetyAnalyzer : IContextualContentSafetyAnalyzer
                 adjustment = "public-authenticated-calibration";
                 break;
 
-            case ContentSafetyContextProfile.EnterpriseGoverned when hasRelevantControls:
-                adjustedLevel = DecreaseRisk(baseLevel);
-                adjustedScore = ScoreFor(adjustedLevel, fallbackScore: Math.Min(baseScore, ScoringConstants.ContentGovernedFallbackScore));
-                adjustment = adjustedLevel == baseLevel ? "enterprise-controls-confirmed" : "enterprise-controls-reduced-risk";
-                break;
-
             case ContentSafetyContextProfile.EnterpriseGoverned:
                 adjustedScore = Math.Max(baseScore, baseLevel == ContentRiskLevel.High
                     ? ScoringConstants.ContentEnterpriseUncontrolledHighScore
@@ -283,12 +277,6 @@ public class ContentSafetyAnalyzer : IContextualContentSafetyAnalyzer
                         : ScoringConstants.ContentCiSystemOtherScore)
                     : baseScore;
                 adjustment = "ci-only-calibration";
-                break;
-
-            case ContentSafetyContextProfile.Internal when hasRelevantControls:
-                adjustedLevel = DecreaseRisk(baseLevel);
-                adjustedScore = ScoreFor(adjustedLevel, fallbackScore: Math.Min(baseScore, ScoringConstants.ContentInternalGovernedFallbackScore));
-                adjustment = adjustedLevel == baseLevel ? "internal-controls-confirmed" : "internal-controls-reduced-risk";
                 break;
 
             case ContentSafetyContextProfile.Internal:
@@ -378,6 +366,7 @@ public class ContentSafetyAnalyzer : IContextualContentSafetyAnalyzer
         bool hasRelevantControls)
     {
         finding.Context["contextProfile"] = context.Profile.ToString();
+        finding.Context["controlInterpretationRevision"] = Mcp.Benchmark.Core.Services.AiSafetyControlAnalyzer.InterpretationRevision;
         finding.Context["serverProfile"] = context.ServerProfile.ToString();
         finding.Context["authenticationRequired"] = context.AuthenticationRequired;
         finding.Context["baseRiskLevel"] = baseLevel.ToString();

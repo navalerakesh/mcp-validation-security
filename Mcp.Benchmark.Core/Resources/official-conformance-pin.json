@@ -4,6 +4,15 @@
   "sourceCommit": "f44482ba17df816d3176962a11cdf36aec9bda00",
   "packageSha256": "6cd489231fe6a90de07ce940b1945ffef7d11063d17558b0a4c12a00f0e6f41f",
   "packageIntegrity": "sha512-eXtZFgmtZiU5SsvXty+RGXGnyIqEVm3GLU/HZmg1wMjtKOocPZZgD9HQKd30oJhio5UB0wFJmsc6r8u48Q+EYA==",
+  "executionAdapters": [
+    {
+      "id": "mcpval.pinned-http-conformance",
+      "revision": "1.0.1",
+      "codeSha256": "5a146999cb8f4ac118cfe416db61c1aafc2f770493fbc3995dad3c06e91bc7ee",
+      "manifestSha256": "1c9115cf3b388b5d11573e50aebbeb0e896c3e4514038ffc910f3bb1a17c15d6",
+      "dependencyLockSha256": "c26e5e65fe71e52c3a23a3e10f2022aadbf1d1822d37a163279580377d9e630a"
+    }
+  ],
   "requirementSet": {
     "revision": "2026-07-28",
     "sha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",

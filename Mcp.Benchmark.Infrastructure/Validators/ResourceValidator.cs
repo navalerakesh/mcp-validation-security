@@ -32,7 +32,8 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
 
     public async Task<ResourceTestResult> ValidateResourceDiscoveryAsync(McpServerConfig serverConfig, ResourceTestingConfig config, CancellationToken cancellationToken = default)
     {
-        return await ExecuteValidationAsync<ResourceTestResult>(serverConfig, "Resource Discovery", async (result, ct) =>
+        var selection = InvocationSelection.Capture(config.SpecificResources);
+        var completed = await ExecuteValidationAsync<ResourceTestResult>(serverConfig, "Resource Discovery", async (result, ct) =>
         {
             var capabilitySnapshot = config.CapabilitySnapshot;
             var cachedResponse = CapabilitySnapshotUtils.CloneResponse(capabilitySnapshot?.Payload?.ResourceListResponse);
@@ -88,11 +89,14 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
             result.DiscoveredResourceUris = [];
             var catalogTruncated = false;
             var maxResources = Math.Clamp(config.MaxResources, 1, CatalogEnumerationLimits.MaximumItems);
+            var selectionResolved = !selection.IsRestricted;
             {
-                await foreach (var resource in BoundedCatalogReader.ReadAsync(response, "resources", maxResources,
+                var catalog = BoundedCatalogReader.ReadAsync(response, "resources", maxResources,
                     result.CatalogEnumeration, result.Issues,
                     (cursor, token) => _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ResourcesList,
-                        new { cursor }, serverConfig.Authentication, token), ct))
+                        new { cursor }, serverConfig.Authentication, token), ct);
+                await foreach (var resource in SelectedCatalogReader.ReadAsync(catalog, selection, "uri", ValidationConstants.Methods.ResourcesRead,
+                    result.CatalogEnumeration, resolved => selectionResolved = resolved, ct))
                 {
                     result.ResourcesDiscovered = checked((int)result.CatalogEnumeration.RawItemsObserved);
                     ct.ThrowIfCancellationRequested();
@@ -177,6 +181,16 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
                             resourceResult.ContentSafetyFindings.AddRange(safetyFindings);
                             result.ContentSafetyFindings.AddRange(safetyFindings);
                         }
+                    }
+
+                    if (!selectionResolved || !selection.Includes(resourceResult.ResourceUri))
+                    {
+                        if (resourceResult.MetadataValid)
+                            resourceResult.Status = selectionResolved ? TestStatus.Skipped : TestStatus.Inconclusive;
+                        resourceResult.Issues.Add(selectionResolved
+                            ? "Resource metadata was inspected; reading is outside the selected identities."
+                            : "Resource selection requires a complete catalog with one entry for every selected identity.");
+                        continue;
                     }
 
                     // EXECUTION VALIDATION: resources/read
@@ -386,6 +400,12 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
                     ? TestStatus.AuthRequired : TestStatus.Inconclusive;
                 result.Message = $"Resource validation processed a bounded subset of {result.ResourcesDiscovered} catalog entries.";
             }
+            if (!selectionResolved)
+            {
+                result.Issues.Add("Resource invocation selection could not be resolved; no resource was read or subscribed.");
+                if (result.Status is TestStatus.Passed or TestStatus.NotRun)
+                    result.Status = TestStatus.Inconclusive;
+            }
 
             // Resource Templates Validation (MCP spec: resources/templates/list)
             try
@@ -554,6 +574,22 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
 
             return result;
         }, cancellationToken);
+        foreach (var identity in selection.Identities)
+        {
+            if (completed.ResourceResults.All(resource => resource.ResourceUri != identity))
+                completed.ResourceResults.Add(new IndividualResourceResult
+                {
+                    ResourceUri = identity,
+                    Status = completed.Status is TestStatus.AuthRequired or TestStatus.Cancelled or TestStatus.Error
+                        ? completed.Status : TestStatus.Inconclusive,
+                    Issues = ["The selected resource has no completed catalog/read evidence."]
+                });
+        }
+        if (selection.IsRestricted && completed.Status is TestStatus.Passed or TestStatus.Skipped or TestStatus.NotRun)
+            completed.Status = ContentExecutionEvidence.Aggregate(completed.ResourceResults.Select(resource => resource.Status));
+        if (!selection.MatchesCompleteCatalog(completed.DiscoveredResourceUris ?? [], completed.CatalogEnumeration?.IsComplete == true))
+            completed.Score = 0;
+        return completed;
     }
 
     public async Task<ResourceTestResult> ValidateResourceAccessAsync(McpServerConfig serverConfig, ResourceTestingConfig config, CancellationToken cancellationToken = default)
@@ -573,6 +609,9 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
         {
             return;
         }
+        var selection = InvocationSelection.Capture(config.SpecificResources);
+        if (!selection.MatchesCompleteCatalog(result.DiscoveredResourceUris ?? [], result.CatalogEnumeration?.IsComplete == true))
+            return;
 
         if (CapabilitySnapshotUtils.HasCapabilityDeclarations(capabilitySnapshot) &&
             !CapabilitySnapshotUtils.IsCapabilityAdvertised(capabilitySnapshot, McpSpecConstants.Capabilities.ResourcesSubscribe))
@@ -587,7 +626,8 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
         }
 
         var resourceUri = result.ResourceResults
-            .FirstOrDefault(resource => resource.MetadataValid && !string.IsNullOrWhiteSpace(resource.ResourceUri))
+            .FirstOrDefault(resource => resource.MetadataValid && !string.IsNullOrWhiteSpace(resource.ResourceUri) &&
+                selection.Includes(resource.ResourceUri))
             ?.ResourceUri;
 
         if (string.IsNullOrWhiteSpace(resourceUri))

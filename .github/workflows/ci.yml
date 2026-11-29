@@ -25,10 +25,18 @@ jobs:
   # Build, Test, and Scan
   build-and-test:
     name: Build & Test
+    needs: windows-supervision
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      - name: Require successful Windows qualification
+        if: ${{ needs.windows-supervision.result != 'success' }}
+        run: |
+          echo "Windows qualification did not pass; build and mutation work will not start." >&2
+          exit 1
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           fetch-depth: 0
