@@ -645,7 +645,7 @@ test('cancelling a worker in a raw Node request closes its owned socket', async 
     assert.deepEqual(getCACertificates('default'), originalTrust);
     assert.equal(http.request, (await import('node:http')).request);
     assert.throws(() => adapted.request(target.replace('/mcp', '/wrong')), /request-target-denied/);
-    assert.throws(() => adapted.request(target, { rejectUnauthorized: false }), /unsupported-runner-http-options/);
+    assert.throws(() => adapted.request(target, { rejectUnauthorized: true }), /unsupported-runner-http-options/);
   });
 
   test('TLS requires trusted issuer and physical target identity; CA references reject private keys and unsafe files', async t => {
