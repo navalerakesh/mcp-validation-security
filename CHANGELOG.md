@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.2.0 - 2026-11-30
+
+Release preparation only. Publication requires final qualification and protected release checks.
+
 ### Fixed
 
 - Protocol nonexecution findings distinguish admitted Safe policy, disabled active-mode configuration and unavailable origin instead of inferring Safe mode from disabled flags. Legacy descriptive scores remain explicitly unmeasured and cannot establish active compliance.
