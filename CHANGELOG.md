@@ -10,6 +10,11 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 - Protocol nonexecution findings distinguish admitted Safe policy, disabled active-mode configuration and unavailable origin instead of inferring Safe mode from disabled flags. Legacy descriptive scores remain explicitly unmeasured and cannot establish active compliance.
 - Conformance setup guidance consistently separates native-only validation, credential-free original execution, opt-in adapted collection and saved-evidence import, including the required remote-DNS limitation.
+- Adapter 1.0.2 launches the verified npm JavaScript entrypoint with the admitted Node executable and an argument array, avoiding direct Windows `.cmd` execution. Existing 1.0.1 evidence remains independently trusted; unsupported runtime paths are not promoted.
+
+### Added
+
+- Offline conformance feasibility in execution plans and audit `2.6.0`, derived from the adapter's own host/intention restrictions. Known-impossible required collection stops before setup; explicit diagnostic collection remains partial and non-certifying.
 
 ## 3.1.0 - 2026-11-28
 

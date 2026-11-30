@@ -18,9 +18,9 @@ export function requestPathDisposition(manifest, config, scenarioId, intention, 
     if (target.hostname.includes(':')) return { blocked: 'upstream-raw-ipv6-host' };
     return { nodeHttp: true };
   }
-  if (intention !== 'omit' || hasCredential) return { blocked: 'dns-requires-credential-free-omit' };
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
-    return { blocked: 'dns-requires-loopback-target' };
+  if (intention !== condition.requiredIntention || hasCredential) return { blocked: condition.credentialBlockReason };
+  if (!condition.allowedHostnames.includes(target.hostname)) {
+    return { blocked: condition.targetBlockReason };
   }
   return { allowHostOverride: true };
 }

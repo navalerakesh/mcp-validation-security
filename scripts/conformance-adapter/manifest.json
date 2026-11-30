@@ -1,6 +1,6 @@
 {
   "id": "mcpval.pinned-http-conformance",
-  "revision": "1.0.1",
+  "revision": "1.0.2",
   "execution": "adapted",
   "blockedEvidenceContract": {
     "notStarted": "scenario invocation was not admitted; no scenario checks permitted",
@@ -54,7 +54,14 @@
       "src/scenarios/server/dns-rebinding.ts: Undici request; credential-free omit on loopback HTTP(S) with physical-target TLS verification"
     ],
     "conditional": [
-      { "scenarioId": "dns-rebinding-protection", "kind": "credential-free-host-override" },
+      {
+        "scenarioId": "dns-rebinding-protection",
+        "kind": "credential-free-host-override",
+        "requiredIntention": "omit",
+        "allowedHostnames": ["localhost", "127.0.0.1", "[::1]"],
+        "credentialBlockReason": "dns-requires-credential-free-omit",
+        "targetBlockReason": "dns-requires-loopback-target"
+      },
       { "scenarioId": "http-header-validation", "kind": "node-http" },
       { "scenarioId": "http-custom-header-server-validation", "kind": "node-http" }
     ]

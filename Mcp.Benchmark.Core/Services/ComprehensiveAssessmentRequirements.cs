@@ -5,20 +5,22 @@ namespace Mcp.Benchmark.Core.Services;
 
 public static class ComprehensiveAssessmentRequirements
 {
-    public static IReadOnlyList<string> GetPreflightErrors(McpValidatorConfiguration configuration, bool conformanceEvidenceProvided, bool planningOnly = false)
+    public static IReadOnlyList<string> GetPreflightErrors(McpValidatorConfiguration configuration, bool conformanceEvidenceProvided, bool planningOnly = false,
+        bool describeExecutionRequirements = false)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
         try { configuration.Validation?.Categories?.PerformanceTesting?.ValidateSupportedWorkload(); }
         catch (NotSupportedException exception) { errors.Add(exception.Message); }
-        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId || planningOnly) return errors;
-        if (configuration.Execution?.DryRun == true)
+        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId ||
+            (planningOnly && !describeExecutionRequirements)) return errors;
+        if (configuration.Execution?.DryRun == true && !planningOnly)
             errors.Add("A dry-run plan cannot be submitted to the validation execution API.");
         if (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
             configuration.Execution.Mode < AssuranceProfileCatalog.Comprehensive.MinimumExecutionMode)
             errors.Add("Comprehensive assessment requires explicit standard or elevated execution admission. Use --assurance inventory for Safe discovery.");
         if (!conformanceEvidenceProvided)
-            errors.Add("Comprehensive assessment requires pinned official conformance evidence (--conformance-results).");
+            errors.Add("Comprehensive assessment requires pinned official conformance evidence (qualified --conformance-results or feasible --collect-conformance).");
         var categories = configuration.Validation?.Categories;
         if (categories == null)
             errors.Add("Comprehensive assessment requires all validation categories.");

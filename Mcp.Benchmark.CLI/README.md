@@ -41,6 +41,8 @@ Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` reta
 
 The fixed companion assets are embedded in the CLI assembly, including single-file downloads and containers. Collection verifies those bytes before extracting them into its private invocation workspace. Planning requires neither adjacent script files nor Node; execution still requires the separately installed optional Node/npm runtime. The minimal container does not include that runtime.
 
+Collection dry runs include manifest-bound `feasibility`: known structural blockers, unverified fixture/runtime/credential prerequisites, responsible roles and next actions. False completion feasibility is not a target violation; null means unverified. The DNS host/intention restrictions come from the same embedded manifest used by adapter dispatch. For remote targets, comprehensive/provider collection stops before package setup because the required DNS scenario cannot complete. Explicit inventory/CI collection remains available for partial diagnostics; it does not remove that requirement or guarantee exit zero. Do not delete restrictions or replace the target with a proxy to force feasibility.
+
 `validate --collect-conformance <operator-config.json>` is mutually exclusive with
 `--conformance-results`. It requires admitted Standard/Elevated mode and an explicit
 output directory. Comprehensive identity prerequisites are verified **before**

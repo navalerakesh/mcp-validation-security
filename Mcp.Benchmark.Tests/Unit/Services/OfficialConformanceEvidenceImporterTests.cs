@@ -22,11 +22,13 @@ public sealed class OfficialConformanceEvidenceImporterTests
         Serialize(imported.Assessment).Should().NotContain("source-description-not-for-canonical-output");
     }
 
-    [Fact]
-    public void AdaptedEvidence_WithExactTrustedAdapter_ShouldVerifyCompleteBoundEvidence()
+    [Theory]
+    [InlineData("1.0.1")]
+    [InlineData("1.0.2")]
+    public void AdaptedEvidence_WithExactTrustedAdapter_ShouldVerifyCompleteBoundEvidence(string revision)
     {
         var node = CreateAdaptedDocumentNode();
-        var pin = OfficialConformanceContract.ExecutionAdapters.Single();
+        var pin = OfficialConformanceContract.ExecutionAdapters.Single(item => item.Revision == revision);
         node["adapter"]!["id"] = pin.Id;
         node["adapter"]!["revision"] = pin.Revision;
         node["adapter"]!["codeSha256"] = pin.CodeSha256;
@@ -46,7 +48,7 @@ public sealed class OfficialConformanceEvidenceImporterTests
     [InlineData("DependencyLockSha256")]
     public void AdapterTrust_ShouldRequireEveryExactPinnedIdentityField(string field)
     {
-        var pin = OfficialConformanceContract.ExecutionAdapters.Single();
+        var pin = OfficialConformanceContract.ExecutionAdapters.Last();
         var identity = new OfficialConformanceAdapterIdentity
         {
             Id = pin.Id, Revision = pin.Revision, CodeSha256 = pin.CodeSha256,

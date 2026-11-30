@@ -2,8 +2,8 @@
 
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { copyFile, mkdtemp, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const MAX_EVIDENCE_BYTES = 16 * 1024 * 1024;
@@ -293,6 +293,60 @@ function isolatedEnvironment(homeDirectory) {
   };
 }
 
+export function npmCliCandidates(executable, environment, platform = process.platform) {
+  const paths = platform === 'win32' ? win32 : posix;
+  const pathValue = Object.entries(environment).find(([key]) =>
+    platform === 'win32' ? key.toLowerCase() === 'path' : key === 'PATH')?.[1] ?? '';
+  const directories = [...new Set([
+    paths.dirname(executable),
+    ...pathValue.split(paths.delimiter).filter(directory => paths.isAbsolute(directory))
+  ])];
+  return directories.flatMap(directory => [
+    paths.join(directory, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    paths.join(directory, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    paths.join(directory, platform === 'win32' ? 'npm.cmd' : 'npm')
+  ]);
+}
+
+export async function resolveNpmCli({
+  executable = process.execPath, environment = process.env, platform = process.platform
+} = {}) {
+  for (const candidate of npmCliCandidates(executable, environment, platform)) {
+    let entrypoint;
+    try {
+      entrypoint = await realpath(candidate);
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw new Error('Unable to verify the installed npm JavaScript entrypoint.');
+    }
+    try {
+      // Windows launchers are never executed or parsed for commands. Only the
+      // fixed entrypoint in their installed npm distribution is admitted.
+      if (platform === 'win32' && basename(entrypoint).toLowerCase() === 'npm.cmd') {
+        entrypoint = await realpath(join(dirname(entrypoint), 'node_modules/npm/bin/npm-cli.js'));
+      }
+      if (basename(entrypoint) !== 'npm-cli.js' || basename(dirname(entrypoint)) !== 'bin') throw new Error();
+      const packageRoot = dirname(dirname(entrypoint));
+      const manifestPath = join(packageRoot, 'package.json');
+      const manifestStat = await stat(manifestPath);
+      if (!manifestStat.isFile() || manifestStat.size === 0 || manifestStat.size > 1024 * 1024) throw new Error();
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+      const entryStat = await stat(entrypoint);
+      if (manifest.name !== 'npm' || manifest.bin?.npm !== 'bin/npm-cli.js' ||
+          !entryStat.isFile() || entryStat.size === 0 || entryStat.size > 1024 * 1024 ||
+          await realpath(join(packageRoot, manifest.bin.npm)) !== entrypoint) throw new Error();
+      return entrypoint;
+    } catch {
+      throw new Error('The installed npm JavaScript entrypoint does not match its distribution.');
+    }
+  }
+  throw new Error('The installed npm JavaScript entrypoint is unavailable; install npm alongside the admitted Node runtime.');
+}
+
+export function spawnNpm(npmCli, arguments_, options) {
+  return spawnProcess(process.execPath, [npmCli, ...arguments_], { ...options, shell: false });
+}
+
 function spawnProcess(command, arguments_, options = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     const { signal: cancellation, ...spawnOptions } = options;
@@ -400,7 +454,6 @@ async function main() {
   const temporaryRoot = await mkdtemp(join(process.cwd(), '.mcpval-conformance-'));
   const resultsDirectory = options['results-dir'] ? resolve(options['results-dir']) : join(temporaryRoot, 'results');
   const environment = isolatedEnvironment(join(temporaryRoot, 'home'));
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (adapted) {
@@ -409,8 +462,9 @@ async function main() {
   }
 
   try {
+    const npmCli = await resolveNpmCli({ environment });
     await ensureEmptyDirectory(resultsDirectory);
-    const pack = await spawnProcess(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', temporaryRoot, `${pin.packageName}@${pin.version}`], {
+    const pack = await spawnNpm(npmCli, ['pack', '--ignore-scripts', '--json', '--pack-destination', temporaryRoot, `${pin.packageName}@${pin.version}`], {
       cwd: temporaryRoot,
       env: environment,
       stdio: 'pipe',
@@ -433,7 +487,7 @@ async function main() {
     }
     await copyFile(PACKAGE_PATH, join(temporaryRoot, 'package.json'));
     await copyFile(PACKAGE_LOCK_PATH, join(temporaryRoot, 'package-lock.json'));
-    const install = await spawnProcess(npm, ['ci', '--ignore-scripts'], {
+    const install = await spawnNpm(npmCli, ['ci', '--ignore-scripts'], {
       cwd: temporaryRoot,
       env: environment,
       stdio: 'pipe',

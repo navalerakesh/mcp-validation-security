@@ -5,7 +5,7 @@
   "required": ["id", "revision", "validationId", "codeSha256", "dependencyLockSha256", "manifestSha256", "execution", "scenarioAuth", "blockedScenarios", "prerequisites", "limits", "observed"],
   "properties": {
     "id": { "const": "mcpval.pinned-http-conformance" },
-    "revision": { "const": "1.0.1" },
+    "revision": { "enum": ["1.0.1", "1.0.2"] },
     "validationId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "maxLength": 128 },
     "codeSha256": { "$ref": "#/$defs/sha256" },
     "dependencyLockSha256": { "$ref": "#/$defs/sha256" },
