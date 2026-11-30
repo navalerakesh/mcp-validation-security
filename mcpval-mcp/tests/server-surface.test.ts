@@ -11,6 +11,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { config } from "../src/config.js";
 import { loadContextDirectory, maximumContextClaims, prepareApprovedContext } from "../src/approved-contexts.js";
+import { commandManifestScript, fixtureCommandManifest } from "./command-manifest-fixture.js";
 
 const temporaryRoots: string[] = [];
 after(async () => Promise.all(temporaryRoots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -79,6 +80,7 @@ test("worker and outbound limits preserve defaults and enforce hard startup boun
 
 const runnerScript = `#!/usr/bin/env node
 const args = process.argv.slice(2);
+${commandManifestScript}
 if (args.includes("--version")) {
   process.stdout.write("mcpval test harness\\n");
   process.exit(0);
@@ -97,7 +99,7 @@ async function createMockCli(): Promise<string> {
   return scriptPath;
 }
 
-async function createContextFixture() {
+async function createContextFixture(missingOption?: string) {
   const root = await mkdtemp(join(await realpath(packageRoot), ".approved-context-fixture-"));
   temporaryRoots.push(root);
   const workspace = join(root, "workspace");
@@ -127,10 +129,18 @@ async function createContextFixture() {
   await writeContext();
   const audit = join(root, "launch-audit.jsonl");
   const cli = join(root, "fixture-cli.mjs");
+  const manifest = fixtureCommandManifest();
+  for (const command of manifest.commands)
+    command.options = command.options.filter(option => option.name !== missingOption);
   await writeFile(cli, `#!/usr/bin/env node
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 const args = process.argv.slice(2);
+if (args[0] === "config-schema" && args[1] === "--commands") {
+  await appendFile(${JSON.stringify(audit)}, JSON.stringify({ kind: "capability" }) + "\\n");
+  process.stdout.write(${JSON.stringify(JSON.stringify(manifest))});
+  process.exit(0);
+}
 if (args.includes("--version")) {
   await appendFile(${JSON.stringify(audit)}, JSON.stringify({ kind: "probe" }) + "\\n");
   process.stdout.write(${JSON.stringify(`mcpval ${config.server.version}`)});
@@ -212,6 +222,23 @@ test("approved context binds original private configuration, credential and stat
     }
     assert.match(await readFile(fixture.configurationFile, "utf8"), /synthetic-private-config/);
     assert.equal((await readdir(join(fixture.directory, ".claims"))).length, 2);
+  } finally { await connection.close(); }
+});
+
+test("same-major CLI missing collection capability cannot consume an approved-context claim", async () => {
+  const fixture = await createContextFixture("--collect-conformance");
+  await fixture.writeContext(fixture.contextId, {
+    conformanceResultsFile: undefined, collectConformanceFile: "collection.json",
+  });
+  const connection = await fixture.connect();
+  try {
+    const result = await connection.client.callTool({ name: "validate", arguments: fixture.input });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent?.exitCode, 70);
+    assert.match(JSON.stringify(result.structuredContent), /CLI_CAPABILITIES_MISSING/);
+    assert.equal((await fixture.launches()).filter(entry => entry.kind === "capability").length, 1);
+    assert.equal((await fixture.launches()).filter(entry => entry.kind === "worker").length, 0);
+    await assert.rejects(readdir(join(fixture.directory, ".claims")), { code: "ENOENT" });
   } finally { await connection.close(); }
 });
 
@@ -399,6 +426,7 @@ test("operator-raised canonical cap returns a larger bounded MCP result and reje
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 const args = process.argv.slice(2);
+${commandManifestScript}
 if (args.includes("--version")) {
   process.stdout.write(${JSON.stringify(`mcpval ${config.server.version}`)});
 } else {
@@ -461,6 +489,7 @@ test("operator alias reaches the CLI only as a transient token reference", async
   await writeFile(cli, `#!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 const args = process.argv.slice(2);
+${commandManifestScript}
 if (args.includes("--version")) {
   process.stdout.write(${JSON.stringify(`mcpval ${config.server.version}`)});
 } else {
@@ -569,6 +598,14 @@ test("server exposes rich initialize metadata and guidance", async () => {
     const { resources } = await client.listResources();
     assert.equal(resources.length, 1);
     assert.equal(resources[0]?.uri, "mcpval://server/metadata");
+    const resource = await client.readResource({ uri: "mcpval://server/metadata" });
+    assert.ok("text" in resource.contents[0]);
+    const metadata = JSON.parse(resource.contents[0].text as string);
+    assert.equal(metadata.cliRequirements.stableReleaseMajor, Number(config.server.version.split(".")[0]));
+    assert.equal(metadata.cliRequirements.contracts.commandManifest.documentType, "mcpval.command-manifest");
+    assert.deepEqual(metadata.cliRequirements.contracts.commandManifest.supportedSchemaMajors, [1]);
+    assert.deepEqual(metadata.cliRequirements.contracts.validationResult.supportedSchemaMajors, [2, 3]);
+    assert.equal(metadata.executionLimits.maximumConcurrentOperations, config.maximumConcurrentCliOperations);
 
     const { prompts } = await client.listPrompts();
     assert.ok(prompts.some((prompt) => prompt.name === "validate-mcp-server"));

@@ -43,7 +43,8 @@ const exitSchema = z.strictObject({
 });
 const frameSchema = z.discriminatedUnion("kind", [helloSchema, readySchema, outputSchema, exitSchema]);
 const argumentsSchema = z.array(z.string().max(maximumControlCharacters).refine(argument => !argument.includes("\0")))
-  .min(1).max(128).refine(arguments_ => ["--version", "validate", "health-check", "discover"].includes(arguments_[0]));
+  .min(1).max(128).refine(arguments_ => ["--version", "validate", "health-check", "discover"].includes(arguments_[0]) ||
+    (arguments_.length === 2 && arguments_[0] === "config-schema" && arguments_[1] === "--commands"));
 
 function parseFrame(line: string): z.infer<typeof frameSchema> {
   const parsed: unknown = JSON.parse(line);

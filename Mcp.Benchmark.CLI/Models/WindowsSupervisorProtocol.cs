@@ -44,7 +44,8 @@ internal static class WindowsSupervisorProtocol
         if (launch.ProtocolVersion != Version || launch.Arguments is not { Length: > 0 and <= MaximumArguments } ||
             launch.TimeoutMs is <= 0 or > MaximumRunMilliseconds ||
             launch.Arguments.Any(argument => argument is null || argument.Contains('\0')) ||
-            launch.Arguments[0] is not ("--version" or "validate" or "health-check" or "discover"))
+            (launch.Arguments[0] is not ("--version" or "validate" or "health-check" or "discover") &&
+             !launch.Arguments.SequenceEqual(["config-schema", "--commands"], StringComparer.Ordinal)))
             throw new InvalidDataException("Supervisor launch is incompatible or outside its allowed scope.");
         return launch;
     }

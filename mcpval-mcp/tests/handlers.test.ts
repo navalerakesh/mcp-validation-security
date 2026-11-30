@@ -7,6 +7,7 @@ import { config } from "../src/config.js";
 import * as handlers from "../src/handlers.js";
 import { parseCredentialAliases, resolveCredential } from "../src/credential-aliases.js";
 import { DiscoverInputSchema, HealthCheckInputSchema, ValidateInputSchema } from "../src/tools.js";
+import { fixtureCommandManifest } from "./command-manifest-fixture.js";
 
 const temporaryRoots: string[] = [];
 after(async () => Promise.all(temporaryRoots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -98,7 +99,7 @@ test("all tool schemas accept bounded credential aliases without removing raw to
 async function writeFixtureControls(): Promise<void> {
   const cli = process.env[config.cliPathEnvVar];
   if (!cli) return;
-  const keys = ["MOCK_CLI_VERSION", "MOCK_LAUNCH_AUDIT", "MOCK_WRITE_RESULT_JSON", "MOCK_ASSURANCE_PROFILE",
+  const keys = ["MOCK_CLI_VERSION", "MOCK_MISSING_OPTION", "MOCK_LAUNCH_AUDIT", "MOCK_WRITE_RESULT_JSON", "MOCK_ASSURANCE_PROFILE",
     "MOCK_CAPTURE_AUTH", "MOCK_CAPTURE_ARGS", "MOCK_STDOUT", "MOCK_STDERR", "MOCK_EXIT_CODE"];
   await writeFile(join(dirname(cli), "controls.json"), JSON.stringify(
     Object.fromEntries(keys.map(key => [key, process.env[key]]))), { mode: 0o600 });
@@ -129,6 +130,13 @@ import { join } from "node:path";
 
 const args = process.argv.slice(2);
 const controls = JSON.parse(await readFile(new URL("./controls.json", import.meta.url), "utf8"));
+if (args[0] === "config-schema" && args[1] === "--commands") {
+  const manifest = ${JSON.stringify(fixtureCommandManifest())};
+  for (const command of manifest.commands)
+    command.options = command.options.filter(option => option.name !== controls.MOCK_MISSING_OPTION);
+  process.stdout.write(JSON.stringify(manifest));
+  process.exit(0);
+}
 if (args.includes("--version")) {
   process.stdout.write(controls.MOCK_CLI_VERSION ?? ${JSON.stringify(`mcpval ${config.server.version}\n`)});
   process.exit(0);
@@ -192,6 +200,36 @@ async function createMockCli(): Promise<string> {
 }
 
 const currentMajor = config.server.version.split(".")[0];
+test("same-major CLI without structured output support rejects health and JSON discovery before target", async () => {
+  const cli = await createMockCli();
+  const audit = join(dirname(cli), "missing-capability-launch.txt");
+  const environment = {
+    [config.cliPathEnvVar]: cli, MOCK_CLI_VERSION: `mcpval ${currentMajor}.0.0`,
+    MOCK_MISSING_OPTION: "--output-format", MOCK_LAUNCH_AUDIT: audit,
+  };
+  const previous = new Map(Object.keys(environment).map(key => [key, process.env[key]]));
+  Object.assign(process.env, environment);
+  try {
+    const input = { server: "https://example.test/mcp", access: "public" as const, interactive: false };
+    for (const result of [
+      await handleHealthCheck(input), await handleDiscover({ ...input, format: "json" }),
+    ]) {
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent.exitCode, 70);
+      assert.equal((result.structuredContent.error as { code: string }).code, "CLI_CAPABILITIES_MISSING");
+    }
+    await assert.rejects(readFile(audit), { code: "ENOENT" });
+    const textual = await handleDiscover({ ...input, format: "yaml" });
+    assert.equal(textual.isError, false);
+    assert.equal(await readFile(audit, "utf8"), "discover");
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 for (const [name, version, compatible] of [
   ["current release", `mcpval ${config.server.version}`, true],
   ["same major stable release", `mcpval ${currentMajor}.1.2`, true],

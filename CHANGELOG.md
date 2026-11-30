@@ -15,6 +15,8 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 ### Added
 
 - Offline conformance feasibility in execution plans and audit `2.6.0`, derived from the adapter's own host/intention restrictions. Known-impossible required collection stops before setup; explicit diagnostic collection remains partial and non-certifying.
+- Wrapper command-manifest admission checks exact supported CLI options before target work or consuming a single-use context. Metadata separates command capabilities, artifact contracts, operator limits and platform restrictions.
+- An operator integration guide explains fixture preparation, independently observed identity evidence and key lifecycle, workflow postconditions and separately attributed application-workload measurements without inventing a native workflow engine.
 
 ## 3.1.0 - 2026-11-28
 

@@ -26,7 +26,8 @@ import { z } from "zod";
 import { config } from "./config.js";
 import { ValidateInputSchema, HealthCheckInputSchema, DiscoverInputSchema } from "./tools.js";
 import { handleValidate, handleHealthCheck, handleDiscover, handleArtifactRead } from "./handlers.js";
-import { getCliVersion, shutdownCliProcesses } from "./cli-runner.js";
+import { cliContracts, getCliVersion, shutdownCliProcesses } from "./cli-runner.js";
+import { windowsSupervisorLimits } from "./windows-supervisor.js";
 import { StrictStdioServerTransport } from "./strict-stdio-server-transport.js";
 
 const validateAnnotations: ToolAnnotations = {
@@ -205,6 +206,19 @@ async function main(): Promise<void> {
               title: config.server.title,
               version: config.server.version,
               cliVersion,
+              cliRequirements: {
+                stableReleaseMajor: Number(config.server.version.split(".")[0]),
+                contracts: cliContracts,
+                capabilityCheck: "per-invocation-config-schema--commands",
+                capabilityTimeoutMs: config.cliVersionTimeoutMs,
+              },
+              executionLimits: {
+                workerTimeoutMs: config.defaultTimeoutMs,
+                maximumCliOutputBytes: config.maximumCliOutputBytes,
+                maximumConcurrentOperations: config.maximumConcurrentCliOperations,
+                maximumQueuedOperations: config.maximumQueuedCliOperations,
+                windowsSupervisor: windowsSupervisorLimits,
+              },
               websiteUrl: config.server.websiteUrl,
               tools: ["validate", "health_check", "discover"],
               artifactStorage: {

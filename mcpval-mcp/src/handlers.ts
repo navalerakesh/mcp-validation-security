@@ -114,9 +114,9 @@ async function handleApprovedValidation(input: ValidateInput, signal?: AbortSign
 }
 
 function formatValidationExecution(result: CliResult): ToolExecutionResult {
-  if (result.errorCode) return commandError("validate", result.errorCode, result.stderr, result.exitCode);
   const cleanupFailure = unconfirmedCleanup("validate", result);
   if (cleanupFailure) return cleanupFailure;
+  if (result.errorCode) return commandError("validate", result.errorCode, result.stderr, result.exitCode);
   if (result.resultJson) {
     return {
       text: frameUntrusted(formatValidationResult(result.resultJson)) +
@@ -172,6 +172,7 @@ export async function handleHealthCheck(input: HealthCheckInput, signal?: AbortS
 
   const cleanupFailure = unconfirmedCleanup("health-check", result);
   if (cleanupFailure) return cleanupFailure;
+  if (result.errorCode) return commandError("health-check", result.errorCode, result.stderr, result.exitCode);
   return structuredCommandResult("health-check", result);
 }
 
@@ -202,6 +203,7 @@ export async function handleDiscover(input: DiscoverInput, signal?: AbortSignal)
 
   const cleanupFailure = unconfirmedCleanup("discover", result);
   if (cleanupFailure) return cleanupFailure;
+  if (result.errorCode) return commandError("discover", result.errorCode, result.stderr, result.exitCode);
   if (input.format === "json") return structuredCommandResult("discover", result);
   return {
     text: frameUntrusted(result.stdout || result.stderr || "Discovery completed."),

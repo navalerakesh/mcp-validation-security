@@ -10,12 +10,14 @@ import { z } from "zod";
 import { config } from "../src/config.js";
 import type * as CliRunner from "../src/cli-runner.js";
 import type * as Handlers from "../src/handlers.js";
-import type * as WindowsSupervisor from "../src/windows-supervisor.js";
+import * as WindowsSupervisor from "../src/windows-supervisor.js";
 import * as credentialAliases from "../src/credential-aliases.js";
 import * as approvedContexts from "../src/approved-contexts.js";
 import * as artifactStore from "../src/artifact-store.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import * as uniqueJson from "../src/unique-json.js";
+import { fixtureCommandManifest } from "./command-manifest-fixture.js";
 
 const checkpoint = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -53,6 +55,8 @@ function loadActual<Exports>(name: string, imports: Record<string, unknown>, glo
     console: { error: () => {} },
     require: (specifier: string) => {
       if (specifier === "zod" && !Object.hasOwn(imports, specifier)) return { z };
+      if (specifier === "./unique-json.js" && !Object.hasOwn(imports, specifier)) return uniqueJson;
+      if (specifier === "./windows-supervisor.js" && !Object.hasOwn(imports, specifier)) return WindowsSupervisor;
       if (specifier === "./artifact-store.js" && !Object.hasOwn(imports, specifier)) return artifactStore;
       if (specifier === "@modelcontextprotocol/sdk/types.js" && !Object.hasOwn(imports, specifier)) return { McpError };
       if (specifier === "./credential-aliases.js" && !Object.hasOwn(imports, specifier)) return credentialAliases;
@@ -156,6 +160,7 @@ function runnerHarness(options: {
   environment?: Record<string, string>;
   now?: () => number;
   canonicalRoot?: string;
+  manualManifest?: boolean;
 } = {}) {
   const scheduler = new Scheduler();
   const children: OwnedChild[] = [];
@@ -168,12 +173,35 @@ function runnerHarness(options: {
   const supervisorSpawns: { file: string; args: string[] }[] = [];
   const childEnvironments: NodeJS.ProcessEnv[] = [];
   const cliArguments: string[][] = [];
+  const manifestEnvironments: NodeJS.ProcessEnv[] = [];
+  const manifestChildren: OwnedChild[] = [];
+  let manifestSupervision = false;
+  const manifest = fixtureCommandManifest();
+  for (const command of manifest.commands)
+    command.options = command.options.filter(option => ["--config", "--output", "--timeout"].includes(option.name));
+  const manifestBytes = Buffer.from(JSON.stringify(manifest));
+  const manifestChild = (environment: NodeJS.ProcessEnv) => {
+    const child = new OwnedChild(8000 + manifestChildren.length);
+    manifestChildren.push(child);
+    manifestEnvironments.push(environment);
+    setImmediate(() => {
+      if (options.platform === "win32") {
+        child.frame(supervisorHello);
+        child.frame({ kind: "ready", protocolVersion: 1 });
+        child.frame({ kind: "output", stream: "stdout", data: manifestBytes.toString("base64") });
+        child.frame(supervisorTerminal);
+      } else child.stdout.emit("data", manifestBytes);
+      child.close();
+    });
+    return child;
+  };
   let artifactReads = 0;
   const timers = { setTimeout: scheduler.setTimeout, clearTimeout: scheduler.clearTimeout };
   const windowsSupervisor = loadActual<typeof WindowsSupervisor>("windows-supervisor", {
     "node:child_process": {
       spawn: (file: string, args: string[], spawnOptions: { env: NodeJS.ProcessEnv }) => {
         assert.equal(options.platform, "win32");
+        if (manifestSupervision && !options.manualManifest) return manifestChild(spawnOptions.env);
         childEnvironments.push(spawnOptions.env);
         supervisorSpawns.push({ file, args: [...args] });
         const child = new OwnedChild(4000 + children.length);
@@ -187,7 +215,14 @@ function runnerHarness(options: {
   }, timers);
   const runner = loadActual<typeof CliRunner>("cli-runner", {
     "./config.js": { config: { ...config, ...options.limits } },
-    "./windows-supervisor.js": windowsSupervisor,
+    "./windows-supervisor.js": {
+      ...windowsSupervisor,
+      startWindowsSupervisedCli: (...args: Parameters<typeof WindowsSupervisor.startWindowsSupervisedCli>) => {
+        manifestSupervision = args[1][0] === "config-schema";
+        try { return windowsSupervisor.startWindowsSupervisedCli(...args); }
+        finally { manifestSupervision = false; }
+      },
+    },
     "node:path": { delimiter, join, resolve },
     "node:os": { tmpdir: () => "/virtual" },
     "node:fs": {
@@ -235,6 +270,7 @@ function runnerHarness(options: {
     "node:child_process": {
       spawn: (_file: string, _args: string[], spawnOptions: { env: NodeJS.ProcessEnv }) => {
         assert.notEqual(options.platform, "win32", "Windows must not fall back to ordinary CLI spawn");
+        if (_args[0] === "config-schema" && !options.manualManifest) return manifestChild(spawnOptions.env);
         childEnvironments.push(spawnOptions.env);
         cliArguments.push(_args);
         const child = new OwnedChild(4000 + children.length);
@@ -250,6 +286,7 @@ function runnerHarness(options: {
       env: options.environment ?? {}, platform: options.platform ?? "linux",
       kill: (pid: number, signal: string | 0) => {
         assert.ok(pid < 0, "The OS mock expects a process-group operation");
+        if (pid <= -8000) throw Object.assign(new Error("Completed manifest process"), { code: "ESRCH" });
         if (signal === 0) probes.push(pid);
         else signals.push({ pid, signal });
         if (options.terminationError) throw options.terminationError;
@@ -259,7 +296,8 @@ function runnerHarness(options: {
     },
     ...timers,
   });
-  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, childEnvironments, cliArguments, artifactReads: () => artifactReads };
+  return { runner, scheduler, children, directories, created, removed, signals, groups, probes, supervisorSpawns, childEnvironments, cliArguments,
+    manifestChildren, manifestEnvironments, artifactReads: () => artifactReads };
 }
 
 const cleanupError = /Owned CLI process or artifact cleanup failed after all cleanup tasks drained/;
@@ -384,6 +422,12 @@ test(`${platform} CLI child environment separates probe runtime from assessment 
   assert.ok(assessmentEnvironment.MCPVAL_TOKEN === "synthetic-explicit");
   assert.ok(assessmentEnvironment.MCPVAL_ATTESTATION_PRIVATE_KEY_PEM === "synthetic-signing");
   assert.equal(assessmentEnvironment.MCPVAL_IDENTITY_BASELINE, "/virtual/baseline");
+  assert.equal(harness.manifestEnvironments.length, 1);
+  for (const environment of harness.manifestEnvironments) {
+    for (const name of ["MCPVAL_TOKEN", "MCPVAL_ATTESTATION_PRIVATE_KEY_PEM", "MCPVAL_IDENTITY_BASELINE",
+      "AMBIENT_CREDENTIAL_CANARY", "NODE_OPTIONS", "DOTNET_STARTUP_HOOKS"])
+      assert.equal(Object.hasOwn(environment, name), false);
+  }
   for (const child of harness.children) {
     if (platform === "win32") {
       child.frame(supervisorHello);
@@ -460,7 +504,40 @@ test("pre-cancelled CLI invocation creates no artifacts or child", async () => {
   assert.equal((await harness.runner.runCli({ command: "validate", signal: abort.signal })).exitCode, 124);
   assert.equal(harness.created.length, 0);
   assert.equal(harness.children.length, 0);
+  assert.equal(harness.manifestChildren.length, 0);
 });
+
+for (const failure of ["cancel", "timeout", "output"] as const) {
+  test(`capability ${failure} shares admission and drains before releasing its queue slot`, async () => {
+    const harness = runnerHarness({
+      manualManifest: true, limits: { maximumConcurrentCliOperations: 1, maximumQueuedCliOperations: 0 },
+    });
+    const cancellation = new AbortController();
+    let claims = 0;
+    const operation = observe(harness.runner.runCli({
+      command: "validate", signal: cancellation.signal,
+      beforeLaunch: async () => { claims++; return undefined; },
+    }));
+    await checkpoint();
+    assert.deepEqual(harness.cliArguments.map(args => Array.from(args)), [["config-schema", "--commands"]]);
+    assert.equal((await harness.runner.getCliAvailability()).exitCode, 75);
+    if (failure === "cancel") cancellation.abort();
+    if (failure === "timeout") await harness.scheduler.advance(config.cliVersionTimeoutMs);
+    if (failure === "output") harness.children[0].stdout.emit("data", Buffer.alloc(config.maximumCliOutputBytes + 1, 0x61));
+    assert.equal(operation.state.status, "pending");
+    assert.equal(claims, 0);
+    harness.children[0].close();
+    harness.groups.clear();
+    await harness.scheduler.advance(config.processTerminationGraceMs);
+    await operation.done;
+    assert.equal(operation.state.value?.exitCode, failure === "output" ? 70 : 124);
+    assert.equal(operation.state.value?.stdout, "");
+    assert.equal(operation.state.value?.processCleanupConfirmed, true);
+    assert.equal(harness.created.length, 0);
+    assert.equal(claims, 0);
+    await harness.runner.shutdownCliProcesses();
+  });
+}
 
 test("queued cancellation never reserves a context or launches its private configuration", async () => {
   const harness = runnerHarness({ limits: { maximumConcurrentCliOperations: 1, maximumQueuedCliOperations: 1 } });

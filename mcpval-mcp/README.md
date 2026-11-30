@@ -37,7 +37,13 @@ If the CLI is installed outside your default `PATH`, set `MCPVAL_CLI_PATH` to th
 
 An explicitly set override must identify an executable file; an empty, missing, non-executable, or directory value fails without falling back. The wrapper resolves an absolute executable path and reuses the path checked by the availability probe for the associated command. Keep the executable and its containing directories under operator control; this is not protection against replacement of executable files by another local process.
 
-Before launching a target command, the wrapper checks the CLI's bounded `--version` response. Older or future major versions, prerelease versions and malformed responses produce a structured `CLI_VERSION_INCOMPATIBLE` error with exit `70`; no target command is launched. Matching stable minor/patch releases remain accepted. This release-family check is separate from reading historical artifact schemas; see [schema compatibility](../docs/SchemaCompatibility.md).
+Before launching a target command, the wrapper checks the CLI's bounded `--version` response. Older or future major versions, prerelease versions and malformed responses produce a structured `CLI_VERSION_INCOMPATIBLE` error with exit `70`; no target command is launched. Matching stable minor/patch releases must also support the actual invocation. This release-family check is separate from reading historical artifact schemas; see [schema compatibility](../docs/SchemaCompatibility.md).
+
+Each admitted invocation additionally runs `config-schema --commands` on that same executable, before creating private invocation configuration or consuming an approved-context claim. The wrapper reads the native `mcpval.command-manifest` 1.x contract and checks only the requested command/options, including internal `--config` and `--output`. Missing `--output-format` blocks health checks and JSON discovery; missing `--collect-conformance` blocks contexts requesting collection. Unavailable, malformed, duplicate or incompatible manifests fail explicitly (`CLI_CAPABILITIES_UNAVAILABLE` / `CLI_CAPABILITIES_INVALID`); missing commands/options return `CLI_CAPABILITIES_MISSING`. Probe text is never echoed. Cancellation remains `124`, invalid invocation/budget failures `64`, and other capability failures `70`.
+
+This adds one local CLI startup per invocation, not a network probe. There is no capability cache: later invocations recheck replaced executables. The probe shares the aggregate operation queue and owned process supervision, has a 10-second execution cap (also bounded by context expiry), and uses the configured combined output-byte ceiling. Cleanup remains separately bounded. Very small output caps can reject a complete command manifest. Windows requires a matching supervisor supporting the exact `config-schema --commands` pair; no unsupervised fallback is used.
+
+`mcpval://server/metadata` exposes the package release major, accepted command-manifest and canonical-result schema majors, and configured operation limits separately. Artifact-schema support does not establish CLI command support, and metadata is not a cached capability attestation.
 
 ### Operator-owned resource bounds
 
@@ -47,7 +53,7 @@ Set these environment variables when starting the wrapper; they are not tool arg
 | --- | --- | --- |
 | `MCPVAL_CLI_TIMEOUT_MS` | `120000` | Worker runtime cap, from 1 through 3600000 milliseconds |
 | `MCPVAL_MAX_CLI_OUTPUT_BYTES` | `1048576` | Combined retained CLI stdout/stderr cap and individual canonical-result file cap, from 1024 through 16777216 bytes |
-| `MCPVAL_MAX_CONCURRENT_OPERATIONS` | `2` | Shared active CLI limit, including availability/version probes and invocation artifact cleanup |
+| `MCPVAL_MAX_CONCURRENT_OPERATIONS` | `2` | Shared active CLI limit, including availability/version/capability probes and invocation artifact cleanup |
 | `MCPVAL_MAX_QUEUED_OPERATIONS` | `16` | FIFO waiting operations; `0` disables waiting |
 | `MCPVAL_STDIO_WRITE_TIMEOUT_MS` | `10000` | Maximum time from enqueue to completion of an output frame |
 | `MCPVAL_MAX_PENDING_STDIO_BYTES` | Derived; `8388608` with default CLI cap | Combined UTF-8 bytes of active and queued output frames; at least the outbound frame cap and at most 67108864 bytes |
@@ -72,7 +78,7 @@ CLI processes and their supervisors inherit only the explicit names below, not t
 | Target-facing commands only | `MCPVAL_TOKEN`, `MCPVAL_PROVIDER_HARNESS`, `MCPVAL_PROVIDER_AUTHORIZATION_KEY`, `MCPVAL_OFFICIAL_CONFORMANCE_RESULTS`, `MCPVAL_COMPREHENSIVE_EXECUTION_MODE`, `MCPVAL_IDENTITY_BASELINE`, `MCPVAL_VALIDATION_ID` |
 | Validation only | `MCPVAL_ATTESTATION_PRIVATE_KEY_PEM` |
 
-Availability/version probes receive only OS/runtime/certificate/proxy settings, never target tokens, evidence settings, or signing keys. Actual `validate`, `health-check`, and `discover` commands may receive the documented target-facing settings. An explicit per-call token overrides the operator's `MCPVAL_TOKEN` only for that invocation; it never changes the wrapper environment or reaches a version probe. Unlisted explicit environment additions are also rejected by omission. Wrapper-only controls are consumed in the wrapper and are not inherited.
+Availability/version and command-capability probes receive only OS/runtime/certificate/proxy settings, never target tokens, evidence settings, or signing keys. Actual `validate`, `health-check`, and `discover` commands may receive the documented target-facing settings. An explicit per-call token overrides the operator's `MCPVAL_TOKEN` only for that invocation; it never changes the wrapper environment or reaches a preflight probe. Unlisted explicit environment additions are also rejected by omission. Wrapper-only controls are consumed in the wrapper and are not inherited.
 
 This is environment isolation, not filesystem or network sandboxing: home directories, certificate files, and operator-configured proxies can still grant access. Keep those settings least-privileged and continue using an isolated host for local execution.
 
