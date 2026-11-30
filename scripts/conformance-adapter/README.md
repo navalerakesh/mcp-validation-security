@@ -256,8 +256,10 @@ existing sanitized config argument placeholder:
 `<nonsecret-config;caCertificateSha256=...>`. No CA path, PEM, private key or new
 descriptor field is emitted. Readiness never applies CA trust or contacts a target.
 
-**Core/importer/CLI trust and packaging are separate work.** This adapter does
-not make v2 trusted by the existing v1 importer or wire itself into validation.
+Core registers adapter revision 1.0.1; the importer accepts its explicitly
+attributed v2 evidence, and the CLI embeds the assets for opt-in
+`validate --collect-conformance`. Original v1 import remains a distinct path.
+See the [supported execution and import paths](../../docs/OfficialConformanceAndExtensions.md#supported-execution-and-import-paths).
 Completeness still depends on target fixtures, transport/runtime qualification,
 credential intentions, and actual evidence. Partial evidence remains attributable.
 

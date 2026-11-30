@@ -55,10 +55,25 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
             if (!config.TestMessageFormat && !config.TestNotifications)
             {
+                var (reason, explanation, recommendation) = config.AdmittedExecutionMode switch
+                {
+                    ExecutionMode.Safe => (
+                        "execution-policy-safe",
+                        "Safe execution policy prohibits active protocol probes.",
+                        "Use a separately authorized Standard run when active protocol evidence is required; inspect the requested category flags before execution."),
+                    ExecutionMode.Standard or ExecutionMode.Elevated => (
+                        "configuration-disabled",
+                        "The effective configuration disables both message-format and notification probes.",
+                        "Review TestMessageFormat and TestNotifications in the approved configuration. Enable only the probes authorized for this target; changing execution mode alone does not enable them."),
+                    _ => (
+                        "disabled-origin-unknown",
+                        "Both active protocol probe flags are disabled; their configuration or policy origin was not supplied.",
+                        "Inspect the approved execution plan and category settings to determine why the probes were disabled. No execution mode is inferred from disabled flags.")
+                };
                 result.Status = TestStatus.Inconclusive;
                 result.Score = 100.0;
                 result.ComplianceScore = 100.0;
-                result.Message = "Passive protocol assessment completed. Active malformed-message, error-code, notification, and transport mutation probes were not attempted under the safe execution policy.";
+                result.Message = $"Active protocol probes were not attempted. {explanation} Legacy descriptive scores are not measurements of active compliance.";
                 result.JsonRpcCompliance = new JsonRpcComplianceResult
                 {
                     ErrorHandlingEvaluated = false,
@@ -71,8 +86,13 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     Component = "protocol-active-probes",
                     Severity = ValidationFindingSeverity.Info,
                     Source = ValidationRuleSource.Guideline,
-                    Summary = "Active protocol conformance probes were not run under the safe execution policy.",
-                    Recommendation = "Use standard mode against an authorized non-production target when active malformed-message and error-handling evidence is required."
+                    Summary = $"Active protocol conformance probes were not run. {explanation}",
+                    Recommendation = recommendation,
+                    Metadata =
+                    {
+                        ["nonExecutionReason"] = reason,
+                        ["measurementBasis"] = "active-probes-not-measured"
+                    }
                 });
                 return result;
             }

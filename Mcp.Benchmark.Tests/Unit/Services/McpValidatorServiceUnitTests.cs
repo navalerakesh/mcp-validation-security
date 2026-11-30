@@ -504,6 +504,28 @@ public class McpValidatorServiceUnitTests
     }
 
     [Theory]
+    [InlineData(ExecutionMode.Safe)]
+    [InlineData(ExecutionMode.Standard)]
+    public async Task ProtocolCollection_ShouldReceiveActualAdmittedModeAfterConfigurationCapture(ExecutionMode mode)
+    {
+        var configuration = CreateFunctionalCategoryConfiguration();
+        configuration.Execution!.Mode = mode;
+        configuration.Validation.Categories.ProtocolCompliance.TestMessageFormat = false;
+        configuration.Validation.Categories.ProtocolCompliance.TestNotifications = false;
+        configuration.Validation.Categories.ProtocolCompliance.AdmittedExecutionMode =
+            mode == ExecutionMode.Safe ? ExecutionMode.Standard : ExecutionMode.Safe;
+        _protocolValidatorMock.Setup(validator => validator.ValidateJsonRpcComplianceAsync(
+                It.IsAny<McpServerConfig>(), It.IsAny<ProtocolComplianceConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ComplianceTestResult { Status = TestStatus.Inconclusive });
+
+        await CreateService(_scenarioPackRegistry).ValidateServerAsync(configuration);
+
+        _protocolValidatorMock.Verify(validator => validator.ValidateJsonRpcComplianceAsync(
+            It.IsAny<McpServerConfig>(), It.Is<ProtocolComplianceConfig>(config => config.AdmittedExecutionMode == mode),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(int.MaxValue)]

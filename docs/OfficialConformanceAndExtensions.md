@@ -20,11 +20,11 @@ dotnet run --project Mcp.Benchmark.CLI -- validate \
   --conformance-results /secure/path/official-conformance.json
 ```
 
-The companion is never invoked by `validate`. It downloads the exact pinned npm tarball into an isolated temporary directory, verifies the tarball and requirement-set SHA-256 values before execution, installs the exact committed transitive dependency lock with lifecycle scripts disabled, strips ambient credentials, bounds per-scenario and whole-run time, rejects stale result directories, and writes the wrapper atomically. Use it only against a target you own or are explicitly authorized to test.
+Ordinary native validation and dry runs never execute the companion. Explicit `validate --collect-conformance` opts into the adapted path described below. The companion downloads the exact pinned npm tarball into an isolated temporary directory, verifies the tarball and requirement-set SHA-256 values before execution, installs the exact committed transitive dependency lock with lifecycle scripts disabled, strips ambient credentials, bounds per-scenario and whole-run time, rejects stale result directories, and writes the wrapper atomically. Use it only against a target you own or are explicitly authorized to test.
 
 The original v1 companion has no credential-forwarding option. Native CLI authentication does not authenticate that independent execution. Authenticated collection uses the separately attributed adapter below. Unknown or duplicate companion arguments are rejected before download or execution, not silently ignored. Do not disable target authentication, inject credentials through a proxy, or relabel adapted execution as untouched upstream output.
 
-The pinned suite includes fixture-dependent operations, such as calls to specifically named text/image test tools, alongside general protocol checks. A normal business-tool catalog need not contain those fixtures. Distinguish an unavailable test prerequisite from a demonstrated normative violation; neither earns pass credit. The owned reference receipt qualifies its adapted deployment, not arbitrary authenticated targets. A future credential-capable or mapped runner requires separately reviewed provenance and requirement applicability.
+The pinned suite includes fixture-dependent operations, such as calls to specifically named text/image test tools, alongside general protocol checks. A normal business-tool catalog need not contain those fixtures. Distinguish an unavailable test prerequisite from a demonstrated normative violation; neither earns pass credit. The owned reference receipt qualifies its adapted deployment, not arbitrary authenticated targets. Any future fixture-mapped runner requires separately reviewed provenance and requirement applicability.
 
 Comprehensive identity admission is also contract-specific. Existing `1.1.0` caller-assertion substitution and opt-in `1.2.0` authenticated-principal substitution are distinct signed challenge models; neither establishes delegated identity. Do not add fictional caller fields to a server or synthesize observer evidence. See the [identity challenge models](AuthenticationCoverage.md#signed-identity-challenge-models) for required paired controls and independent observations. Native authenticated inventory remains useful without claiming this stronger acceptance.
 
@@ -49,6 +49,20 @@ An unknown future runner or requirement-set pin remains `Unverified` and receive
 Raw official `details`, `metadata`, and `errorMessage` values are not copied into canonical results. Reports retain structured status, specification references, an error-presence marker, and an error-detail digest. The audit manifest binds the exact imported wrapper bytes.
 
 ## Explicit Adapted Collection
+
+### Supported execution and import paths
+
+| Path | Invocation | Credentials and authority |
+| --- | --- | --- |
+| Native-only assessment | `validate` without either conformance option | Native credentials apply only to native requests; no Node process or package download |
+| Original v1 companion | `node scripts/run-official-conformance.mjs --url <target> --output <evidence>` | Credential-free pinned upstream execution; native tokens are not forwarded |
+| Adapted v2 collection | `validate --collect-conformance <operator-config.json>` | Explicit per-scenario credential intentions, registered adapter identity and pinned `2026-07-28` HTTP requirements |
+| Saved evidence import | `validate --conformance-results <evidence>` | Original v1 or registered adapted v2 provenance retained; import does not collect missing observations |
+| Offline planning | `validate ... --dry-run` | No Node execution or target requests; admission is not proof of runtime, fixtures or complete feasibility |
+
+Collection and import options are mutually exclusive. Automatic collection rejects restricted native selections/custom inputs and disabled tool/resource/prompt operation flags rather than expanding their authority. The adapter accepts exact canonical HTTP(S) targets without query strings or fragments, not STDIO. Node 24.19.0 qualifies the raw HTTP hooks; other runtime and custom-CA restrictions are listed in the [adapter contract](../scripts/conformance-adapter/README.md).
+
+The shipped collector cannot complete its required DNS scenario for a remote target: that scenario requires credential-free loopback Host/Origin controls. Providing a token or adding other fixtures does not remove this limitation. Partial diagnostics remain useful, but do not establish completed comprehensive conformance. Never substitute a loopback proxy for the identity of the original remote target.
 
 `validate --collect-conformance <operator-config.json>` requests a separate, pinned external execution before native validation. It is mutually exclusive with `--conformance-results`, requires an explicit output directory and admitted active mode, and never runs from ordinary validation or a dry run. See the [CLI workflow](../Mcp.Benchmark.CLI/README.md#opt-in-external-collection) and [adapter configuration and limitations](../scripts/conformance-adapter/README.md).
 

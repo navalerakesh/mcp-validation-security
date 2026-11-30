@@ -6,6 +6,11 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Fixed
+
+- Protocol nonexecution findings distinguish admitted Safe policy, disabled active-mode configuration and unavailable origin instead of inferring Safe mode from disabled flags. Legacy descriptive scores remain explicitly unmeasured and cannot establish active compliance.
+- Conformance setup guidance consistently separates native-only validation, credential-free original execution, opt-in adapted collection and saved-evidence import, including the required remote-DNS limitation.
+
 ## 3.1.0 - 2026-11-28
 
 Release preparation; publication remains conditional on protected checks and deployment approvals.

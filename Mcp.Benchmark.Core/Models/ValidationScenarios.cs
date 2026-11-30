@@ -91,6 +91,9 @@ public class ProtocolComplianceConfig
 
     [JsonIgnore]
     public ModernDiscoveryEvidence? ModernDiscovery { get; set; }
+
+    [JsonIgnore]
+    public ExecutionMode? AdmittedExecutionMode { get; set; }
 }
 
 /// <summary>
