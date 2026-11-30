@@ -8,10 +8,10 @@ The original requirement inventory and package integrity remain owned by
 `Mcp.Benchmark.Core/Resources/official-conformance-pin.json`; dependencies remain
 owned by `scripts/official-conformance-package{,-lock}.json`.
 
-Adapter revision **1.0.1** explicitly passes `pin.requirementSet.revision` as
+Adapter revision **1.0.2** retains the 1.0.1 fix that explicitly passes `pin.requirementSet.revision` as
 the upstream runner's protocol-version argument for every scenario. Scenario
 introduction dates are not execution-version selectors. Earlier adapter
-revisions inferred the version and could run older scenarios as 2025-11-25 while
+revision 1.0.0 inferred the version and could run older scenarios as 2025-11-25 while
 labeling the wrapper 2026-07-28; their artifacts are diagnostic-only and must not
 be trusted as modern execution evidence.
 
@@ -256,12 +256,22 @@ existing sanitized config argument placeholder:
 `<nonsecret-config;caCertificateSha256=...>`. No CA path, PEM, private key or new
 descriptor field is emitted. Readiness never applies CA trust or contacts a target.
 
-**Core/importer/CLI trust and packaging are separate work.** This adapter does
-not make v2 trusted by the existing v1 importer or wire itself into validation.
+Core registers adapter revisions 1.0.1 and 1.0.2; the importer accepts their explicitly
+attributed v2 evidence, and the CLI embeds the assets for opt-in
+`validate --collect-conformance`. Original v1 import remains a distinct path.
+See the [supported execution and import paths](../../docs/OfficialConformanceAndExtensions.md#supported-execution-and-import-paths).
 Completeness still depends on target fixtures, transport/runtime qualification,
 credential intentions, and actual evidence. Partial evidence remains attributable.
 
 ## Focused verification
+
+Revision 1.0.2 makes DNS host/intention restrictions declarative in the manifest
+so offline CLI feasibility and adapter dispatch consume the same boundary.
+It also launches npm's verified distribution JavaScript entrypoint with the
+current Node executable, never by directly spawning a Windows `.cmd` file or
+constructing a shell command. Existing 1.0.1 evidence retains its original
+identity and remains importable. Source-level Windows launcher corrections
+are not a substitute for the supported-runtime Windows package-setup receipt.
 
 ```sh
 bash scripts/conformance-adapter/test.sh

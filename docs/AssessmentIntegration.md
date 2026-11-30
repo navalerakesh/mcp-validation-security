@@ -1,0 +1,208 @@
+# Preparing an achievable MCP assessment
+
+Start with the claim you need, not the number of report sections you want filled.
+Execution permission, configuration, available fixtures, observer trust and report
+detail are independent. An incomplete assessment is not automatically a server
+defect, and a successful selected operation is not comprehensive assurance.
+
+## Choose the evidence path
+
+| Goal | Existing path | What still needs independent evidence |
+| --- | --- | --- |
+| Inspect a target | Explicit Safe inventory | Active behavior, authorization and business outcomes |
+| Exercise approved arguments | Standard-mode explicit tool/prompt scenarios | Business postconditions and cleanup |
+| Evaluate pinned official behavior | [Collection or import](OfficialConformanceAndExtensions.md#supported-execution-and-import-paths) | Fixture availability, admitted request paths and complete required coverage |
+| Verify actor/scope/object enforcement | Signed controlled identity evidence | Independently observed effective identity and authorization decisions |
+| Verify state changes | Controlled-state library import | Before/after observations from a trusted observer |
+| Measure catalog responsiveness | Native count/duration catalog measurement | Application workload performance and target resources |
+| Preserve reports for review | CLI output or opt-in wrapper artifact store | Access governance for shared readers |
+
+Inspect `mcpval --version`, `mcpval config-schema --commands` and
+`mcpval config-schema` before preparing automation. Pin the CLI and wrapper
+packages together; command support and artifact schema versions are not inferred
+from a matching major version.
+
+`validate --dry-run` performs planning, not target assessment. Collection plans
+identify known structural blockers and unknown runtime/fixture/credential
+prerequisites without starting Node or contacting the target. A false completion
+feasibility means blocked; null means not established. Supplying all runtime
+dependencies cannot make the shipped remote DNS scenario admissible.
+
+Comprehensive dry-run plans also expose `preparationErrors`, including absent
+official/identity evidence and category requirements. Plan validity means the
+plan was constructed; these execution prerequisites are not silently waived by
+a planning exit zero.
+
+Do not silently replace a requested comprehensive assessment with inventory.
+Explain the blocker and obtain approval for a separate useful diagnostic scope.
+
+## Fixture preparation checklist
+
+Before any active run, the fixture operator records:
+
+- Exact endpoint, protocol, allowed methods and argument shapes.
+- Which operations are read-only, destructive, billable or externally visible.
+- Allowed identities, scopes and object aliases; never credential values.
+- Request count, concurrency, duration, response size and retry limits.
+- Independently provisioned records or resources needed by each positive case.
+- Expected postconditions and which observer can establish them.
+- Cleanup owner, cleanup procedure and how failed cleanup is reported.
+- Reserved run identity and correlation identifiers shared with observers.
+
+The operator approves the effects. A generated argument, catalog annotation or
+validator recommendation does not grant execution authority.
+
+## Positive calls versus workflow correctness
+
+Native `CustomScenarios` supplies one positive input object per exact tool name.
+It derives explicit-only selection; `explicitInputsOnly` is not a configuration
+switch. Duplicate cases, expected errors and result patterns remain unsupported.
+Do not combine nonempty `SpecificTools` with custom inputs.
+
+For example, a response containing the wrong business value may still be valid
+MCP and schema-valid output. Native positive completion does not assert equality
+to an expected business value. Keep this distinction in automation and reports.
+
+For multi-step work, use an explicitly approved external orchestrator:
+
+1. Reserve a run ID; freeze the intended operations, input schemas and effects.
+2. Provision independent fixtures for isolated positive MCPVal calls where possible.
+3. If a later step needs an earlier output, validate the selected value against
+   its declared schema and allowed scope before using it. Zero or multiple
+   matching values are incomplete selection, not permission to guess.
+4. Execute only approved operations through a governed client. Count setup,
+   retries, failed and timed-out attempts separately.
+5. Correlate each operation with independently observed postconditions.
+6. Record cleanup success or failure before declaring workflow completion.
+
+An external orchestrator must enforce its own equivalent policy and budgets;
+it does not inherit MCPVal's in-process limits merely by using the same endpoint.
+Do not splice unrelated runs or external assertions into a fabricated canonical
+MCPVal result. Retain a separate execution ledger with run/target/route, operation,
+input digest, attempt/request IDs, timestamps, observed outcomes and cleanup state.
+Do not retain raw credentials or unnecessary private payloads.
+
+The existing library
+[`ControlledStateEvidenceImporter`](../Mcp.Benchmark.Infrastructure/Services/ControlledStateEvidenceImporter.cs)
+can import evidence that meets its signed state contract and produce an existing
+scenario pack. It is not a CLI importer for arbitrary workflow JSON and does not
+define a general workflow language. If the existing predicates cannot express the
+postcondition, keep it separately attributed and unassessed by native assurance.
+
+## Producing independent identity evidence
+
+### Responsibilities
+
+| Role | Responsibility |
+| --- | --- |
+| Fixture operator | Reserve run and object aliases, provision controlled state and approve operation effects |
+| Identity operator | Provision distinct principals and controlled insufficient-scope/object cases |
+| Observer implementer | Measure actual effective actor, decision and scope/effects with request correlation |
+| Trust administrator | Approve observer implementation and public-key distribution independently of a submitted result |
+| Assessor | Verify exact run/target/route/case/signature/freshness bindings and retain non-success evidence |
+
+Roles need not be separate processes in a demonstration, but their authority must
+be explicit. An assessor cannot establish production trust by generating a key
+and signing its own guessed observations.
+
+### Minimum collector mapping
+
+Use the existing
+[`ControlledIdentityObservation`](../Mcp.Benchmark.Core/Models/ControlledIdentityModels.cs)
+and [signed envelope](../Mcp.Benchmark.Core/Models/ControlledIdentityEvidenceDocument.cs),
+not a second observation schema:
+
+| Observation | Producer must establish |
+| --- | --- |
+| Binding | Run, target, route, operation, attempt/request, actor/object aliases and argument digest |
+| Effective actor | Independent authenticated/effective identity, not a caller field or locally decoded token alone |
+| Authorization | Actual allowed/denied decision for the declared policy case |
+| Scope | The declared object/effect predicate and its observed scope |
+| Completeness | Preconditions, operation interval, observation time and complete observation window |
+| Unavailability | Inconclusive/unavailable observation without invented successful predicates |
+
+For authenticated-principal substitution, hold object and argument digest fixed
+while changing the authenticated principal. The successful positive control must
+precede the denial. A 403 alone cannot establish all these facts.
+
+Choose identity contract/evidence `1.1.0` for caller-assertion substitution or
+explicit `1.2.0` for authenticated-principal substitution. Delegated/on-behalf-of
+chains remain unsupported until independently observed delegation relationships
+can be bound; a delegation identifier is not that evidence.
+
+### Reproduce the owned reference before integrating a real observer
+
+After installing the [contributor prerequisites](ContributorEnvironment.md):
+
+```bash
+dotnet test Mcp.Benchmark.Tests/Mcp.Benchmark.Tests.csproj \
+  --filter 'FullyQualifiedName~ControlledIdentityHttpIntegrationTests'
+```
+
+These controls use issued fixture credentials and a separately credentialed
+observer endpoint. They check correct policy, deliberately broken actor binding
+and unavailable observation. They demonstrate the producer/consumer boundary,
+not an independent enterprise deployment.
+
+For retained example artifacts, follow the
+[owned identity pilot](../Mcp.Benchmark.CLI/README.md#reproduce-owned-examples).
+Never reuse its signed evidence against another endpoint or run.
+
+Next, implement the mapping against your own approved audit/event source. Compare
+correct policy, deliberately broken binding and unavailable observer controls
+before trusting that integration. Preserve its implementation revision and exact
+run/package/runtime receipt.
+
+### Key lifecycle
+
+Keep signing keys with the observer. Distribute approved public keys out of band.
+Record the key ID and validity interval with each envelope. Rotation requires
+explicitly approving the replacement key and deciding whether archived evidence
+under the old key remains acceptable. On suspected compromise, remove that key
+from current admission and reassess affected evidence.
+
+MCPVal verifies the supplied trusted key and evidence-age contract; it does not
+supply an online revocation service. Successful historical replay is not proof
+that a key remains currently authorized.
+
+## Application performance without misleading populations
+
+The native workload measures `tools/list`. Omitted/null duration selects bounded
+count-based probing; an explicit duration requests that interval subject to all
+other limits. A capped/interrupted interval is not a completed duration run.
+Nonempty custom performance scenarios remain rejected.
+
+For an external application-workload supplement, record:
+
+- Operation and input class, data size, concurrency and pacing.
+- Setup/warmup and measured intervals, without silently excluding failures.
+- Attempted, completed, failed and timed-out requests, including retry attempts.
+- Queue/transport/client overhead only where independently measurable.
+- Sample count, quantile calculation, stop reason and cleanup.
+- Target CPU/memory only with an admitted target observer.
+
+Compare catalog and business-tool samples separately. Fast discovery does not
+establish fast application execution. A slow first call does not prove cold-cache
+behavior; a few percentiles do not establish an SLA. Timeout durations must not be
+counted as successful latency samples.
+
+No arbitrary workload-result CLI import is currently supplied. Keep the supplement
+separately attributed rather than using it to replace native measurements or
+alter assurance scores. A native scenario/workload engine is a separate design
+decision, not a prerequisite for honest use of the existing product.
+
+## Interpret gaps and choose the next action
+
+| Recorded situation | Next action |
+| --- | --- |
+| Disabled by configuration | Review the requested scope; enable only separately approved work |
+| Blocked by policy or exact inputs | Preserve the boundary; request a separately admitted run if needed |
+| Collector structurally unsupported | Select a qualified evidence path or explicitly scoped diagnostics |
+| Fixture or observer unavailable | Assign its preparation/integration to the appropriate operator |
+| Interrupted or budget exhausted | Review bounded run requirements; retain completed observations and missing obligations |
+| Historical reason unavailable | Keep it unknown; do not infer a mode or fabricate a cause |
+| Inapplicable with a supported basis | Retain that basis and source; do not award pass credit |
+
+Configuration-disabled required work remains evidence debt. Only justified
+inapplicability changes the applicable denominator. Full report detail exposes
+recorded evidence; it cannot execute missing operations.

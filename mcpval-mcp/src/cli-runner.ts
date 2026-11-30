@@ -10,6 +10,67 @@ import { delimiter, join, resolve } from "node:path";
 import { config } from "./config.js";
 import { ArtifactStoreError } from "./artifact-store.js";
 import { startWindowsSupervisedCli, windowsSupervisorLimits } from "./windows-supervisor.js";
+import { parseUniqueJson } from "./unique-json.js";
+import { z } from "zod";
+
+export const cliContracts = {
+  commandManifest: { documentType: "mcpval.command-manifest", supportedSchemaMajors: [1] },
+  validationResult: { documentType: "mcpval.assurance-result", supportedSchemaMajors: [2, 3] },
+} as const;
+
+function compatibleSchemaVersion(value: unknown, majors: readonly number[]): boolean {
+  if (typeof value !== "string") return false;
+  const parts = value.split(".");
+  return parts.length === 3 && majors.includes(Number(parts[0])) && parts.every(part =>
+    part.length <= 10 && /^(0|[1-9][0-9]*)$/.test(part) && Number(part) <= 2147483647);
+}
+
+const manifestOption = z.object({
+  name: z.string().regex(/^--?[a-zA-Z0-9][a-zA-Z0-9-]*$/),
+  aliases: z.array(z.string().regex(/^(?:--?|\/)[a-zA-Z0-9?][a-zA-Z0-9?-]*$/)),
+  arity: z.object({ minimum: z.number().int().nonnegative(), maximum: z.number().int().nonnegative() })
+    .refine(value => value.minimum <= value.maximum && value.maximum <= 2147483647),
+});
+const commandManifest = z.object({
+  documentType: z.literal(cliContracts.commandManifest.documentType),
+  documentSchemaVersion: z.string().refine(value =>
+    compatibleSchemaVersion(value, cliContracts.commandManifest.supportedSchemaMajors)),
+  rootOptions: z.array(manifestOption),
+  commands: z.array(z.object({ name: z.string().min(1), options: z.array(manifestOption) })),
+});
+
+function supportsInvocation(raw: string, invocation: CliInvocation): boolean {
+  const manifest = commandManifest.parse(parseUniqueJson(raw, 16, true));
+  const commandNames = new Set<string>();
+  const optionsByCommand = new Map<string, Map<string, z.infer<typeof manifestOption>>>();
+  for (const command of [{ name: "", options: manifest.rootOptions }, ...manifest.commands]) {
+    if (commandNames.has(command.name)) throw new Error("Duplicate command.");
+    commandNames.add(command.name);
+    const options = new Map<string, z.infer<typeof manifestOption>>();
+    for (const option of command.options) {
+      for (const name of [option.name, ...option.aliases]) {
+        if (options.has(name)) throw new Error("Duplicate option.");
+        options.set(name, option);
+      }
+    }
+    optionsByCommand.set(command.name, options);
+  }
+  const options = optionsByCommand.get(invocation.command);
+  if (!options ||
+      ((invocation.configFile !== undefined || invocation.configJson !== undefined) && !options.has("--config")) ||
+      (invocation.captureResultJson && !options.has("--output"))) return false;
+  const args = invocation.args ?? [];
+  for (let index = 0; index < args.length; index++) {
+    const token = args[index];
+    const option = options.get(token.split("=", 1)[0]);
+    if (!option) return false;
+    if (token.includes("=")) continue;
+    index += option.arity.minimum;
+    for (let count = option.arity.minimum; count < option.arity.maximum &&
+        index + 1 < args.length && !args[index + 1].startsWith("-"); count++) index++;
+  }
+  return true;
+}
 
 const activeExecutions = new Set<{ cancel: () => void; settled: Promise<CliResult>; cleanup: { failed: boolean } }>();
 const activeInvocations = new Set<Promise<CliResult>>();
@@ -309,6 +370,24 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
   if (invocation.configFile !== undefined && invocation.configJson !== undefined)
     return { exitCode: 64, stdout: "", stderr: "Only one CLI configuration source may be supplied." };
   const cliPath = invocation.cliPath ?? resolveCliPath();
+  const probe = await executeOwnedCli(cliPath, ["config-schema", "--commands"], buildCliEnvironment(),
+    invocation.signal, config.cliVersionTimeoutMs, invocation.deadline);
+  if (probe.exitCode !== 0) return {
+    ...probe, stdout: "", stderr: "CLI command capability probing failed; no target command was launched.",
+    exitCode: probe.exitCode === 124 ? 124 : probe.exitCode === 64 ? 64 : 70,
+    errorCode: probe.errorCode ?? (probe.exitCode === 124 ? "CLI_CANCELLED_OR_TIMED_OUT" : "CLI_CAPABILITIES_UNAVAILABLE"),
+  };
+  try {
+    if (!supportsInvocation(probe.stdout, invocation)) return {
+      exitCode: 70, stdout: "", errorCode: "CLI_CAPABILITIES_MISSING",
+      stderr: "The selected CLI lacks a required command or option. Upgrade the CLI and wrapper together; no target command was launched.",
+    };
+  } catch {
+    return { exitCode: 70, stdout: "", errorCode: "CLI_CAPABILITIES_INVALID",
+      stderr: "The selected CLI returned an invalid or incompatible command manifest; no target command was launched." };
+  }
+  if (shuttingDown || invocation.signal?.aborted)
+    return { exitCode: 124, stdout: "", stderr: "CLI operation cancelled before launch." };
   const tempRoot = await realpath(await mkdtemp(join(tmpdir(), "mcpval-mcp-")));
   const outputDir = join(tempRoot, "artifacts");
   const configPath = invocation.configFile ?? (invocation.configJson ? join(tempRoot, "config.json") : undefined);
@@ -408,7 +487,8 @@ async function loadResultJson(dir: string): Promise<Record<string, unknown> | un
       const result: unknown = JSON.parse(content);
       if (result === null || typeof result !== "object" || Array.isArray(result)) return undefined;
       const artifact = result as Record<string, unknown>;
-      if (artifact.documentType !== "mcpval.assurance-result" || !isCompatibleResultVersion(artifact.documentSchemaVersion) ||
+      if (artifact.documentType !== cliContracts.validationResult.documentType ||
+          !compatibleSchemaVersion(artifact.documentSchemaVersion, cliContracts.validationResult.supportedSchemaMajors) ||
           artifact.assurance === null || typeof artifact.assurance !== "object" || Array.isArray(artifact.assurance)) return undefined;
       return artifact;
     } finally {
@@ -417,12 +497,5 @@ async function loadResultJson(dir: string): Promise<Record<string, unknown> | un
   } catch {
     return undefined;
   }
-}
-
-function isCompatibleResultVersion(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  const parts = value.split(".");
-  return parts.length === 3 && (parts[0] === "2" || parts[0] === "3") && parts.every(part =>
-    part.length <= 10 && /^(0|[1-9][0-9]*)$/.test(part) && Number(part) <= 2147483647);
 }
 

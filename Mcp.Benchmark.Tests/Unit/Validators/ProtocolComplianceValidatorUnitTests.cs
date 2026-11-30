@@ -1,10 +1,13 @@
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 using Mcp.Compliance.Spec;
 using Mcp.Benchmark.Infrastructure.Registries;
 using Mcp.Benchmark.Infrastructure.Services;
 using Mcp.Benchmark.Infrastructure.Validators;
+using Mcp.Benchmark.Infrastructure.Services.Reporting;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Mcp.Benchmark.Tests.Unit;
@@ -18,7 +21,8 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
     {
         await CreateValidator().ValidateJsonRpcComplianceAsync(
             new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = version },
-            new ProtocolComplianceConfig { ProtocolVersion = version, TestJsonRpcCompliance = true, TestMessageFormat = true });
+            new ProtocolComplianceConfig { ProtocolVersion = version, TestJsonRpcCompliance = true, TestMessageFormat = true,
+                AdmittedExecutionMode = ExecutionMode.Standard });
 
         _mcpHttpClientMock.Verify(client => client.CallAsync(It.IsAny<string>(), method, It.IsAny<object?>(), It.IsAny<CancellationToken>()), Times.AtLeast(2));
         if (method == ValidationConstants.Methods.ServerDiscover)
@@ -53,8 +57,12 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
         validator.Should().BeOfType<ProtocolComplianceValidator>();
     }
 
-    [Fact]
-    public async Task ValidateJsonRpcComplianceAsync_PassivePolicy_DoesNotRunActiveProbes()
+    [Theory]
+    [InlineData(null, "disabled-origin-unknown")]
+    [InlineData(ExecutionMode.Safe, "execution-policy-safe")]
+    [InlineData(ExecutionMode.Standard, "configuration-disabled")]
+    [InlineData(ExecutionMode.Elevated, "configuration-disabled")]
+    public async Task ValidateJsonRpcComplianceAsync_PassivePolicy_DoesNotRunActiveProbes(ExecutionMode? mode, string reason)
     {
         var validator = CreateValidator();
 
@@ -64,12 +72,29 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
             {
                 TestJsonRpcCompliance = true,
                 TestMessageFormat = false,
-                TestNotifications = false
+                TestNotifications = false,
+                AdmittedExecutionMode = mode
             });
 
         result.Status.Should().Be(TestStatus.Inconclusive);
         result.JsonRpcCompliance.Should().NotBeNull();
         result.JsonRpcCompliance!.ErrorHandlingEvaluated.Should().BeFalse();
+        var finding = result.Findings.Single(finding => finding.RuleId == ValidationFindingRuleIds.ProtocolActiveProbesNotRun);
+        finding.Metadata["nonExecutionReason"].Should().Be(reason);
+        finding.Metadata["measurementBasis"].Should().Be("active-probes-not-measured");
+        if (mode != ExecutionMode.Safe)
+        {
+            result.Message.Should().NotContain("Safe execution policy");
+            finding.Recommendation.Should().NotContain("Use standard mode");
+        }
+        var canonical = new ValidationResult { ProtocolCompliance = result }.CloneWithoutSecrets();
+        canonical.ProtocolCompliance!.Findings.Single().Metadata["nonExecutionReason"].Should().Be(reason);
+        canonical.Assurance = AssuranceAssessmentEngine.Evaluate(canonical, AssuranceProfileCatalog.Inventory);
+        canonical.Assurance.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Incomplete);
+        var replay = JsonSerializer.Deserialize<ValidationResult>(JsonSerializer.Serialize(canonical))!;
+        new MarkdownReportGenerator().GenerateReport(replay).Should().Contain(finding.Summary).And.Contain(finding.Recommendation);
+        new ValidationReportRenderer().GenerateHtmlReport(replay, replay.ValidationConfig.Reporting, true)
+            .Should().Contain(finding.Summary).And.Contain(finding.Recommendation);
         result.Findings.Should().ContainSingle(finding =>
             finding.RuleId == ValidationFindingRuleIds.ProtocolActiveProbesNotRun &&
             finding.EffectiveSource == ValidationRuleSource.Guideline);

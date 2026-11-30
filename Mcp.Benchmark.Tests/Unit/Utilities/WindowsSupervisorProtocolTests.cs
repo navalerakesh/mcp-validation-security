@@ -34,6 +34,30 @@ public sealed class WindowsSupervisorProtocolTests
     }
 
     [Fact]
+    public void ParseLaunch_AdmitsOnlyExactOfflineCommandCapabilityProbe()
+    {
+        var launch = WindowsSupervisorProtocol.ParseLaunch(JsonSerializer.Serialize(new
+        {
+            protocolVersion = 1, arguments = new[] { "config-schema", "--commands" }, timeoutMs = 1000
+        }));
+        launch.Arguments.Should().Equal("config-schema", "--commands");
+        foreach (var arguments in new[]
+        {
+            new[] { "config-schema" },
+            new[] { "config-schema", "--commands", "--config", "private.json" },
+            new[] { "config-schema", "--commands", "--commands" },
+            new[] { "config-schema", "--output", "arbitrary-path" }
+        })
+        {
+            var parse = () => WindowsSupervisorProtocol.ParseLaunch(JsonSerializer.Serialize(new
+            {
+                protocolVersion = 1, arguments, timeoutMs = 1000
+            }));
+            parse.Should().Throw<InvalidDataException>();
+        }
+    }
+
+    [Fact]
     public async Task ControlReader_RequiresBoundedCompleteFrames()
     {
         var complete = await WindowsSupervisorProtocol.ReadControlLineAsync(new StringReader("{}\n"), CancellationToken.None);

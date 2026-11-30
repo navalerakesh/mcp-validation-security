@@ -2,7 +2,7 @@
 
 This document summarizes the current product surface for the public `mcpval` CLI.
 
-This matrix describes the 3.1.0 codebase, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
+This matrix describes the 3.2.0 codebase, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
 
 ## Command Surface
 

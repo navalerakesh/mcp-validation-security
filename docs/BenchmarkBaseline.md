@@ -4,6 +4,8 @@ This baseline is diagnostic, not a universal performance claim. Measurements var
 
 ## Target Catalog Measurement Policy
 
+For application-tool workloads, use the [separate workload-evidence recipe](AssessmentIntegration.md#application-performance-without-misleading-populations). Native catalog measurements and validator-overhead benchmarks are not application SLA or target-capacity evidence.
+
 The target-side performance category measures `tools/list`, not business-tool execution. With `LoadTestDurationSeconds` omitted or null, it retains the bounded count-based probe. An explicit duration from 1 to 3600 seconds requests a duration-based interval using bounded concurrency. Hard request and global deadlines still apply; exhausting them before the interval completes retains incomplete measurement evidence rather than an early successful duration run.
 
 Duration mode does not restart calibration rounds. Its recorded mode, requested interval, actual duration and outcomes must be interpreted together. A successful small catalog burst is not a workload SLA, target capacity, or proof of business-result correctness. These target measurements are separate from the validator-overhead benchmarks below.

@@ -69,6 +69,8 @@ The short run reference in the footer is the first 12 hexadecimal characters of 
 
 ### Action and scope interpretation
 
+Unperformed protocol probes carry their recorded nonexecution reason: Safe policy, disabled effective configuration in an admitted active mode, or unavailable origin when no execution context was supplied. Disabled flags alone do not prove Safe policy. Legacy descriptive scores in this branch are not active-compliance measurements and do not override the incomplete result. Historical saved explanations remain historical; offline rendering does not invent missing reason metadata.
+
 Priority groups use typed assessment domains and source authority, not words in finding prose or URLs. Recorded severity is preserved; absent or unrecognized severity is explicit. Distinct components and rule/claim identities remain separate actions even when their recommended text matches, and the complete action projection has no five-item cutoff.
 
 Optional external checks and unselected extensions use the same selected-scope classifier as policy. Their findings remain visible in a separate final priority group rather than becoming the first required remediation. A successful comprehensive opening summarizes its recorded independent assessments and baseline coverage; a non-issuing profile is not a failed certificate attempt.

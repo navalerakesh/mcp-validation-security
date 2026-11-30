@@ -23,6 +23,8 @@ public sealed record ConformanceCollectionResult(string EvidenceJson, int ExitCo
 
 public sealed class ConformanceCollectionPlan
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConformanceCollectionFeasibility? Feasibility { get; init; }
     public required string ConfigurationSha256 { get; init; }
     public required int TotalTargetRequestBudget { get; init; }
     public required int RequestedExternalRequestBudget { get; init; }
@@ -37,3 +39,18 @@ public sealed class ConformanceCollectionPlan
     [JsonIgnore]
     public string? AcceptedEvidenceJson { get; set; }
 }
+
+public sealed record ConformanceCollectionFeasibility(
+    string AdapterRevision,
+    string ManifestSha256,
+    bool? CanCompleteRequiredCollection,
+    bool TargetContacted,
+    IReadOnlyList<ConformanceCollectionPrerequisite> Prerequisites);
+
+public sealed record ConformanceCollectionPrerequisite(
+    string Requirement,
+    bool Required,
+    string Status,
+    string ReasonCode,
+    string NextAction,
+    string ResponsibleRole);

@@ -259,6 +259,12 @@ jobs:
         working-directory: mcpval-mcp
         run: npm run test:integration
 
+      - name: Qualify Windows conformance package setup
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.wrapper.outcome == 'success' }}
+        env:
+          MCPVAL_TEST_CONFORMANCE_SETUP: 'true'
+        run: node --test --test-timeout=180000 scripts/tests/run-official-conformance.test.mjs
+
       - name: Upload Windows supervision TRX
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

@@ -104,6 +104,82 @@ public sealed class ConformanceCollectionTests : IDisposable
         _transport.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task ComprehensiveDryRun_ShouldDescribeMissingEvidenceWithoutPretendingExecutionReadiness()
+    {
+        await Execute(null, dryRun: true, assurance: "comprehensive");
+        Environment.ExitCode.Should().Be(0, "the command produced a plan, not a successful assessment");
+        _plan!.PreparationErrors.Should().Contain(message => message.Contains("official conformance evidence", StringComparison.Ordinal));
+        _plan.PreparationErrors.Should().Contain(message => message.Contains("identity baseline", StringComparison.Ordinal));
+        _plan.IsValid.Should().BeTrue();
+        _collector.VerifyNoOtherCalls();
+        _validator.VerifyNoOtherCalls();
+        _transport.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("https://example.invalid/mcp", false)]
+    [InlineData("http://127.0.0.1:8765/mcp", null)]
+    [InlineData("http://[::1]:8765/mcp", null)]
+    public async Task OfflineFeasibility_ShouldSeparateStructuralBlockersFromUnverifiedPrerequisites(string target, bool? canComplete)
+    {
+        var file = await Config(config =>
+        {
+            config["target"] = target;
+            config["allowHttp"] = target.StartsWith("http:", StringComparison.Ordinal);
+            foreach (var scenario in config["scenarioAuth"]!.AsArray())
+                if (scenario!["scenarioId"]!.GetValue<string>() == "dns-rebinding-protection")
+                    scenario["intention"] = "omit";
+        });
+        var configuration = new McpValidatorConfiguration
+        {
+            Server = new McpServerConfig { Endpoint = target }
+        };
+        var plan = new ExecutionPlan
+        {
+            ValidationId = "reserved-run", ExecutionMode = ExecutionMode.Standard, DryRun = true,
+            OutputDirectory = _root, Transport = "http", ResolvedSchemaVersion = OfficialConformanceContract.RequirementSetRevision,
+            MaxRequests = 5, MaxConcurrency = 1, MaxResponseBytes = 1024, TimeoutSeconds = 10
+        };
+        await ConformanceCollectionAdmission.PrepareAsync(file, plan, configuration, CancellationToken.None);
+        var feasibility = plan.ConformanceCollection!.Feasibility!;
+        feasibility.CanCompleteRequiredCollection.Should().Be(canComplete);
+        feasibility.TargetContacted.Should().BeFalse();
+        feasibility.Prerequisites.Should().Contain(item => item.Requirement == "official-fixtures" && item.Status == "unknown");
+        feasibility.Prerequisites.Should().Contain(item => item.Requirement == "node-npm" && item.Status == "unknown");
+        feasibility.ManifestSha256.Should().Be(Mcp.Benchmark.Core.Utilities.CanonicalJsonDigest.ComputeBytes(
+            await OfficialConformanceCollector.ReadBundledAssetAsync("scripts/conformance-adapter/manifest.json", CancellationToken.None)));
+        _collector.VerifyNoOtherCalls();
+        _transport.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("comprehensive", false, true)]
+    [InlineData("provider", false, true)]
+    [InlineData("comprehensive", true, false)]
+    [InlineData("inventory", false, false)]
+    [InlineData("ci", false, false)]
+    public async Task KnownImpossibleCollection_ShouldStopRequiredAssuranceButPreserveExplicitDiagnostics(string profile, bool dryRun, bool rejects)
+    {
+        var file = await Config();
+        var configuration = new McpValidatorConfiguration { Server = new McpServerConfig { Endpoint = Target } };
+        configuration.Assurance.Profile = profile;
+        var plan = new ExecutionPlan
+        {
+            ValidationId = "reserved-run", ExecutionMode = ExecutionMode.Standard, DryRun = dryRun,
+            OutputDirectory = _root, Transport = "http", ResolvedSchemaVersion = OfficialConformanceContract.RequirementSetRevision,
+            MaxRequests = 5, MaxConcurrency = 1, MaxResponseBytes = 1024, TimeoutSeconds = 10
+        };
+        var prepare = () => ConformanceCollectionAdmission.PrepareAsync(file, plan, configuration, CancellationToken.None);
+        if (rejects)
+            await prepare.Should().ThrowAsync<CliUsageException>().WithMessage("*dns-requires-loopback-target*");
+        else
+            await prepare.Should().NotThrowAsync();
+        plan.ConformanceCollection!.Feasibility!.CanCompleteRequiredCollection.Should().BeFalse();
+        _collector.VerifyNoOtherCalls();
+        _transport.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData("target")]
     [InlineData("run")]

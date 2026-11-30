@@ -32,6 +32,8 @@ This matrix separates credential acquisition from server conformance. Acquiring 
 
 ### Signed identity challenge models
 
+See [identity evidence onboarding](AssessmentIntegration.md#producing-independent-identity-evidence) for producer roles, observation mapping, owned controls and key lifecycle. Contracts and signature verification do not replace an independently approved observer.
+
 The controlled identity baseline supports distinct challenge models rather than requiring every server to expose a caller-identity argument:
 
 | Model | Contract | Paired control |

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import fc from "fast-check";
 import { config } from "../src/config.js";
 import { getCliAvailability, normalizeCliExitCode, resolveCliPath, runCli } from "../src/cli-runner.js";
+import { commandManifestScript, fixtureCommandManifest } from "./command-manifest-fixture.js";
 
 const temporaryRoots: string[] = [];
 after(async () => Promise.all(temporaryRoots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -38,6 +39,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
+${commandManifestScript}
 const payload = { args };
 const configIndex = args.indexOf("--config");
 if (configIndex >= 0) {
@@ -88,9 +90,135 @@ async function createMockCli(): Promise<string> {
   return scriptPath;
 }
 
+async function writeCapabilityCli(cli: string, manifest: string, probeExit = 0): Promise<string> {
+  const audit = join(dirname(cli), "capability-audit.jsonl");
+  await writeFile(cli, `#!/usr/bin/env node
+import { appendFile } from "node:fs/promises";
+const args = process.argv.slice(2);
+await appendFile(${JSON.stringify(audit)}, JSON.stringify(args) + "\\n");
+if (args[0] === "config-schema") {
+  process.stdout.write(${JSON.stringify(manifest)});
+  process.stderr.write("synthetic-untrusted-probe-stderr");
+  process.exit(${probeExit});
+}
+process.stdout.write(JSON.stringify({ args }));
+`, "utf8");
+  return audit;
+}
+
+test("matching capabilities admit only invoked options, including internal config/output", async () => {
+  const cli = await createMockCli();
+  const manifest = fixtureCommandManifest();
+  manifest.commands = manifest.commands.filter(command => command.name === "health-check");
+  manifest.commands[0].options = manifest.commands[0].options.filter(option =>
+    ["--config", "--output-format"].includes(option.name));
+  const audit = await writeCapabilityCli(cli, JSON.stringify(manifest));
+  const result = await runCli({
+    command: "health-check", cliPath: cli, args: ["--output-format", "json"],
+    configJson: { server: { endpoint: "https://example.test/mcp" } },
+  });
+  assert.equal(result.exitCode, 0);
+  const launches = (await readFile(audit, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(launches[0], ["config-schema", "--commands"]);
+  assert.equal(launches[1][0], "health-check");
+});
+
+for (const missing of ["--output-format", "--collect-conformance", "--config", "--output", "validate"]) {
+  test(`missing capability ${missing} rejects before target or context reservation`, async () => {
+    const cli = await createMockCli();
+    const manifest = fixtureCommandManifest();
+    manifest.commands = manifest.commands.filter(command => command.name !== missing);
+    for (const command of manifest.commands) command.options = command.options.filter(option => option.name !== missing);
+    const audit = await writeCapabilityCli(cli, JSON.stringify(manifest));
+    let claims = 0;
+    const result = await runCli({
+      command: missing === "--output-format" ? "health-check" : "validate", cliPath: cli,
+      args: missing === "--output-format" ? ["--output-format", "json"] : ["--collect-conformance", "/private/collection.json"],
+      configFile: "/private/config.json", captureResultJson: true,
+      beforeLaunch: async () => { claims++; return undefined; },
+    });
+    assert.equal(result.exitCode, 70);
+    assert.equal(result.errorCode, "CLI_CAPABILITIES_MISSING");
+    assert.equal(claims, 0);
+    assert.deepEqual((await readFile(audit, "utf8")).trim().split("\n").map(line => JSON.parse(line)),
+      [["config-schema", "--commands"]]);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /synthetic-untrusted|private/);
+  });
+}
+
+test("malformed, duplicate and incompatible manifests fail without echo or admission", async () => {
+  const cli = await createMockCli();
+  const valid = JSON.stringify(fixtureCommandManifest());
+  const duplicateCommand = fixtureCommandManifest();
+  duplicateCommand.commands.push(duplicateCommand.commands[0]);
+  const duplicateOption = fixtureCommandManifest();
+  duplicateOption.commands[0].options.push(duplicateOption.commands[0].options[0]);
+  const duplicateAlias = fixtureCommandManifest();
+  duplicateAlias.commands[0].options[1].aliases.push("--config");
+  const malformedOption = fixtureCommandManifest();
+  malformedOption.commands[0].options[0].arity.maximum = -1;
+  for (const raw of [
+    "", "synthetic-untrusted", "null", "[]", "{}", valid.replace("mcpval.command-manifest", "unrelated"),
+    valid.replace("1.0.0", "2.0.0"), valid.replace("1.0.0", "1.01.0"),
+    valid.replace('"documentType":', '"documentType":"synthetic-untrusted","documentType":'),
+    valid.replace('"rootOptions":', '"root\\u004fptions":[],"rootOptions":'),
+    JSON.stringify(duplicateCommand), JSON.stringify(duplicateOption), JSON.stringify(duplicateAlias),
+    JSON.stringify(malformedOption), valid.replace('"commands":[', '"commands":[null,'),
+  ]) {
+    await writeCapabilityCli(cli, raw);
+    const result = await runCli({
+      command: "validate", cliPath: cli,
+      beforeLaunch: async () => { assert.fail("Malformed manifest must not consume approval"); },
+    });
+    assert.equal(result.errorCode, "CLI_CAPABILITIES_INVALID");
+    assert.equal(result.exitCode, 70);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /synthetic-untrusted/);
+  }
+});
+
+test("capability probe unavailability preserves numeric failures and never echoes output", async () => {
+  const cli = await createMockCli();
+  for (const exit of [64, 70, 124]) {
+    await writeCapabilityCli(cli, "synthetic-untrusted-probe", exit);
+    const result = await runCli({ command: "validate", cliPath: cli });
+    assert.equal(result.exitCode, exit);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /synthetic-untrusted/);
+  }
+});
+
+test("replaced executable is re-probed without cached capability credit", async () => {
+  const cli = await createMockCli();
+  await writeCapabilityCli(cli, JSON.stringify(fixtureCommandManifest()));
+  assert.equal((await runCli({ command: "health-check", cliPath: cli, args: ["--output-format", "json"] })).exitCode, 0);
+  const changed = fixtureCommandManifest();
+  changed.commands[1].options = [];
+  await writeCapabilityCli(cli, JSON.stringify(changed));
+  const result = await runCli({ command: "health-check", cliPath: cli, args: ["--output-format", "json"] });
+  assert.equal(result.errorCode, "CLI_CAPABILITIES_MISSING");
+});
+
+test("pre-abort launches neither capability probe nor approved target", async () => {
+  const cli = await createMockCli();
+  const audit = await writeCapabilityCli(cli, JSON.stringify(fixtureCommandManifest()));
+  const result = await runCli({
+    command: "validate", cliPath: cli, signal: AbortSignal.abort(),
+    beforeLaunch: async () => { assert.fail("Pre-aborted request must not reserve approval"); },
+  });
+  assert.equal(result.exitCode, 124);
+  assert.equal(existsSync(audit), false);
+});
+
 test("real CLI probes omit ambient credentials while assessment receives the explicit token", async () => {
   const cli = await createMockCli();
   await writeFile(cli, `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === "config-schema" &&
+    ["MCPVAL_TOKEN", "MCPVAL_ATTESTATION_PRIVATE_KEY_PEM", "AMBIENT_CREDENTIAL_CANARY"].some(key => Object.hasOwn(process.env, key)))
+  process.exit(70);
+${commandManifestScript}
 process.stdout.write(JSON.stringify({
   runtimeAvailable: Boolean(process.env.PATH && process.execPath),
   unrelatedPresent: Object.hasOwn(process.env, "AMBIENT_CREDENTIAL_CANARY"),
@@ -359,7 +487,7 @@ test("CLI output budget terminates the owned process and retains bounded output"
   const root = await mkdtemp(join(tmpdir(), "mcpval-output-bound-"));
   temporaryRoots.push(root);
   const script = join(root, "flood.mjs");
-  await writeFile(script, `#!/usr/bin/env node\nprocess.stdout.write("x".repeat(${config.maximumCliOutputBytes + 65536})); setInterval(() => {}, 1000);\n`);
+  await writeFile(script, `#!/usr/bin/env node\nconst args = process.argv.slice(2);\n${commandManifestScript}\nprocess.stdout.write("x".repeat(${config.maximumCliOutputBytes + 65536})); setInterval(() => {}, 1000);\n`);
   await chmod(script, 0o755);
   const previous = process.env[config.cliPathEnvVar];
   process.env[config.cliPathEnvVar] = script;

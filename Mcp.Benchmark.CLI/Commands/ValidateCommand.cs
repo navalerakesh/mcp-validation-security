@@ -276,6 +276,15 @@ public class ValidateCommand
                 throw new CliUsageException("The reserved validation ID is invalid.");
             executionPlan.ValidationId = validationId ?? _sessionContext.SessionId;
             executionPlan.ConfigurationSources = sources.Snapshot(configuration);
+            if (executionPlan.DryRun)
+            {
+                var preparationErrors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration,
+                    conformanceResultsFile != null || collectConformanceFile != null,
+                    planningOnly: true, describeExecutionRequirements: true).ToList();
+                if (configuration.Assurance.Profile == AssuranceProfileCatalog.Comprehensive.ProfileId && identityBaselineFile == null)
+                    preparationErrors.Add("Comprehensive assessment requires independently observed signed identity evidence; no identity baseline was supplied.");
+                executionPlan.PreparationErrors = preparationErrors;
+            }
             if (!executionPlan.IsValid)
             {
                 throw new CliUsageException(BuildExecutionErrorMessage(executionPlan.ValidationErrors));
@@ -1368,6 +1377,8 @@ public class ValidateCommand
         Console.WriteLine($"Protocol: {executionPlan.RequestedProtocolProfile} -> {executionPlan.ResolvedSchemaVersion} ({executionPlan.ProtocolEra.ToString().ToLowerInvariant()}; selection={executionPlan.ProtocolEraSelection.ToString().ToLowerInvariant()})");
         Console.WriteLine($"Mode: {executionPlan.ExecutionMode}");
         Console.WriteLine($"Dry Run: {(executionPlan.DryRun ? "enabled" : "disabled")}");
+        foreach (var error in executionPlan.PreparationErrors ?? [])
+            Console.WriteLine($"Execution prerequisite: {error}");
         Console.WriteLine($"Persistence: {executionPlan.PersistenceMode}");
         Console.WriteLine($"Redaction: {executionPlan.RedactionLevel}");
         Console.WriteLine($"Trace: {executionPlan.TraceMode}");
@@ -1378,6 +1389,12 @@ public class ValidateCommand
         {
             Console.WriteLine($"External conformance: requested {collection.RequestedExternalRequestBudget}, admitted {collection.EffectiveExternalRequestBudget}; native reserve {collection.ReservedNativeRequestBudget} target attempts.");
             Console.WriteLine(collection.SetupPolicy);
+            if (collection.Feasibility is { } feasibility)
+            {
+                Console.WriteLine($"Required conformance collection: {(feasibility.CanCompleteRequiredCollection == false ? "structurally blocked" : "not yet established")}; no target contact during planning.");
+                foreach (var prerequisite in feasibility.Prerequisites)
+                    Console.WriteLine($"  {prerequisite.Requirement}: {prerequisite.Status} ({prerequisite.ReasonCode}). {prerequisite.NextAction}");
+            }
         }
         Console.WriteLine($"Catalog Payload Budget: {executionPlan.MaxCatalogPayloadCharacters} characters across native catalogs");
         Console.WriteLine($"Total Run Deadline: {executionPlan.GlobalTimeoutMinutes} minutes");

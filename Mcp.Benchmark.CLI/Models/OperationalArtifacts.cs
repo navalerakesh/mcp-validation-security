@@ -161,11 +161,17 @@ public sealed class ExecutionPlan
 
     public IReadOnlyList<string> ValidationErrors { get; init; } = Array.Empty<string>();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? PreparationErrors { get; set; }
+
     public bool IsValid => ValidationErrors.Count == 0;
 }
 
 public sealed class AuditManifest
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? PreparationErrors { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ConformanceCollectionPlan? ConformanceCollection { get; init; }
 

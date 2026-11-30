@@ -26,6 +26,43 @@
     "certificateEligibility"
   ],
   "properties": {
+    "preparationErrors": {
+      "type": ["array", "null"],
+      "maxItems": 128,
+      "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+    },
+    "conformanceCollection": {
+      "type": ["object", "null"],
+      "properties": {
+        "feasibility": {
+          "type": ["object", "null"],
+          "required": ["adapterRevision", "manifestSha256", "canCompleteRequiredCollection", "targetContacted", "prerequisites"],
+          "properties": {
+            "adapterRevision": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "manifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "canCompleteRequiredCollection": { "enum": [false, null] },
+            "targetContacted": { "const": false },
+            "prerequisites": {
+              "type": "array", "maxItems": 64,
+              "items": {
+                "type": "object",
+                "required": ["requirement", "required", "status", "reasonCode", "nextAction", "responsibleRole"],
+                "properties": {
+                  "requirement": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "required": { "type": "boolean" },
+                  "status": { "enum": ["blocked", "unknown"] },
+                  "reasonCode": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "nextAction": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                  "responsibleRole": { "type": "string", "minLength": 1, "maxLength": 128 }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
     "invocationSelections": {
       "type": "array",
       "maxItems": 5,
@@ -66,7 +103,7 @@
       }
     },
     "documentType": { "const": "mcpval.audit-manifest" },
-    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0"] },
+    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0"] },
     "runTerminationOutcome": { "enum": [null, "succeeded", "inconclusive", "cancelled", "error"] },
     "recommendedExitCode": { "type": ["integer", "null"], "minimum": 0 },
     "timestampUtc": { "type": "string", "format": "date-time" },

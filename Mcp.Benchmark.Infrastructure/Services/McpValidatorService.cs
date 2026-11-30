@@ -379,6 +379,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             configuration.Validation.Categories ??= new ValidationScenarios();
             var categories = configuration.Validation.Categories;
             categories.ProtocolCompliance.ModernDiscovery = session.ModernDiscovery?.Payload;
+            categories.ProtocolCompliance.AdmittedExecutionMode = configuration.Execution?.Mode ?? ExecutionMode.Safe;
 
             if (session.AuthDiscovery != null)
             {

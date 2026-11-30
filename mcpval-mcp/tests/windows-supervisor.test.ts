@@ -588,7 +588,8 @@ test("no hello and no close is bounded, actionable, and remains in failed cleanu
   assert.equal(child.kills, 0);
 });
 
-for (const args of [[], ["report"], ["validate", "bad\0arg"], ["validate", ...Array(128).fill("arg")], ["validate", "x".repeat(16384)]]) {
+for (const args of [[], ["report"], ["config-schema"], ["config-schema", "--commands", "--config", "private.json"],
+  ["config-schema", "--help"], ["validate", "bad\0arg"], ["validate", ...Array(128).fill("arg")], ["validate", "x".repeat(16384)]]) {
   test(`invalid launch arguments are rejected before spawn (${args.length} arguments, ${args[0] ?? "empty"})`, async () => {
     const { start, spawns } = harness();
     const result = await start(undefined, undefined, args).settled;
@@ -597,6 +598,17 @@ for (const args of [[], ["report"], ["validate", "bad\0arg"], ["validate", ...Ar
     assert.equal(spawns.length, 0);
   });
 }
+
+test("exact command manifest probe uses owned Windows supervision", async () => {
+  const { child, start } = harness();
+  const execution = start(undefined, 10000, ["config-schema", "--commands"]);
+  child.frame(hello);
+  assert.deepEqual(JSON.parse(child.writes[0]).arguments, ["config-schema", "--commands"]);
+  child.frame(ready);
+  child.frame(terminal);
+  child.close();
+  assert.equal((await execution.settled).exitCode, 0);
+});
 
 for (const timeoutMs of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
   test(`invalid execution budget ${timeoutMs} is rejected before spawn`, async () => {

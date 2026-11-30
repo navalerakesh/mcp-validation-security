@@ -82,8 +82,11 @@ internal static class ConformanceCollectionAdmission
                     (item.Intention == "credential" && config.Credential == null))
                     throw new CliUsageException("Conformance configuration contains invalid or duplicate scenario authentication intentions.");
             }
-            using var manifest = JsonDocument.Parse(await OfficialConformanceCollector.ReadBundledAssetAsync(
-                "scripts/conformance-adapter/manifest.json", cancellationToken));
+            var manifestBytes = await OfficialConformanceCollector.ReadBundledAssetAsync(
+                "scripts/conformance-adapter/manifest.json", cancellationToken);
+            using var manifest = JsonDocument.Parse(manifestBytes);
+            var feasibility = DescribeFeasibility(config, target, manifest.RootElement,
+                Mcp.Benchmark.Core.Utilities.CanonicalJsonDigest.ComputeBytes(manifestBytes));
             var limits = manifest.RootElement.GetProperty("limits").EnumerateObject()
                 .ToDictionary(property => property.Name, property => property.Value.GetInt32(), StringComparer.Ordinal);
             if (config.Limits == null) throw new JsonException();
@@ -101,18 +104,58 @@ internal static class ConformanceCollectionAdmission
             config.Limits = limits;
             plan.ConformanceCollection = new ConformanceCollectionPlan
             {
+                Feasibility = feasibility,
                 ConfigurationSha256 = Mcp.Benchmark.Core.Utilities.CanonicalJsonDigest.ComputeObject(config, JsonOptions),
                 TotalTargetRequestBudget = plan.MaxRequests,
                 RequestedExternalRequestBudget = requested,
                 EffectiveExternalRequestBudget = limits["maxRequests"],
                 ReservedNativeRequestBudget = plan.MaxRequests - limits["maxRequests"]
             };
+            if (!plan.DryRun && AssuranceProfileCatalog.Resolve(configuration.Assurance.Profile).RequiresOfficialConformance &&
+                feasibility.CanCompleteRequiredCollection == false)
+                throw new CliUsageException("Required conformance collection is structurally blocked: " +
+                    string.Join(", ", feasibility.Prerequisites.Where(item => item.Required && item.Status == "blocked")
+                        .Select(item => $"{item.Requirement}:{item.ReasonCode}")) +
+                    ". Inspect --dry-run feasibility. Use a separately approved diagnostic scope or qualified imported evidence; do not remove safety restrictions.");
             return config;
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
         {
             throw new CliUsageException("Conformance configuration is incompatible with the bounded adapter contract.");
         }
+    }
+
+    private static ConformanceCollectionFeasibility DescribeFeasibility(
+        ConformanceCollectionConfig config, Uri target, JsonElement manifest, string manifestSha256)
+    {
+        var prerequisites = new List<ConformanceCollectionPrerequisite>();
+        foreach (var condition in manifest.GetProperty("requestPathAudit").GetProperty("conditional").EnumerateArray())
+        {
+            var scenario = condition.GetProperty("scenarioId").GetString()!;
+            var required = OfficialConformanceContract.RequiredServerScenarios.Contains(scenario, StringComparer.Ordinal);
+            if (condition.TryGetProperty("requiredIntention", out var intention) &&
+                config.ScenarioAuth.Single(item => item.ScenarioId == scenario).Intention != intention.GetString())
+                prerequisites.Add(new(scenario, required, "blocked", condition.GetProperty("credentialBlockReason").GetString()!,
+                    "This scenario requires credential-free omit. Review its separate authority; do not forward positive credentials into Host/Origin tests.", "assessment-operator"));
+            if (condition.TryGetProperty("allowedHostnames", out var hosts) &&
+                !hosts.EnumerateArray().Any(host => host.GetString() == target.Host))
+                prerequisites.Add(new(scenario, required, "blocked", condition.GetProperty("targetBlockReason").GetString()!,
+                    "The shipped collector cannot complete this requirement for the unchanged remote target. Use explicit partial diagnostics or an independently qualified evidence path; do not relabel a proxy as the target.", "assessment-operator"));
+            if (condition.GetProperty("kind").GetString() == "node-http")
+                prerequisites.Add(new(scenario, required, "unknown", "runtime-not-probed",
+                    "Verify Node against the adapter's qualifiedRuntimeVersions before execution. Offline planning does not start the runtime.", "runtime-operator"));
+        }
+        prerequisites.Add(new("official-fixtures", true, "unknown", "fixtures-not-observed",
+            "Provision the pinned scenario fixtures or retain missing prerequisites as evidence debt. Catalog discovery does not prove fixture availability.", "fixture-operator"));
+        prerequisites.Add(new("node-npm", true, "unknown", "runtime-not-probed",
+            "Provide the supported Node/npm installation. No subprocess or package setup is performed by this plan.", "runtime-operator"));
+        if (config.Credential != null)
+            prerequisites.Add(new("credential", true, "unknown", "credential-not-validated",
+                "Provision the referenced credential privately. Configuration does not prove token validity, scope or target authorization.", "identity-operator"));
+        return new(manifest.GetProperty("revision").GetString()!,
+            manifestSha256,
+            prerequisites.Any(item => item.Required && item.Status == "blocked") ? false : null,
+            false, prerequisites);
     }
 
     internal static bool IsRuntimeVariable(string name) =>

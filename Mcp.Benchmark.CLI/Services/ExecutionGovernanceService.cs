@@ -134,6 +134,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
                 AssuranceExitCodeMapper.Map(result) is var nativeExit && nativeExit != 0 ? nativeExit :
                 plan.ConformanceCollection?.RecommendedExitCode ?? 0,
             ConfigurationSources = plan.ConfigurationSources,
+            PreparationErrors = plan.PreparationErrors,
             CommandName = plan.CommandName,
             ValidationId = result?.ValidationId ?? plan.ValidationId,
             SessionId = plan.SessionId,

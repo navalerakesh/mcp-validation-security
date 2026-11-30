@@ -41,6 +41,8 @@ Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` reta
 
 The fixed companion assets are embedded in the CLI assembly, including single-file downloads and containers. Collection verifies those bytes before extracting them into its private invocation workspace. Planning requires neither adjacent script files nor Node; execution still requires the separately installed optional Node/npm runtime. The minimal container does not include that runtime.
 
+Collection dry runs include manifest-bound `feasibility`: known structural blockers, unverified fixture/runtime/credential prerequisites, responsible roles and next actions. False completion feasibility is not a target violation; null means unverified. The DNS host/intention restrictions come from the same embedded manifest used by adapter dispatch. For remote targets, comprehensive/provider collection stops before package setup because the required DNS scenario cannot complete. Explicit inventory/CI collection remains available for partial diagnostics; it does not remove that requirement or guarantee exit zero. Do not delete restrictions or replace the target with a proxy to force feasibility.
+
 `validate --collect-conformance <operator-config.json>` is mutually exclusive with
 `--conformance-results`. It requires admitted Standard/Elevated mode and an explicit
 output directory. Comprehensive identity prerequisites are verified **before**
@@ -89,8 +91,10 @@ Public endpoint availability, a PAT, or permission to call a read-only tool does
 
 ### Prepare The Evidence
 
+Use the [operator integration guide](../docs/AssessmentIntegration.md) to assign fixture, identity, observer and cleanup responsibilities. It distinguishes native positive smoke evidence from external workflow postconditions and application-workload measurements.
+
 1. Select an owned or explicitly authorized endpoint, supported protocol revision and execution limits. Review the dry-run plan before contact.
-2. Collect pinned official conformance evidence with the [existing companion](../docs/OfficialConformanceAndExtensions.md#official-conformance-import). Its current runner targets the pinned `2026-07-28` HTTP requirement set; do not relabel it for another protocol or STDIO. The companion strips ambient credentials and has no credential-forwarding CLI option; protected targets need an appropriate authorized setup, not a token embedded in the URL.
+2. Choose the [supported collection or import path](../docs/OfficialConformanceAndExtensions.md#supported-execution-and-import-paths). Original v1 execution is credential-free; opt-in adapted v2 supports explicit per-scenario credential references. Native credentials do not automatically authenticate either independent runner. Both retain the pinned `2026-07-28` HTTP requirement set; do not relabel it for another protocol or STDIO. The shipped adapter cannot complete required remote DNS evidence; assess feasibility before provisioning other prerequisites.
 3. Reserve the validation ID independently before collecting identity observations. Have an operator-selected observer measure a valid positive control and the required actor-binding, scope and actor/action/object denial cases on the same target/run/route.
 4. Produce the bounded signed identity evidence and selection described below, using the independently trusted observer public key. The repository supplies evidence contracts/import verification, **not a turnkey identity collector for arbitrary servers**. A locally generated signing key or copied example cannot prove an external server enforced authorization.
 5. Supply any required tool/prompt arguments privately through the existing explicit-input configuration. The arguments do not grant execution permission. Keep target-memory and isolated-stress requirements unselected unless their actual observer/harness exists.
