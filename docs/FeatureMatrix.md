@@ -2,7 +2,7 @@
 
 This document summarizes the current product surface for the public `mcpval` CLI.
 
-This matrix describes the 3.2.0 codebase, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
+This matrix describes repository code, including unreleased changes, not publication status. Check the [release channel](https://github.com/navalerakesh/mcp-validation-security/releases) for available artifacts and the [3.0 upgrade checklist](SchemaCompatibility.md#upgrading-to-30) before migrating. Supported behavior and independently qualified assurance are different claims; limitations below remain part of the product scope.
 
 ## Command Surface
 
@@ -81,6 +81,14 @@ Tool input/output schemas and returned `structuredContent` are evaluated with JS
 Incomplete safe-mode evidence produces explicit incomplete claims and a partial/review disposition, not a fabricated failure or provider certificate.
 
 Assurance profile and execution mode are independent. Comprehensive is the default assurance profile and requires explicit active admission and prerequisite evidence; select `--assurance inventory` to use the default Safe mode for a first assessment.
+
+The unreleased `native` profile is the versioned `mcpval.native-selected-scope`
+1.0.0 contract. It requires explicit Standard/Elevated admission and mandatory
+protocol/catalog evidence, plus configured native checks and recorded baseline
+scenario scope. Disabled optional scope is listed without pass credit.
+It can be satisfied while full core/security assurance remains incomplete; it
+does not issue certificates or promote external, extension, client or
+controlled-application evidence. See [native scope](AssessmentIntegration.md#native-selected-scope-diagnostics).
 
 Apps linked-resource reads require standard/elevated mode. Skills content reads require standard/elevated mode plus explicit `--extension io.modelcontextprotocol/skills`; passive Skills catalog analysis remains Preview. Apps HTML is parsed but never rendered, and Skills scripts/instructions are analyzed but never executed.
 

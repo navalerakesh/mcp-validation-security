@@ -70,6 +70,12 @@ The integration verifies packaged code, manifest, dependency lock and original p
 
 Adapted wrappers use document version `2.0.0` and explicitly record adapter identity, code/manifest/lock digests, reserved validation ID, per-scenario authentication intentions, limits and observed costs. The original runner and requirement identities remain unchanged. Only registered adapter hashes can earn verified provenance; an unknown adaptation cannot borrow the original runner's trust. Canonical artifacts retain compact adapted provenance without duplicating the upstream implementation descriptions.
 
+Adapter `1.0.3` replaces the vulnerable locked `cross-spawn` dependency with
+7.1.2 while preserving the original pinned runner and requirement inventory.
+Its exact manifest/lock tuple is separately registered. Historical 1.0.1/1.0.2
+artifacts keep their recorded provenance; combining the new revision with an
+old dependency hash is unverified and earns no verified credit.
+
 Blocked scenarios distinguish `notStarted` from `partial`. An unstarted scenario cannot contain official checks. A partial scenario may retain safe original checks and a separate admission-debt record; it cannot establish completed-run credit. The adapter does not invent official check records for work it did not execute. Missing prerequisites remain evidence debt, not automatic normative inapplicability.
 
 The adapter's readiness output inventories pinned implementation requirements without contacting the target. It is not a complete automatic applicability decision for arbitrary business catalogs. Native restricted selections/custom inputs cannot currently be combined with automatic collection: the external suite has its own active scope and must not silently broaden the native selection.

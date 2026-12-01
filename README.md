@@ -98,7 +98,7 @@ Runs the full suite across protocol, tools, prompts, resources, security, and pe
 | `--mcpspec <profile>` | Selects the embedded protocol profile, such as `latest`, `2026-07-28`, or a supported historical revision. `latest` resolves visibly in the execution plan. |
 | <code>--access &lt;public&#124;authenticated&#124;enterprise&gt;</code> | Declares the intended exposure model so auth expectations are evaluated correctly. |
 | <code>--policy &lt;advisory&#124;balanced&#124;strict&gt;</code> | Applies host-side gating without mutating raw findings. |
-| <code>--assurance &lt;comprehensive&#124;inventory&#124;ci&#124;provider&gt;</code> | Selects evidence requirements; comprehensive is the default. Inventory never issues a provider certificate. |
+| <code>--assurance &lt;comprehensive&#124;inventory&#124;ci&#124;provider&#124;native&gt;</code> | Selects evidence requirements; comprehensive remains the default. The unreleased `native` contract provides explicitly admitted, non-certifying selected-scope diagnostics without requiring official conformance inputs. |
 | `--identity-baseline <selection.json>` | Supplies the approved signed identity controls, independently selected contract and observer public key. Required for comprehensive execution. |
 | `--validation-id <id>` | Supplies an independently reserved run ID; signed baseline evidence must match it. Otherwise the CLI generates the run ID. |
 | `--baseline <result.json>` | Compares this run with a compatible prior canonical result. |

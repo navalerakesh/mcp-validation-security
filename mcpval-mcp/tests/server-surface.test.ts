@@ -99,7 +99,7 @@ async function createMockCli(): Promise<string> {
   return scriptPath;
 }
 
-async function createContextFixture(missingOption?: string) {
+async function createContextFixture(missingOption?: string, nativeCapability = false) {
   const root = await mkdtemp(join(await realpath(packageRoot), ".approved-context-fixture-"));
   temporaryRoots.push(root);
   const workspace = join(root, "workspace");
@@ -129,7 +129,13 @@ async function createContextFixture(missingOption?: string) {
   await writeContext();
   const audit = join(root, "launch-audit.jsonl");
   const cli = join(root, "fixture-cli.mjs");
-  const manifest = fixtureCommandManifest();
+  const manifest = {
+    ...fixtureCommandManifest(),
+    ...(nativeCapability ? {
+      documentSchemaVersion: "1.1.0",
+      assuranceProfiles: [{ profileId: "native", revision: "1.0.0", minimumExecutionMode: "standard" }],
+    } : {}),
+  };
   for (const command of manifest.commands)
     command.options = command.options.filter(option => option.name !== missingOption);
   await writeFile(cli, `#!/usr/bin/env node
@@ -192,6 +198,52 @@ if (args.includes("--version")) {
   };
   return { root, workspace, directory, settings, metadata, contextId, configurationFile, writeContext, input, connect, launches };
 }
+
+for (const mode of [undefined, "safe", "standard"] as const) {
+  test(`native approved contexts require explicit active admission before preflight: ${mode}`, async () => {
+    const fixture = await createContextFixture(undefined, true);
+    const configuration = JSON.parse(await readFile(fixture.configurationFile, "utf8"));
+    if (mode !== undefined) configuration.execution = { mode };
+    await writeFile(fixture.configurationFile, JSON.stringify(configuration), { mode: 0o600 });
+    await fixture.writeContext(fixture.contextId, {
+      assurance: "native", identityBaselineFile: undefined, conformanceResultsFile: undefined,
+    });
+    const connection = await fixture.connect();
+    const before = await fixture.launches();
+    try {
+      const result = await connection.client.callTool({ name: "validate", arguments: fixture.input });
+      if (mode === "standard") {
+        assert.equal(result.isError, false);
+        assert.ok((await fixture.launches()).some(item => item.kind === "worker" && item.args?.includes("native")));
+        assert.ok((await readdir(fixture.directory)).includes(".claims"));
+      } else {
+        assert.equal(result.isError, true);
+        assert.equal(result.structuredContent?.exitCode, 64);
+        assert.deepEqual(await fixture.launches(), before);
+        assert.ok(!(await readdir(fixture.directory)).includes(".claims"));
+      }
+      assert.doesNotMatch(JSON.stringify(result), /synthetic-private-config|synthetic-context-token/);
+    } finally { await connection.close(); }
+  });
+}
+
+test("native capability absence on an older CLI does not consume an approved context", async () => {
+  const fixture = await createContextFixture();
+  const configuration = JSON.parse(await readFile(fixture.configurationFile, "utf8"));
+  configuration.execution = { mode: "standard" };
+  await writeFile(fixture.configurationFile, JSON.stringify(configuration), { mode: 0o600 });
+  await fixture.writeContext(fixture.contextId, {
+    assurance: "native", identityBaselineFile: undefined, conformanceResultsFile: undefined,
+  });
+  const connection = await fixture.connect();
+  try {
+    const result = await connection.client.callTool({ name: "validate", arguments: fixture.input });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent?.exitCode, 70);
+    assert.ok(!(await fixture.launches()).some(item => item.kind === "worker"));
+    assert.ok(!(await readdir(fixture.directory)).includes(".claims"));
+  } finally { await connection.close(); }
+});
 
 test("approved context binds original private configuration, credential and static or collected prerequisites", async () => {
   const fixture = await createContextFixture();

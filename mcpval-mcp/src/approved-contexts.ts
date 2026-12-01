@@ -208,7 +208,19 @@ export async function prepareApprovedContext(
     const expiry = Date.parse(metadata.expiresAt);
     checkTime(expiry, signal);
     const files = [metadataFile];
-    const configuration = await inspectFile(directory, referencePath(directory, metadata.configurationFile), maximumConfigurationBytes);
+    const configuration = await inspectFile(directory, referencePath(directory, metadata.configurationFile),
+      maximumConfigurationBytes, metadata.assurance === "native");
+    if (metadata.assurance === "native") {
+      const document = z.record(z.string(), z.unknown()).parse(parseUniqueJson(configuration.content!, 64, true));
+      const executionEntries = Object.entries(document).filter(([key]) => key.toLowerCase() === "execution");
+      const execution = executionEntries.length === 1
+        ? z.record(z.string(), z.unknown()).parse(executionEntries[0][1]) : {};
+      const modes = Object.entries(execution).filter(([key]) => key.toLowerCase() === "mode");
+      const mode = modes.length === 1 ? modes[0][1] : undefined;
+      if (!(typeof mode === "string" && ["standard", "elevated"].includes(mode.trim().toLowerCase()) ||
+            mode === 1 || mode === 2))
+        deny("NATIVE_STANDARD_ADMISSION_REQUIRED", "Native assessment requires an explicitly admitted Standard or Elevated mode in the operator-owned configuration.");
+    }
     files.push(configuration);
     const args = ["--server", target, "--access", metadata.access, "--assurance", metadata.assurance, "--validation-id", metadata.validationId];
     for (const [property, option] of prerequisiteOptions) {

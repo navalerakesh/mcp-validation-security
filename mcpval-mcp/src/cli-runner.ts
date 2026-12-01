@@ -37,6 +37,10 @@ const commandManifest = z.object({
     compatibleSchemaVersion(value, cliContracts.commandManifest.supportedSchemaMajors)),
   rootOptions: z.array(manifestOption),
   commands: z.array(z.object({ name: z.string().min(1), options: z.array(manifestOption) })),
+  assuranceProfiles: z.array(z.object({
+    profileId: z.string().min(1), revision: z.string().min(1),
+    minimumExecutionMode: z.enum(["safe", "standard", "elevated"]),
+  })).optional(),
 });
 
 function supportsInvocation(raw: string, invocation: CliInvocation): boolean {
@@ -60,6 +64,13 @@ function supportsInvocation(raw: string, invocation: CliInvocation): boolean {
       ((invocation.configFile !== undefined || invocation.configJson !== undefined) && !options.has("--config")) ||
       (invocation.captureResultJson && !options.has("--output"))) return false;
   const args = invocation.args ?? [];
+  const assurance = args.find(token => token.startsWith("--assurance="))?.slice("--assurance=".length) ??
+    (args.indexOf("--assurance") >= 0 ? args[args.indexOf("--assurance") + 1] : undefined);
+  if (assurance === "native") {
+    const profiles = manifest.assuranceProfiles?.filter(profile => profile.profileId === assurance);
+    if (profiles?.length !== 1 || profiles[0].revision !== "1.0.0" ||
+        profiles[0].minimumExecutionMode !== "standard") return false;
+  }
   for (let index = 0; index < args.length; index++) {
     const token = args[index];
     const option = options.get(token.split("=", 1)[0]);

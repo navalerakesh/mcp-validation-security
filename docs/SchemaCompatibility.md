@@ -21,6 +21,25 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Unreleased assurance-result `3.9.0` includes optional
+`assurance.assessments.nativeAssessment` and `run.nativeScopeInventory`.
+Native contract `mcpval.native-selected-scope` / `1.0.0` records required,
+observed, missing and excluded scopes with exact evidence references.
+Absence is not a successful native assessment. The `native` profile is
+non-issuing and never changes the meaning of full official core conformance.
+Command manifest `1.1.0` adds typed assurance-profile capabilities. Audit `2.7.0`
+and client-profile summary `2.2.0` add optional native status/revision; model
+advisory schema `2.2.0` permits the new profile without promoting advisory output.
+
+Previously inert non-default `TestExecution` controls now fail before target
+execution instead of silently ignoring operator intent: fail-fast mode,
+randomization, include/exclude category lists, custom filters, progress
+suppression, UI snapshots and the legacy environment dictionary. Use typed
+category flags, exact operation selections, CLI output options and the supported
+`server.Environment` boundary. The legacy timeout field is only a mirror of
+declared server/execution timeout settings, not an independent deadline.
+Private legacy environment values are removed from saved configuration/results.
+
 The `3.9.0` repair also records optional producer-owned `requirement` and
 `requirementRevision` on protocol violations and structured findings, plus
 `observedOutcome` on findings. Assurance requirement level `unspecified` means

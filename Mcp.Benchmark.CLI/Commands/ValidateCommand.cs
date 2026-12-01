@@ -1116,6 +1116,13 @@ public class ValidateCommand
         }
 
         var assessments = assurance.Assessments;
+        if (assessments.NativeAssessment is { } native)
+        {
+            _consoleOutput.WriteWarning($"Native {native.Status} ({native.Name} / {native.Revision}): {native.Reason}");
+            _consoleOutput.WriteWarning(NativeAssessment.ScopeLimitation);
+            foreach (var scope in native.MissingScopes.Concat(native.ExcludedScopes))
+                _consoleOutput.WriteWarning($"Native {scope.Outcome}: {scope.LayerId}/{scope.Scope}: {scope.Reason}");
+        }
         var summary = $"Assurance {assurance.Profile.ProfileId.ToUpperInvariant()}: " +
             $"core={assessments.CoreConformance.Status}, " +
             $"security={assessments.SecurityAssurance.Status}, " +
@@ -1523,6 +1530,8 @@ public class ValidateCommand
             validatorVersion = result.Producer.Version,
             serverEndpoint = result.ServerConfig.Endpoint,
             assuranceProfile = result.Assurance.Profile.ProfileId,
+            nativeAssessmentStatus = result.Assurance.Assessments.NativeAssessment?.Status,
+            nativeAssessmentRevision = result.Assurance.Assessments.NativeAssessment?.Revision,
             certificateEligibility = result.Assurance.CertificateEligibility.Status,
             coreConformance = result.Assurance.Assessments.CoreConformance.Status,
             securityAssurance = result.Assurance.Assessments.SecurityAssurance.Status,

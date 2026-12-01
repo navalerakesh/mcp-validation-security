@@ -65,6 +65,7 @@ public class ValidationReportRenderer : IValidationReportRenderer
                 new XElement("CoreConformance", validationResult.Assurance.Assessments.CoreConformance.Status.ToString()),
                 new XElement("SecurityAssurance", validationResult.Assurance.Assessments.SecurityAssurance.Status.ToString()),
                 new XElement("OperationalReadiness", validationResult.Assurance.Assessments.OperationalReadiness.Status.ToString()),
+                BuildNativeAssessmentXml(validationResult.Assurance.Assessments.NativeAssessment),
                 new XElement("EvidenceCoverageRatio", validationResult.Assurance.EvidenceSummary.EvidenceCoverageRatio.ToString("F4")),
                 new XElement("EvidenceConfidenceRatio", validationResult.Assurance.EvidenceSummary.EvidenceConfidenceRatio.ToString("F4")),
                 new XElement("DurationSeconds", (validationResult.Duration?.TotalSeconds ?? 0).ToString("F1")),
@@ -529,7 +530,6 @@ public class ValidationReportRenderer : IValidationReportRenderer
             .GroupBy(entry => entry.Fingerprint, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();
-
         var rules = entries
             .GroupBy(entry => entry.RuleId, StringComparer.Ordinal)
             .Select(group =>
@@ -603,6 +603,7 @@ public class ValidationReportRenderer : IValidationReportRenderer
                         coreConformance = validationResult.Assurance.Assessments.CoreConformance.Status.ToString(),
                         securityAssurance = validationResult.Assurance.Assessments.SecurityAssurance.Status.ToString(),
                         operationalReadiness = validationResult.Assurance.Assessments.OperationalReadiness.Status.ToString(),
+                        nativeAssessment = NativeAssessmentPresentation.Properties(validationResult.Assurance.Assessments.NativeAssessment),
                         policyPassed = validationResult.PolicyOutcome?.Passed,
                         policySummary = validationResult.PolicyOutcome?.Summary,
                         evidenceCoverageRatio = validationResult.Assurance.EvidenceSummary.EvidenceCoverageRatio,
@@ -639,18 +640,18 @@ public class ValidationReportRenderer : IValidationReportRenderer
             }).ToList()
         };
 
-        var sarif = new
+        var sarif = new Dictionary<string, object>
         {
-            version = "2.1.0",
-            schema = "https://json.schemastore.org/sarif-2.1.0.json",
-            runs = new[] { run }
+            ["version"] = "2.1.0",
+            ["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json",
+            ["runs"] = new[] { run }
         };
 
         return JsonSerializer.Serialize(sarif, new JsonSerializerOptions
         {
             WriteIndented = true,
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        }).Replace("\"schema\"", "\"$schema\"");
+        });
     }
 
     public string GenerateJunitReport(ValidationResult validationResult)
@@ -698,6 +699,11 @@ public class ValidationReportRenderer : IValidationReportRenderer
                         new XElement("property", new XAttribute("name", "officialConformanceExecution"), new XAttribute("value", "adapted")),
                         new XElement("property", new XAttribute("name", "conformanceAdapterId"), new XAttribute("value", adapter.Id)),
                         new XElement("property", new XAttribute("name", "conformanceAdapterCodeSha256"), new XAttribute("value", adapter.CodeSha256)));
+                if (validationResult.Assurance.Assessments.NativeAssessment is { } native)
+                    suite.Element("properties")!.Add(
+                        new XElement("property", new XAttribute("name", "nativeAssessmentStatus"), new XAttribute("value", native.Status)),
+                        new XElement("property", new XAttribute("name", "nativeAssessmentRevision"), new XAttribute("value", native.Revision)),
+                        new XElement("property", new XAttribute("name", "nativeScopeLimitation"), new XAttribute("value", NativeAssessment.ScopeLimitation)));
 
                 foreach (var testCase in group)
                 {
@@ -1724,6 +1730,19 @@ public class ValidationReportRenderer : IValidationReportRenderer
         return string.IsNullOrWhiteSpace(joined) ? "MCP.UNKNOWN" : joined;
     }
 
+    private static XElement? BuildNativeAssessmentXml(NativeAssessment? assessment) => assessment == null ? null :
+        new XElement("NativeAssessment", new XAttribute("name", assessment.Name), new XAttribute("revision", assessment.Revision),
+            new XAttribute("status", assessment.Status),
+            new XElement("Reason", assessment.Reason),
+            new XElement("ScopeLimitation", NativeAssessment.ScopeLimitation),
+            new XElement("Scopes", NativeAssessmentPresentation.Scopes(assessment).Select(item =>
+                new XElement("Scope", new XAttribute("disposition", item.Disposition),
+                    new XAttribute("layerId", item.Evidence.LayerId), new XAttribute("scope", item.Evidence.Scope),
+                    new XAttribute("outcome", item.Evidence.Outcome),
+                    new XElement("Reason", item.Evidence.Reason),
+                    new XElement("ConfiguredChecks", item.Evidence.ConfiguredChecks.Select(check => new XElement("Check", check))),
+                    new XElement("EvidenceReferences", item.Evidence.EvidenceIds.Select(id => new XElement("EvidenceId", id)))))));
+
     private sealed record SarifRuleIdResolution(string Value, string Source, bool MissingExplicitHighPriorityRuleId);
 
     private sealed record SarifEntry(
@@ -1758,6 +1777,16 @@ public class ValidationReportRenderer : IValidationReportRenderer
             message: claim.Summary,
             details: $"Subject: {claim.Subject}{Environment.NewLine}Authority: {claim.Authority}{Environment.NewLine}Requirement: {claim.RequirementLevel}{Environment.NewLine}Outcome: {claim.Outcome}{Environment.NewLine}Confidence: {claim.Confidence}{Environment.NewLine}Evidence: {string.Join(", ", claim.EvidenceIds)}"))
             .ToList();
+        if (validationResult.Assurance.Assessments.NativeAssessment is { } native)
+            testCases.Add(CreateJunitTestCase(
+                suiteName: "assurance-native", className: "assurance.native", name: native.Name,
+                status: native.Status switch
+                {
+                    NativeAssessmentStatus.Satisfied => TestStatus.Passed,
+                    NativeAssessmentStatus.IssuesFound => TestStatus.Failed,
+                    _ => TestStatus.Inconclusive
+                },
+                duration: TimeSpan.Zero, message: native.Reason, details: NativeAssessmentPresentation.Details(native)));
         testCases.Add(CreateJunitTestCase(
             suiteName: "assurance-certificate",
             className: "assurance.certificate",

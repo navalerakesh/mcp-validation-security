@@ -176,6 +176,7 @@
             "coreConformance": "Incomplete",
             "securityAssurance": "IssuesFound",
             "operationalReadiness": "Ready",
+            "nativeAssessment": null,
             "policyPassed": false,
             "policySummary": "Strict policy blocked the validation result with 6 blocking signal(s).",
             "evidenceCoverageRatio": 0.875,

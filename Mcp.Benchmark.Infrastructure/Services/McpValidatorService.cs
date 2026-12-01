@@ -377,6 +377,11 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                     _logger.LogError("Scenario planning failed with {ExceptionType}", planningException.GetType().Name);
                 }
             }
+            if (AssuranceProfileCatalog.Resolve(configuration.Assurance.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+                result.Run.NativeScopeInventory = scenarioPlans.Where(plan => plan.Descriptor.ExtensionId == null)
+                    .SelectMany(plan => plan.Pending.Where(scenario =>
+                        (scenario.Descriptor.Lane ?? plan.Descriptor.Lane ?? EvaluationLane.Baseline) == EvaluationLane.Baseline))
+                    .Select(scenario => new NativeScopeIdentity(scenario.Descriptor.LayerKey, scenario.Descriptor.Key.Value)).ToArray();
             if (planningFailed) throw new InvalidOperationException("Scenario planning did not complete.");
 
             configuration.Validation ??= new ValidationConfig();
@@ -467,7 +472,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                 }
             }
 
-            if (IsErrorHandlingEnabled(categories.ErrorHandling))
+            if (ValidationCategoryCoverageCatalog.IsErrorHandlingEnabled(categories.ErrorHandling))
             {
                 try
                 {
@@ -807,13 +812,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
     {
         result.Evidence.Coverage.Clear();
 
-        AddCoverage(result.Evidence.Coverage, "protocol-core", "json-rpc", categories.ProtocolCompliance.TestJsonRpcCompliance, result.ProtocolCompliance, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "tool-surface", "tools/list", categories.ToolTesting.TestToolDiscovery, result.ToolValidation, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "resource-surface", "resources/list", categories.ResourceTesting.TestResourceDiscovery, result.ResourceTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "prompt-surface", "prompts/list", categories.PromptTesting.TestPromptDiscovery, result.PromptTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "security-boundaries", "security-assessment", categories.SecurityTesting.TestInputValidation, result.SecurityTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "performance", "load-testing", categories.PerformanceTesting.HasCatalogWork, result.PerformanceTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "error-handling", "error-handling", IsErrorHandlingEnabled(categories.ErrorHandling), result.ErrorHandling, terminalStatus);
+        foreach (var category in ValidationCategoryCoverageCatalog.Get(categories, result))
+            AddCoverage(result.Evidence.Coverage, category.LayerId, category.Scope, category.Enabled, category.Result, terminalStatus);
     }
 
     private static void AddCoverage(
@@ -1101,16 +1101,6 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         ICollection<ValidationObservation> target,
         IEnumerable<ValidationObservation> observations) =>
         ValidationObservationMerger.AddDistinct(target, observations);
-
-    private static bool IsErrorHandlingEnabled(ErrorHandlingConfig config)
-    {
-        return config.TestInvalidMethods ||
-            config.TestMalformedJson ||
-            config.TestConnectionInterruption ||
-            config.TestTimeoutHandling ||
-            config.TestGracefulDegradation ||
-            config.CustomErrorScenarios.Count > 0;
-    }
 
     /// <summary>
     /// Performs a quick health check on the MCP server to verify basic connectivity.

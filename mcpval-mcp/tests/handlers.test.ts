@@ -279,7 +279,7 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
     const artifact = {
       documentType: "mcpval.assurance-result", documentSchemaVersion: "3.9.0",
       run: { terminationOutcome: scenario === "cancelled" ? "cancelled" : "succeeded", executionMode: "standard" },
-      policyOutcome: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [] },
+      policyDecision: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [] },
       summary: { totalTests: 0, passedTests: 0, warnings: 0 },
       assurance: {
         profile: { profileId: "ci", certificateEligible: false },

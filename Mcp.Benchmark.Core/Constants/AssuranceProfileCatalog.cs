@@ -4,6 +4,15 @@ namespace Mcp.Benchmark.Core.Constants;
 
 public static class AssuranceProfileCatalog
 {
+    public static AssuranceProfileManifest Native { get; } = new()
+    {
+        ProfileId = "native",
+        Revision = NativeAssessment.ContractRevision,
+        MinimumExecutionMode = ExecutionMode.Standard,
+        MinimumEvidenceCoverageRatio = 1,
+        CertificateEligible = false
+    };
+
     public const string Revision = "2026-12-01.2";
     public const string ComprehensiveRevision = "2026-12-01.2";
 
@@ -59,6 +68,10 @@ public static class AssuranceProfileCatalog
         "inventory" => Inventory,
         "ci" => Ci,
         "provider" => Provider,
-        _ => throw new ArgumentException($"Unknown assurance profile '{profileId}'. Supported profiles: comprehensive, inventory, ci, provider.", nameof(profileId))
+        "native" => Native,
+        _ => throw new ArgumentException($"Unknown assurance profile '{profileId}'. Supported profiles: comprehensive, inventory, ci, provider, native.", nameof(profileId))
     };
+
+    public static IReadOnlyList<AssuranceProfileManifest> Profiles { get; } =
+        Array.AsReadOnly(new[] { Comprehensive, Inventory, Ci, Provider, Native });
 }

@@ -11,7 +11,7 @@ public static class ReportQualityTestData
     [
         "inventory", "mixed", "interrupted", "dense", "sparse", "ci",
         "comprehensive", "comprehensive-failed", "comprehensive-missing", "client-unverified", "client-undiscovered",
-        "adapted-conformance"
+        "adapted-conformance", "native", "native-failed", "native-missing"
     ];
 
     public static ValidationResult Create(string name)
@@ -19,7 +19,9 @@ public static class ReportQualityTestData
         if (!Names.Contains(name, StringComparer.Ordinal))
             throw new ArgumentOutOfRangeException(nameof(name));
 
-        var result = name is "mixed" or "dense"
+        var result = name.StartsWith("native", StringComparison.Ordinal)
+            ? Unit.Services.NativeAssessmentEvaluatorTests.CompleteResult()
+            : name is "mixed" or "dense"
             ? ReportSnapshotTestData.CreateComprehensiveResult()
             : new ValidationResult();
         result.ValidationId = $"synthetic-report-{name}-001";
@@ -31,7 +33,8 @@ public static class ReportQualityTestData
         result.Run.TerminationOutcome = ValidationOutcome.Succeeded;
         result.ProtocolVersion = name == "sparse" ? null : "2025-11-25";
         result.Run.SchemaVersion = result.ProtocolVersion;
-        var profile = name.StartsWith("comprehensive", StringComparison.Ordinal) ? AssuranceProfileCatalog.Comprehensive
+        var profile = name.StartsWith("native", StringComparison.Ordinal) ? AssuranceProfileCatalog.Native
+            : name.StartsWith("comprehensive", StringComparison.Ordinal) ? AssuranceProfileCatalog.Comprehensive
             : name == "ci" ? AssuranceProfileCatalog.Ci
             : name is "mixed" or "dense" ? AssuranceProfileCatalog.Provider : AssuranceProfileCatalog.Inventory;
         result.ValidationConfig.Assurance.Profile = profile.ProfileId;
@@ -151,6 +154,12 @@ public static class ReportQualityTestData
                 EvidenceSummary = ValidationEvidenceSummarizer.Summarize([coverage])
             };
         }
+
+        if (name is "native-failed" or "native-missing")
+            result.Evidence.Coverage[0] = ValidationCoverageFactory.FromOutcome(
+                ValidationCategoryCoverageCatalog.ProtocolScope.LayerId, ValidationCategoryCoverageCatalog.ProtocolScope.Scope,
+                name == "native-failed" ? ValidationOutcome.Failed : ValidationOutcome.Unavailable,
+                "Synthetic native negative or missing-evidence report control; not live target evidence.");
 
         result.Assurance = AssuranceAssessmentEngine.Evaluate(result, profile,
             new AssuranceEvaluationContext { ExecutionMode = result.Run.ExecutionMode });

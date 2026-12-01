@@ -94,6 +94,24 @@ internal static class BoundedArtifactReader
                     properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 0;
                 }
 
+                if (context.TypeInfo.Type == typeof(TestExecutionConfig))
+                {
+                    foreach (var name in new[] { nameof(TestExecutionConfig.ContinueOnFailure), nameof(TestExecutionConfig.EnableProgressReporting) })
+                        properties[name]!["const"] = true;
+                    foreach (var name in new[] { nameof(TestExecutionConfig.RandomizeExecutionOrder), nameof(TestExecutionConfig.CaptureSnapshots) })
+                        properties[name]!["const"] = false;
+                    foreach (var name in new[] { nameof(TestExecutionConfig.IncludeCategories), nameof(TestExecutionConfig.ExcludeCategories), nameof(TestExecutionConfig.CustomFilters) })
+                        properties[name]!["maxItems"] = 0;
+                    properties[nameof(TestExecutionConfig.EnvironmentVariables)]!["maxProperties"] = 0;
+                    properties[nameof(TestExecutionConfig.RetryAttempts)]!["minimum"] = 0;
+                    properties[nameof(TestExecutionConfig.RetryAttempts)]!["maximum"] = Mcp.Benchmark.Core.Services.ValidationReliability.MaximumConfiguredRetries;
+                    properties[nameof(TestExecutionConfig.RetryDelayMs)]!["minimum"] = 0;
+                    properties[nameof(TestExecutionConfig.RetryDelayMs)]!["maximum"] = Mcp.Benchmark.Core.Services.ValidationReliability.MaximumRetryDelayMs;
+                    properties[nameof(TestExecutionConfig.DefaultTestTimeoutMs)]!["minimum"] = 1;
+                    properties[nameof(TestExecutionConfig.DefaultTestTimeoutMs)]!["description"] =
+                        "Legacy timeout mirror, not an independent timeout. Configure server.TimeoutMs or execution.timeoutSeconds.";
+                }
+
                 var aliases = new JsonObject();
                 foreach (var property in properties)
                 {
@@ -132,7 +150,11 @@ internal static class BoundedArtifactReader
             ValidateConfigurationValue(document.RootElement, typeof(McpValidatorConfiguration), "$", new NullabilityInfoContext(), suppliedSettings);
             var configuration = JsonSerializer.Deserialize<McpValidatorConfiguration>(json, ConfigurationOptions)
                 ?? throw new CliUsageException("Configuration must not be null.");
-            try { configuration.Validation.Categories.PerformanceTesting.ValidateSupportedWorkload(); }
+            try
+            {
+                configuration.TestExecution.ValidateSupportedSettings(configuration.Server.TimeoutMs, configuration.Execution?.TimeoutSeconds);
+                configuration.Validation.Categories.PerformanceTesting.ValidateSupportedWorkload();
+            }
             catch (NotSupportedException exception) { throw new CliUsageException(exception.Message); }
             VisitEffectiveConfigurationSettings(configuration, (location, setting) =>
             {

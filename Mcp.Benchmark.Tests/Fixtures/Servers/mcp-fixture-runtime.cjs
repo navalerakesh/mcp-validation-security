@@ -466,6 +466,18 @@ function validateToolCall(profile, request) {
   return null;
 }
 
+function createMethodAudit(args) {
+  const index = args.indexOf("--audit-methods");
+  if (index < 0) return () => {};
+  const file = args[index + 1];
+  if (!file || !require("node:path").isAbsolute(file)) throw new Error("Fixture audit requires an absolute output path.");
+  let recorded = 0;
+  return method => {
+    if (++recorded > 256 || typeof method !== "string" || method.length > 128) throw new Error("Fixture method audit budget exceeded.");
+    require("node:fs").appendFileSync(file, `${JSON.stringify({ method })}\n`, { mode: 0o600 });
+  };
+}
+
 function startFixtureServer(profileName, observeMethod = () => {}, shouldRespond = () => true, transformResponse = response => response, configureProfile = () => {}) {
   const writeResponse = response => writeWireResponse(transformResponse(response));
   const profiles = createProfiles();
@@ -658,7 +670,7 @@ function startFixtureServer(profileName, observeMethod = () => {}, shouldRespond
   });
 }
 
-module.exports = { startFixtureServer };
+module.exports = { startFixtureServer, createMethodAudit };
 
 if (require.main === module) {
   const profileName = process.argv[2] || "compliant";

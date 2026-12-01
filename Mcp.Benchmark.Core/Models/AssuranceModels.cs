@@ -241,6 +241,9 @@ public sealed class CertificateEligibilityAssessment
 
 public sealed class AssuranceAssessmentSet
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeAssessment? NativeAssessment { get; init; }
+
     public CoreConformanceAssessment CoreConformance { get; init; } = new();
 
     public SecurityAssuranceAssessment SecurityAssurance { get; init; } = new();

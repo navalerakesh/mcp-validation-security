@@ -317,6 +317,7 @@ public class ValidationResult
                 AssessmentScopeSha256 = Run.AssessmentScopeSha256,
                 ExecutionMode = Run.ExecutionMode,
                 PlannedChecks = Run.PlannedChecks.ToArray(),
+                NativeScopeInventory = Run.NativeScopeInventory?.ToArray(),
                 ApplicabilityContext = Run.ApplicabilityContext,
                 InitializationHandshake = SanitizeInitializationHandshake(InitializationHandshake),
                 CapabilitySnapshot = SanitizeCapabilitySnapshot(CapabilitySnapshot),

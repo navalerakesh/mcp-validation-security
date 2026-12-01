@@ -332,6 +332,14 @@ This resource interface follows the dated [MCP 2025-11-25 resource contract](htt
 
 ## Security Behavior
 
+The unreleased `native` assurance profile is available only through an
+operator-approved exact HTTPS context with explicit Standard/Elevated admission.
+The wrapper checks the CLI's declared native contract capability before consuming
+that context. It never accepts a caller-selected execution mode; reviewed native
+STDIO runs use the CLI directly. Native status/revision and missing/excluded scope
+counts remain separate from full conformance, security and certificate facts.
+See the [native contract](../docs/AssessmentIntegration.md#native-selected-scope-diagnostics).
+
 - Authentication tokens are passed to the CLI through `MCPVAL_TOKEN`; temporary config contains only an environment `tokenRef`, never the token value or a command-line argument.
 - Temporary config and artifact directories are removed after each tool execution.
 - SDK cancellation propagates to the owned CLI process. CLI output is bounded; graceful wrapper shutdown waits for active CLI cleanup. POSIX runs require observed process-group exit. Windows uses the matching CLI's internal Job Object supervisor with creation-time ownership and explicit resume admission; incompatible CLIs fail with upgrade guidance rather than falling back to taskkill or signals. Cleanup requires a zero-active-process receipt and supervisor exit. These mechanisms are process hygiene, not a sandbox. Windows-native acceptance remains pending the dedicated CI gate.

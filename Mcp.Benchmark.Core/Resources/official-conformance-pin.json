@@ -18,6 +18,13 @@
       "codeSha256": "ad482801a501a1e82ac3610a4de0bce287e4906d1bc8b35021ddd774d5f2c42e",
       "manifestSha256": "21fd05064baec8d1cdcd5860395660cec91688f59635754234e8e584f689435b",
       "dependencyLockSha256": "c26e5e65fe71e52c3a23a3e10f2022aadbf1d1822d37a163279580377d9e630a"
+    },
+    {
+      "id": "mcpval.pinned-http-conformance",
+      "revision": "1.0.3",
+      "codeSha256": "ad482801a501a1e82ac3610a4de0bce287e4906d1bc8b35021ddd774d5f2c42e",
+      "manifestSha256": "03ab0a1bfa1aaaf51d8aa57dbf66e810d0373139c09fd023463a878b3250e543",
+      "dependencyLockSha256": "4cc253ffcaeb018b9b203cf292f717d153e40ccfe0b13a4b50853b8abf189b72"
     }
   ],
   "requirementSet": {

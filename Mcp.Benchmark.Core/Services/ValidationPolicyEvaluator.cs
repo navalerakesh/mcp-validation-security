@@ -324,26 +324,27 @@ public static class ValidationPolicyEvaluator
             claim.Applicability == AssuranceApplicability.Applicable &&
             claim.Outcome is not (AssuranceClaimOutcome.Satisfied or AssuranceClaimOutcome.NotApplicable)).ToArray();
         var selectedClaims = nonSuccessClaims.Where(claim => !IsOutsideSelectedScope(result.Assurance, claim)).ToArray();
+        var nativeScope = result.Assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Native.ProfileId;
         if (!selectedClaims.Any(claim => claim.Dimension is AssuranceDimension.CoreProtocol or AssuranceDimension.CapabilityContract or AssuranceDimension.ExternalConformance)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.CORE",
             AssuranceDimension.CoreProtocol,
             result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Nonconformant,
-            result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Incomplete,
             $"Core conformance is {result.Assurance.Assessments.CoreConformance.Status}.");
         if (!selectedClaims.Any(claim => claim.Dimension == AssuranceDimension.Security)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.SECURITY",
             AssuranceDimension.Security,
             result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.IssuesFound,
-            result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.Incomplete,
             $"Security assurance is {result.Assurance.Assessments.SecurityAssurance.Status}.");
         if (!selectedClaims.Any(claim => claim.Dimension == AssuranceDimension.Operations)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.OPERATIONS",
             AssuranceDimension.Operations,
             result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.NotReady,
-            result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.Incomplete,
             $"Operational readiness is {result.Assurance.Assessments.OperationalReadiness.Status}.");
 
         foreach (var claim in nonSuccessClaims)
@@ -463,6 +464,18 @@ public static class ValidationPolicyEvaluator
     {
         ArgumentNullException.ThrowIfNull(assurance);
         ArgumentNullException.ThrowIfNull(claim);
+        if (assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Native.ProfileId)
+        {
+            if (claim.Outcome is AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error) return false;
+            if (claim.Dimension is AssuranceDimension.Extension or AssuranceDimension.ClientCompatibility or
+                AssuranceDimension.ExternalConformance or AssuranceDimension.ControlledApplication)
+                return !(claim.Dimension == AssuranceDimension.Extension &&
+                    assurance.RequiredExtensionIds?.Contains(claim.Subject, StringComparer.Ordinal) == true);
+            return claim.Authority == AssuranceAuthority.ProviderPolicy && claim.Outcome == AssuranceClaimOutcome.Incomplete &&
+                assurance.Assessments.NativeAssessment is { } native &&
+                native.ExcludedScopes.Concat(native.RequiredScopes.Where(scope => scope.Outcome == ValidationOutcome.NotApplicable))
+                    .Any(scope => scope.EvidenceIds.Intersect(claim.EvidenceIds, StringComparer.Ordinal).Any());
+        }
         return assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Comprehensive.ProfileId &&
         (claim.Dimension == AssuranceDimension.ExternalConformance && claim.RequirementLevel == AssuranceRequirementLevel.May &&
             claim.Authority is AssuranceAuthority.OfficialConformance or AssuranceAuthority.ProviderPolicy ||

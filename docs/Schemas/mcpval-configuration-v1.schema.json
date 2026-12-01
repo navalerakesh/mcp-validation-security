@@ -884,7 +884,10 @@
                   "type": "integer"
                 },
                 "LoadTestDurationSeconds": {
-                  "type": ["integer", "null"],
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "minimum": 1,
                   "maximum": 3600,
                   "default": null,
@@ -895,7 +898,6 @@
                 },
                 "CustomScenarios": {
                   "type": "array",
-                  "maxItems": 0,
                   "items": {
                     "type": "object",
                     "properties": {
@@ -933,7 +935,8 @@
                         "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/Parameters"
                       }
                     }
-                  }
+                  },
+                  "maxItems": 0
                 }
               },
               "additionalProperties": false,
@@ -1553,7 +1556,8 @@
       "type": "object",
       "properties": {
         "ContinueOnFailure": {
-          "type": "boolean"
+          "type": "boolean",
+          "const": true
         },
         "EnableParallelExecution": {
           "type": "boolean"
@@ -1562,49 +1566,62 @@
           "type": "integer"
         },
         "DefaultTestTimeoutMs": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "description": "Legacy timeout mirror, not an independent timeout. Configure server.TimeoutMs or execution.timeoutSeconds."
         },
         "GlobalTimeoutMinutes": {
           "type": "integer"
         },
         "RetryAttempts": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         },
         "RetryDelayMs": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
         },
         "RandomizeExecutionOrder": {
-          "type": "boolean"
+          "type": "boolean",
+          "const": false
         },
         "IncludeCategories": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 0
         },
         "ExcludeCategories": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 0
         },
         "CustomFilters": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 0
         },
         "EnableProgressReporting": {
-          "type": "boolean"
+          "type": "boolean",
+          "const": true
         },
         "CaptureSnapshots": {
-          "type": "boolean"
+          "type": "boolean",
+          "const": false
         },
         "EnvironmentVariables": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "maxProperties": 0
         }
       },
       "additionalProperties": false,

@@ -274,7 +274,11 @@ public class ConsoleOutputService : IConsoleOutputService
         WriteInfo($"Format: {format.ToUpper()}");
         WriteInfo($"Validation ID: {validationResult.ValidationId}");
         WriteInfo($"Server: {validationResult.ServerConfig.Endpoint}");
-        WriteInfo($"Certificate Eligibility: {validationResult.Assurance.CertificateEligibility.Status}");
+        WriteInfo(validationResult.Assurance.Profile.CertificateEligible
+            ? $"Certificate Eligibility: {validationResult.Assurance.CertificateEligibility.Status}"
+            : "Certificate Outcome: this profile does not issue certificates.");
+        if (validationResult.Assurance.Assessments.NativeAssessment is { } native)
+            WriteInfo($"Native Assessment: {native.Status} ({native.Revision}); selected-scope diagnostics, not official conformance.");
         WriteInfo($"Core Conformance: {validationResult.Assurance.Assessments.CoreConformance.Status}");
         WriteInfo($"Security Assurance: {validationResult.Assurance.Assessments.SecurityAssurance.Status}");
         WriteInfo($"Operational Readiness: {validationResult.Assurance.Assessments.OperationalReadiness.Status}");

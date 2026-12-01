@@ -96,6 +96,82 @@ test("Actual active CLI run preserves the STDIO session after notification obser
   }
 });
 
+for (const variant of ["positive", "modern", "failure", "missing"] as const) {
+  test(`Actual native CLI contract without official inputs: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built CLI is required.");
+    const root = await mkdtemp(join(tmpdir(), "mcpval-native-"));
+    try {
+      const fixture = variant === "failure" ? "mcp-fixture-partial.cjs" :
+        variant === "modern" ? "mcp-fixture-modern.cjs" : "mcp-fixture-compliant.cjs";
+      for (const file of [fixture, "mcp-fixture-runtime.cjs"])
+        await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+      const audit = join(root, "methods.jsonl");
+      const server = `${JSON.stringify(process.execPath)} ${fixture} --audit-methods ${JSON.stringify(audit)}`;
+      const configFile = join(root, "config.json");
+      await writeFile(configFile, JSON.stringify({
+        validation: { categories: { protocol: { testJsonRpcCompliance: variant !== "missing" } } },
+        testExecution: { globalTimeoutMinutes: 1 },
+      }));
+      let exitCode = 0;
+      let diagnostics = "";
+      try {
+        await promisify(execFile)(cli, ["validate", "--server", server, "--config", configFile,
+          "--assurance", "native", "--mode", "standard", "--access", "public",
+          "--protocol-era", variant === "modern" ? "modern" : "legacy",
+          "--mcpspec", variant === "modern" ? "2026-07-28" : "2025-11-25",
+          "--max-requests", "1000", "--max-concurrency", "2", "--timeout", "10",
+          "--output", join(root, "reports")], { cwd: root, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      } catch (error) {
+        const code = record(error).code;
+        assert.ok(typeof code === "number", "Execution must produce a numeric CLI exit, not a harness timeout.");
+        exitCode = code;
+        const stderr = record(error).stderr, stdout = record(error).stdout;
+        diagnostics = [stderr, stdout].filter(value => typeof value === "string").join("\n");
+      }
+      assert.equal(exitCode, variant === "failure" ? 1 : variant === "missing" ? 2 : 0, diagnostics);
+      const bundleNames = await readdir(join(root, "reports"));
+      assert.equal(bundleNames.length, 1);
+      const bundle = join(root, "reports", bundleNames[0]);
+      const resultName = (await readdir(bundle)).find(name => name.endsWith("-result.json"));
+      assert.ok(resultName);
+      const result = record(JSON.parse(await readFile(join(bundle, resultName), "utf8")));
+      const assurance = record(result.assurance), assessments = record(assurance.assessments);
+      const native = record(assessments.nativeAssessment);
+      assert.equal(native.name, "mcpval.native-selected-scope");
+      assert.equal(native.revision, "1.0.0");
+      assert.equal(native.status, variant === "failure" ? "issuesFound" : variant === "missing" ? "incomplete" : "satisfied");
+      assert.equal(record(assurance.profile).certificateEligible, false);
+      assert.notEqual(record(assurance.certificateEligibility).status, "eligible");
+      assert.notEqual(record(assessments.externalConformance).verificationStatus, "verified");
+      assert.ok(Array.isArray(native.requiredScopes) && native.requiredScopes.length >= 4);
+      for (const [suffix, schemaVersion] of [["-audit.json", "2.7.0"], ["-profile-summary.json", "2.2.0"]]) {
+        const artifactName = (await readdir(bundle)).find(name => name.endsWith(suffix));
+        assert.ok(artifactName, `Missing native companion artifact ${suffix}`);
+        const artifact = record(JSON.parse(await readFile(join(bundle, artifactName), "utf8")));
+        assert.equal(artifact.documentSchemaVersion, schemaVersion);
+        assert.equal(artifact.nativeAssessmentStatus, native.status);
+        assert.equal(artifact.nativeAssessmentRevision, native.revision);
+      }
+      if (variant === "positive" || variant === "modern") {
+        assert.equal(record(assessments.coreConformance).status, "incomplete");
+        assert.deepEqual(native.missingScopes, []);
+        const observed = (await readFile(audit, "utf8")).trim().split("\n").map(line => record(JSON.parse(line)).method);
+        for (const method of ["tools/list", "tools/call", "resources/read", "prompts/get"])
+          assert.ok(observed.includes(method), `Native positive control did not execute ${method}.`);
+        if (variant === "modern") {
+          assert.ok(observed.includes("server/discover"));
+          assert.ok(!observed.includes("initialize"), "Modern qualification must not silently use legacy initialization.");
+        }
+      } else if (variant === "missing") {
+        assert.ok(Array.isArray(native.missingScopes) && native.missingScopes.some(item => record(item).scope === "json-rpc"));
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 test("Actual CLI help uses the execution command surface without reading config or launching targets", async () => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
@@ -321,6 +397,14 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     assert.equal(result.documentType, "mcpval.assurance-result");
     assert.equal(result.documentSchemaVersion, "3.9.0");
     assert.match(String(record(result.run).assessmentScopeSha256), /^[a-f0-9]{64}$/);
+    const policy = record(result.policyDecision);
+    assert.equal(typeof policy.passed, "boolean");
+    assert.ok(Array.isArray(response.content));
+    const text = response.content.map(record).filter(item => item.type === "text").map(item => String(item.text)).join("\n");
+    assert.ok(text.includes(`Policy Disposition: ${policy.passed ? "passed" : "failed"}`),
+      "Text must use the actual serialized policyDecision, not an invented model-property name.");
+    const evidence = record(record(result.assurance).evidenceSummary);
+    assert.ok(text.includes(`Baseline Declarations: ${evidence.covered}/${evidence.applicableDeclarations} applicable covered; ${evidence.totalDeclarations} total`));
     assert.equal(record(result.run).executionMode, "safe");
     assert.equal(record(result.serverConfig).protocolEra, "legacy");
     const tools = record(record(result.measurements).toolValidation);

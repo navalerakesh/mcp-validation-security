@@ -188,6 +188,14 @@ internal sealed class ValidationHtmlReportDocumentFactory
         if (result.Run.TerminationOutcome != ValidationOutcome.Succeeded) return "Execution not completed; assessment is limited";
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Inventory.ProfileId)
             return "Inventory assessment evidence";
+        if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+            return result.Assurance.Assessments.NativeAssessment?.Status switch
+            {
+                NativeAssessmentStatus.Satisfied when AssuranceExitCodeMapper.Map(result) == AssuranceExitCodeMapper.Satisfied => "Native selected-scope diagnostics satisfied",
+                NativeAssessmentStatus.Satisfied when result.PolicyOutcome is { Passed: false } => "Native diagnostics complete; policy requirements not met",
+                NativeAssessmentStatus.IssuesFound => "Native selected-scope diagnostics found issues",
+                _ => "Native selected-scope assessment is incomplete"
+            };
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId)
             return AssuranceExitCodeMapper.Map(result) switch
             {
@@ -219,6 +227,10 @@ internal sealed class ValidationHtmlReportDocumentFactory
 
     private static string BuildDecisionReason(ValidationResult result)
     {
+        if (!IsInterrupted(result) && result.Assurance.Assessments.NativeAssessment is { } native)
+            return native.Status == NativeAssessmentStatus.Incomplete ? native.Reason
+                : result.PolicyOutcome is { Passed: false } nativePolicy ? nativePolicy.Reasons.FirstOrDefault() ?? nativePolicy.Summary
+                : NativeAssessmentPresentation.Summary(native);
         if ((result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId ||
              result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Ci.ProfileId) &&
             AssuranceExitCodeMapper.Map(result) == AssuranceExitCodeMapper.Satisfied)
@@ -243,6 +255,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
 
     private static string BuildScopeLimit(ValidationResult result)
     {
+        if (result.Assurance.Assessments.NativeAssessment is { } native)
+            return $"{NativeAssessment.ScopeLimitation} {native.MissingScopes.Count} missing scope(s); {native.ExcludedScopes.Count} explicitly excluded scope(s), without pass credit.";
         var baseline = result.Evidence.Coverage.Where(ValidationEvidenceLaneClassifier.IsBaseline).ToArray();
         if (baseline.Length == 0)
             return result.Evidence.Coverage.Count == 0
@@ -273,7 +287,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         {
             new() { Label = "Execution", Value = result.Run.TerminationOutcome == ValidationOutcome.Succeeded
                 ? "Completed" : ReportContextFormatter.FormatRunTermination(result.Run.TerminationOutcome) },
-            new() { Label = "Assurance", Value = $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}" },
+            new() { Label = "Assurance", Value = (result.Assurance.Assessments.NativeAssessment is { } native ? $"Native: {native.Status}; " : "") +
+                $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}" },
             new() { Label = "Policy disposition", Value = result.PolicyOutcome is { } policy ? policy.Passed ? "Passed" : "Failed" : "Not evaluated" },
             new() { Label = "Certificate", Value = result.Assurance.Profile.CertificateEligible
                 ? $"Eligibility: {result.Assurance.CertificateEligibility.Status}; issuance is not established by this report"

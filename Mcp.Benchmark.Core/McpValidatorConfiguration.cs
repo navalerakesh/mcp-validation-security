@@ -86,6 +86,7 @@ public class McpValidatorConfiguration
         };
         var clone = JsonSerializer.Deserialize<McpValidatorConfiguration>(JsonSerializer.Serialize(redacted))
             ?? throw new InvalidOperationException("Unable to clone validator configuration.");
+        clone.TestExecution?.EnvironmentVariables?.Clear();
         foreach (var scenario in clone.Validation?.Categories?.ToolTesting?.CustomScenarios ?? [])
         {
             if (scenario == null) continue;

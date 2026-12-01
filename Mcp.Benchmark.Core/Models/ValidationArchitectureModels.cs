@@ -240,6 +240,9 @@ public sealed class ValidationRunDocument
 
     public IReadOnlyList<string> PlannedChecks { get; set; } = Array.Empty<string>();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<NativeScopeIdentity>? NativeScopeInventory { get; set; }
+
     public ValidationApplicabilityContext? ApplicabilityContext { get; set; }
 
     public TransportResult<InitializeResult>? InitializationHandshake { get; set; }

@@ -44,6 +44,13 @@
         "assessmentScopeSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
         "executionMode": { "enum": ["safe", "standard", "elevated"] },
         "plannedChecks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "nativeScopeInventory": {
+          "type": "array", "items": {
+            "type": "object", "required": ["layerId", "scope"],
+            "properties": { "layerId": { "type": "string", "minLength": 1 }, "scope": { "type": "string", "minLength": 1 } },
+            "additionalProperties": false
+          }
+        },
         "operationalMetrics": {
           "oneOf": [
             { "type": "null" },
@@ -632,7 +639,7 @@
       "type": "object",
       "required": ["profileId", "revision", "minimumExecutionMode", "minimumEvidenceCoverageRatio", "minimumEvidenceConfidenceRatio", "minimumRepeatedRunConsistency", "requiresOfficialConformance", "requiresSignedAttestation", "requiresRepeatedRuns", "certificateEligible"],
       "properties": {
-        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider"] },
+        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider", "native"] },
         "revision": { "type": "string", "minLength": 1 },
         "minimumExecutionMode": { "enum": ["safe", "standard", "elevated"] },
         "minimumEvidenceCoverageRatio": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -680,12 +687,41 @@
       "type": "object",
       "required": ["coreConformance", "securityAssurance", "operationalReadiness", "extensionReadiness", "clientCompatibility", "externalConformance"],
       "properties": {
+        "nativeAssessment": { "$ref": "#/$defs/nativeAssessment" },
         "coreConformance": { "$ref": "#/$defs/coreConformanceAssessment" },
         "securityAssurance": { "$ref": "#/$defs/securityAssuranceAssessment" },
         "operationalReadiness": { "$ref": "#/$defs/operationalReadinessAssessment" },
         "extensionReadiness": { "type": "array", "items": { "$ref": "#/$defs/extensionAssuranceAssessment" } },
         "clientCompatibility": { "type": "array", "items": { "$ref": "#/$defs/clientCompatibilityAssuranceAssessment" } },
         "externalConformance": { "$ref": "#/$defs/externalConformanceAssuranceAssessment" }
+      },
+      "additionalProperties": false
+    },
+    "nativeAssessment": {
+      "type": "object",
+      "required": ["name", "revision", "status", "reason", "requiredScopes", "observedScopes", "missingScopes", "excludedScopes"],
+      "properties": {
+        "name": { "const": "mcpval.native-selected-scope" },
+        "revision": { "const": "1.0.0" },
+        "status": { "enum": ["satisfied", "issuesFound", "incomplete"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "requiredScopes": { "type": "array", "items": { "$ref": "#/$defs/nativeScopeEvidence" } },
+        "observedScopes": { "type": "array", "items": { "$ref": "#/$defs/nativeScopeEvidence" } },
+        "missingScopes": { "type": "array", "items": { "$ref": "#/$defs/nativeScopeEvidence" } },
+        "excludedScopes": { "type": "array", "items": { "$ref": "#/$defs/nativeScopeEvidence" } }
+      },
+      "additionalProperties": false
+    },
+    "nativeScopeEvidence": {
+      "type": "object",
+      "required": ["layerId", "scope", "outcome", "reason", "configuredChecks", "evidenceIds"],
+      "properties": {
+        "layerId": { "type": "string", "minLength": 1 },
+        "scope": { "type": "string", "minLength": 1 },
+        "outcome": { "$ref": "#/$defs/validationOutcome" },
+        "reason": { "type": "string", "minLength": 1 },
+        "configuredChecks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "evidenceIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       },
       "additionalProperties": false
     },
@@ -769,7 +805,7 @@
       "required": ["status", "profileId", "reasons", "evidenceCoverageRatio", "evidenceConfidenceRatio"],
       "properties": {
         "status": { "enum": ["eligible", "ineligible", "reviewRequired"] },
-        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider"] },
+        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider", "native"] },
         "reasons": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "evidenceCoverageRatio": { "type": "number", "minimum": 0, "maximum": 1 },
         "evidenceConfidenceRatio": { "type": "number", "minimum": 0, "maximum": 1 }
@@ -815,7 +851,7 @@
       "properties": {
         "baselineValidationId": { "type": "string", "minLength": 1 },
         "baselineDocumentSchemaVersion": { "type": "string", "pattern": "^[23]\\.[0-9]+\\.[0-9]+$" },
-        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider"] },
+        "profileId": { "enum": ["comprehensive", "inventory", "ci", "provider", "native"] },
         "profileRevision": { "type": "string", "minLength": 1 },
         "coreConformanceBefore": { "enum": ["conformant", "nonconformant", "incomplete"] },
         "coreConformanceAfter": { "enum": ["conformant", "nonconformant", "incomplete"] },

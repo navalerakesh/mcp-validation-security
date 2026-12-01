@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Added
+
+- Opt-in `native` selected-scope assessment contract 1.0.0 with explicit
+  Standard/Elevated admission, recorded required/observed/missing/excluded scope,
+  and independent full-conformance/security outcomes. This profile never issues
+  certificates or substitutes for official conformance.
+
 ### Fixed
 
 - Preserve extension read availability, authentication, cancellation and admission
@@ -25,8 +32,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
   consistently in summary totals.
 - Apply configured HTTP discovery retries/backoff without replaying initialization
   or content/effectful operations; cancellation and shared budgets remain binding.
-- Update the wrapper's SDK-compatible `cross-spawn` dependency to resolve
-  GHSA-ghv9-86vm-4v8m without enabling shell or batch-file target execution.
+- Update the wrapper and pinned conformance companion's SDK-compatible
+  `cross-spawn` dependency to resolve GHSA-ghv9-86vm-4v8m without enabling shell
+  or batch-file target execution. Adapter 1.0.3 registers its new manifest/lock
+  identity without relabeling historical evidence.
 - Retain typed wrapper rejection causes for oversized, malformed, missing,
   ambiguous and unsupported canonical results while preserving nonzero CLI exits
   and temporary-artifact cleanup.
@@ -37,6 +46,12 @@ The format is based on Keep a Changelog, and this project follows semantic versi
   explicit and cannot establish normative conformance.
 - Require same-source report quality before release reservation and verify the
   full decision, reason and scope limitation on the first PDF page.
+- Reject unsupported non-default execution controls before target work and strip
+  private legacy execution-environment values from persisted clones.
+- Preserve native facts across console, wrapper, human/machine reports, audit
+  and client summaries; do not rewrite legitimate `schema` identifiers in SARIF.
+- Use the actual canonical `policyDecision` field in wrapper summaries, with
+  installed-CLI integration coverage rather than fixture-only property guesses.
 
 ## 3.2.0 - 2026-11-30
 

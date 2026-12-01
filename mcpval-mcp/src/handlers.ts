@@ -33,6 +33,8 @@ const untrustedContentMetadata = {
  */
 export async function handleValidate(input: ValidateInput, signal?: AbortSignal): Promise<ToolExecutionResult> {
   if (input.contextId !== undefined) return handleApprovedValidation(input, signal);
+  if (input.assurance === "native") return commandError("validate", "NATIVE_APPROVED_CONTEXT_REQUIRED",
+    "Native assessment requires an operator-approved context with explicit Standard or Elevated admission. Agent-controlled execution mode is not accepted.", 64);
   const targetPolicyFailure = enforceTargetPolicy(input.server);
   if (targetPolicyFailure) return targetPolicyFailure;
   const credential = resolveCredential(input, config.credentialAliases);
@@ -466,7 +468,7 @@ function recordedCount(value: unknown): string {
 
 function formatValidationResult(json: Record<string, unknown>, exitCode: number): string {
   const run = objectFields(json.run);
-  const policy = objectFields(json.policyOutcome);
+  const policy = objectFields(json.policyDecision);
   const lines = [
     `Execution: ${recordedText(run?.terminationOutcome)}`,
     `CLI Exit: ${exitCode}`,
@@ -479,6 +481,7 @@ function formatValidationResult(json: Record<string, unknown>, exitCode: number)
   const core = objectFields(assessments?.coreConformance);
   const security = objectFields(assessments?.securityAssurance);
   const operations = objectFields(assessments?.operationalReadiness);
+  const native = objectFields(assessments?.nativeAssessment);
   const certificate = objectFields(assurance?.certificateEligibility);
   const evidence = objectFields(assurance?.evidenceSummary);
   const recommendations = json.recommendations;
@@ -496,6 +499,11 @@ function formatValidationResult(json: Record<string, unknown>, exitCode: number)
     lines.push(`Core Conformance: ${recordedText(core?.status)}`);
     lines.push(`Security Assurance: ${recordedText(security?.status)}`);
     lines.push(`Operational Readiness: ${recordedText(operations?.status)}`);
+    if (native) {
+      lines.push(`Native Assessment: ${recordedText(native.status)} (${recordedText(native.name)} / ${recordedText(native.revision)})`);
+      lines.push(`Native Reason: ${recordedText(native.reason)}`);
+      lines.push(`Native Scope: ${recordedCount(Array.isArray(native.requiredScopes) ? native.requiredScopes.length : undefined)} required; ${recordedCount(Array.isArray(native.missingScopes) ? native.missingScopes.length : undefined)} missing; ${recordedCount(Array.isArray(native.excludedScopes) ? native.excludedScopes.length : undefined)} excluded, without pass credit`);
+    }
     lines.push(`Evidence Coverage: ${formatRatio(evidence?.evidenceCoverageRatio)}`);
     lines.push(`Baseline Declarations: ${recordedCount(evidence?.covered)}/${recordedCount(evidence?.applicableDeclarations)} applicable covered; ${recordedCount(evidence?.totalDeclarations)} total`);
     lines.push(`Evidence Confidence: ${formatRatio(evidence?.evidenceConfidenceRatio)}`);

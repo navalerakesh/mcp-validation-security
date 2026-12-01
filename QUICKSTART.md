@@ -39,6 +39,12 @@ mcpval validate \
 
 Host-specific compatibility interpretation is included by default. Add `--client-profile` only when you want to narrow the report to a smaller documented host subset.
 
+For an explicitly authorized active diagnostic run without official-conformance
+or certificate inputs, the unreleased native contract adds
+`--assurance native --mode standard`. Check `mcpval config-schema --commands`
+first. Read [native scope and limits](docs/AssessmentIntegration.md#native-selected-scope-diagnostics);
+native satisfaction is not full MCP conformance or security certification.
+
 ```bash
 mcpval validate \
   --server https://example.test/mcp \

@@ -16,6 +16,23 @@ public sealed class BoundedArtifactReaderTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"mcpval-artifact-reader-{Guid.NewGuid():N}");
 
     [Theory]
+    [InlineData("RandomizeExecutionOrder", "true")]
+    [InlineData("IncludeCategories", "[\"private-canary\"]")]
+    [InlineData("EnvironmentVariables", "{\"TOKEN\":\"private-canary\"}")]
+    public async Task ConfigurationReader_ShouldRejectUnsupportedControlsWithoutEchoingTheirValues(string property, string value)
+    {
+        Directory.CreateDirectory(_root);
+        var file = new FileInfo(Path.Combine(_root, "unsupported-configuration.json"));
+        await File.WriteAllTextAsync(file.FullName, "{\"testExecution\":{\"" + property + "\":" + value + "}}");
+        var schema = JsonSchema.FromText(BoundedArtifactReader.CreateConfigurationSchema().ToJsonString());
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(file.FullName));
+        schema.Evaluate(document.RootElement).IsValid.Should().BeFalse();
+        var read = () => BoundedArtifactReader.ReadConfigurationAsync(file);
+        var exception = (await read.Should().ThrowAsync<CliUsageException>()).Which;
+        exception.Message.Should().Contain(property).And.NotContain("private-canary");
+    }
+
+    [Theory]
     [InlineData("valid")]
     [InlineData("tampered")]
     [InlineData("wrong-run")]

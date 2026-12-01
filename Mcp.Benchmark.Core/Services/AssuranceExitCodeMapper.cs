@@ -16,12 +16,16 @@ public static class AssuranceExitCodeMapper
     public static int Map(ValidationResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        if (result.OverallStatus == ValidationStatus.Cancelled) return TimeoutOrCancellation;
+        if (result.OverallStatus == ValidationStatus.Cancelled || result.Run.TerminationOutcome == ValidationOutcome.Cancelled)
+            return TimeoutOrCancellation;
         if (IsTargetUnavailable(result)) return TargetUnavailable;
         if (result.Run.TerminationOutcome == ValidationOutcome.Error) return RuntimeIntegrityFailure;
         if (result.OverallStatus == ValidationStatus.Error && result.CriticalErrors.Count > 0)
             return RuntimeIntegrityFailure;
         var exitCode = Map(result.Assurance, result.PolicyOutcome);
+        if (exitCode == Satisfied && result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId &&
+            !NativeAssessmentEvaluator.HasBootstrapEvidence(result))
+            return Incomplete;
         return exitCode == Satisfied && result.Run.TerminationOutcome != ValidationOutcome.Succeeded
             ? Incomplete
             : exitCode;
@@ -30,6 +34,19 @@ public static class AssuranceExitCodeMapper
     public static int Map(AssuranceEvaluation assurance, ValidationPolicyOutcome? policyOutcome)
     {
         ArgumentNullException.ThrowIfNull(assurance);
+
+        if (assurance.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+        {
+            if (policyOutcome is { Passed: false }) return Failed;
+            return assurance.Assessments.NativeAssessment?.Status switch
+            {
+                NativeAssessmentStatus.Satisfied when assurance.Assessments.NativeAssessment is { } native &&
+                    assurance.Profile.Revision == NativeAssessment.ContractRevision &&
+                    NativeAssessmentEvaluator.HasCompleteContract(native) => Satisfied,
+                NativeAssessmentStatus.IssuesFound => Failed,
+                _ => Incomplete
+            };
+        }
 
         if (string.Equals(assurance.Profile.ProfileId, "provider", StringComparison.Ordinal))
         {

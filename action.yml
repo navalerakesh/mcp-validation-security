@@ -36,7 +36,7 @@ inputs:
     required: false
     default: balanced
   assurance:
-    description: Assurance profile (inventory, ci, comprehensive, provider). Active comprehensive requires admitted mode, conformance-results, identity-baseline and validation-id.
+    description: Assurance profile (inventory, ci, comprehensive, provider, native). Native requires explicit standard/elevated mode and is non-certifying. Active comprehensive requires admitted mode, conformance-results, identity-baseline and validation-id.
     required: false
     default: inventory
   max-concurrency:

@@ -305,6 +305,16 @@ internal sealed class ValidationHtmlReportComposer
         var assurance = document.Result.Assurance;
         sb.AppendLine("      <section class=\"assessment-section\" id=\"evidence-and-actions\" aria-labelledby=\"evidence-and-actions-title\">");
         sb.AppendLine($"        <details class=\"report-section\" open>{RenderDisclosureSummary("Coverage", headingId: "evidence-and-actions-title")}");
+        if (assurance.Assessments.NativeAssessment is { } native)
+        {
+            sb.AppendLine($"<p>{Encode(NativeAssessmentPresentation.Summary(native))}</p>");
+            sb.AppendLine($"<p>{Encode(NativeAssessment.ScopeLimitation)}</p>");
+            sb.AppendLine($"<details class=\"assessment-reference\">{RenderDisclosureSummary("Native required, observed, missing and excluded scope")}");
+            sb.AppendLine("<table class=\"data-table\"><caption>Native selected-scope evidence</caption><thead><tr><th scope=\"col\">Disposition</th><th scope=\"col\">Scope</th><th scope=\"col\">Outcome</th><th scope=\"col\">Reason and evidence</th></tr></thead><tbody>");
+            foreach (var (disposition, scope) in NativeAssessmentPresentation.Scopes(native))
+                sb.AppendLine($"<tr><td>{Encode(disposition)}</td><td><code>{Encode(scope.LayerId)} / {Encode(scope.Scope)}</code></td><td>{Encode(scope.Outcome.ToString())}</td><td>{Encode(scope.Reason)}<br>Configured checks: {Encode(string.Join(", ", scope.ConfiguredChecks))}<br>Evidence: {Encode(string.Join(", ", scope.EvidenceIds))}</td></tr>");
+            sb.AppendLine("</tbody></table></details>");
+        }
         sb.AppendLine($"        <p>Core required claims: {assurance.Assessments.CoreConformance.SatisfiedRequiredClaims} satisfied of {assurance.Assessments.CoreConformance.RequiredClaims} recorded.</p>");
         sb.AppendLine($"        <p>Baseline coverage declarations: {assurance.EvidenceSummary.Covered} covered of {assurance.EvidenceSummary.ApplicableDeclarations} applicable; {assurance.EvidenceSummary.TotalDeclarations} total.</p>");
         sb.AppendLine(RenderDomainEvidenceMatrix(document.DomainSummaries));

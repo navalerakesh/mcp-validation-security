@@ -12,6 +12,11 @@ public static class ComprehensiveAssessmentRequirements
         var errors = new List<string>();
         try { configuration.Validation?.Categories?.PerformanceTesting?.ValidateSupportedWorkload(); }
         catch (NotSupportedException exception) { errors.Add(exception.Message); }
+        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId &&
+            (!planningOnly || describeExecutionRequirements) &&
+            (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
+             configuration.Execution.Mode < AssuranceProfileCatalog.Native.MinimumExecutionMode))
+            errors.Add("Native assessment requires explicit standard or elevated execution admission. No execution permission is granted by selecting this profile.");
         if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId ||
             (planningOnly && !describeExecutionRequirements)) return errors;
         if (configuration.Execution?.DryRun == true && !planningOnly)

@@ -25,6 +25,7 @@ public sealed class OfficialConformanceEvidenceImporterTests
     [Theory]
     [InlineData("1.0.1")]
     [InlineData("1.0.2")]
+    [InlineData("1.0.3")]
     public void AdaptedEvidence_WithExactTrustedAdapter_ShouldVerifyCompleteBoundEvidence(string revision)
     {
         var node = CreateAdaptedDocumentNode();
@@ -38,6 +39,22 @@ public sealed class OfficialConformanceEvidenceImporterTests
         imported.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Verified);
         imported.Assessment.CreditedPassed.Should().Be(OfficialConformanceContract.RequiredServerScenarios.Count);
         imported.Assessment.Adapter.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void AdaptedEvidence_NewRevisionWithHistoricalDependencyLock_ShouldNotEarnVerifiedCredit()
+    {
+        var node = CreateAdaptedDocumentNode();
+        var current = OfficialConformanceContract.ExecutionAdapters.Single(item => item.Revision == "1.0.3");
+        var historical = OfficialConformanceContract.ExecutionAdapters.Single(item => item.Revision == "1.0.2");
+        node["adapter"]!["id"] = current.Id;
+        node["adapter"]!["revision"] = current.Revision;
+        node["adapter"]!["codeSha256"] = current.CodeSha256;
+        node["adapter"]!["manifestSha256"] = current.ManifestSha256;
+        node["adapter"]!["dependencyLockSha256"] = historical.DependencyLockSha256;
+        var imported = _importer.Import(node.ToJsonString(), new() { ExpectedValidationId = "adapter-run" });
+        imported.Assessment.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Unverified);
+        imported.Assessment.CreditedPassed.Should().Be(0);
     }
 
     [Theory]

@@ -168,6 +168,8 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             ArtifactPaths = artifactPaths.Select(Path.GetFileName).Where(path => !string.IsNullOrWhiteSpace(path)).Cast<string>().ToArray(),
             Digests = BuildDigests(plan, result, artifactPaths),
             EvidenceCompleteness = result?.Assurance.EvidenceSummary,
+            NativeAssessmentStatus = result?.Assurance.Assessments.NativeAssessment?.Status,
+            NativeAssessmentRevision = result?.Assurance.Assessments.NativeAssessment?.Revision,
             AssuranceProfile = result?.Assurance.Profile.ProfileId ?? plan.AssuranceProfile,
             CoreConformance = result?.Assurance.Assessments.CoreConformance.Status ?? CoreConformanceStatus.Incomplete,
             SecurityAssurance = result?.Assurance.Assessments.SecurityAssurance.Status ?? SecurityAssuranceStatus.Incomplete,

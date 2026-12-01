@@ -12,7 +12,8 @@ public static class AssuranceAssessmentEngine
     {
         ArgumentNullException.ThrowIfNull(evaluation);
         if (hasCriticalErrors) return ValidationStatus.Error;
-        if (evaluation.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId)
+        if (evaluation.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId ||
+            evaluation.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
             return AssuranceExitCodeMapper.Map(evaluation, null) switch
             {
                 AssuranceExitCodeMapper.Satisfied => ValidationStatus.Passed,
@@ -45,6 +46,9 @@ public static class AssuranceAssessmentEngine
         {
             claims.AddRange(ControlledIdentitySecurityBaseline.Project(result, identityControls, out var verifiedIdentityControls));
             identityControls = verifiedIdentityControls;
+        }
+        if (profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId || profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+        {
             foreach (var extensionId in context.RequiredExtensionIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 if (result.Assessments.Extensions.Any(extension => extension.ExtensionId == extensionId)) continue;
@@ -67,6 +71,7 @@ public static class AssuranceAssessmentEngine
             ValidationEvidenceLaneClassifier.BaselineOnly(result.Evidence.Coverage));
         var assessments = new AssuranceAssessmentSet
         {
+            NativeAssessment = profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId ? NativeAssessmentEvaluator.Evaluate(result) : null,
             CoreConformance = ReduceCore(claims),
             SecurityAssurance = ReduceSecurity(claims, result),
             OperationalReadiness = ReduceOperations(claims, result),
@@ -78,7 +83,7 @@ public static class AssuranceAssessmentEngine
         {
             Profile = profile,
             RequiredIdentityControls = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId ? identityControls : null,
-            RequiredExtensionIds = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId
+            RequiredExtensionIds = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId || profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId
                 ? context.RequiredExtensionIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : null,
             Claims = claims,
             Assessments = assessments,

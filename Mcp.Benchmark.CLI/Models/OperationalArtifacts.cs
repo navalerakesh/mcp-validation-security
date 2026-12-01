@@ -254,6 +254,12 @@ public sealed class AuditManifest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EvidenceCoverageSummary? EvidenceCompleteness { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeAssessmentStatus? NativeAssessmentStatus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NativeAssessmentRevision { get; init; }
+
     public string AssuranceProfile { get; init; } = "inventory";
 
     public CoreConformanceStatus CoreConformance { get; init; } = CoreConformanceStatus.Incomplete;
