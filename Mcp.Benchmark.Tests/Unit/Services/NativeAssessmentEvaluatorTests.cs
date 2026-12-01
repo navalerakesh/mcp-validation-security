@@ -78,6 +78,124 @@ public sealed class NativeAssessmentEvaluatorTests
     }
 
     [Theory]
+    [InlineData("valid", true)]
+    [InlineData("failed-transport", false)]
+    [InlineData("invalid-discovery", false)]
+    [InlineData("wrong-version", false)]
+    [InlineData("missing-version", false)]
+    public void ModernBootstrap_ShouldRequireObservedValidMatchingDiscovery(string condition, bool accepted)
+    {
+        var result = CompleteResult();
+        result.InitializationHandshake = null;
+        result.ProtocolVersion = condition == "missing-version" ? null : "2026-07-28";
+        result.ModernDiscovery = new()
+        {
+            IsSuccessful = condition != "failed-transport",
+            Payload = new()
+            {
+                IsValid = condition != "invalid-discovery",
+                SupportedVersions = [condition == "wrong-version" ? "2025-11-25" : "2026-07-28"]
+            }
+        };
+        NativeAssessmentEvaluator.HasBootstrapEvidence(result).Should().Be(accepted);
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.Status.Should().Be(accepted ? NativeAssessmentStatus.Satisfied : NativeAssessmentStatus.Incomplete);
+        assessment.MissingScopes.Any(scope => scope.Scope == "bootstrap-evidence").Should().Be(!accepted);
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("revision")]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("no-protocol")]
+    [InlineData("missing-catalog")]
+    [InlineData("failed-scope")]
+    [InlineData("no-reference")]
+    public void RetainedNativeSuccess_ShouldRequireEveryContractInvariant(string fault)
+    {
+        var result = CompleteResult();
+        var valid = NativeAssessmentEvaluator.Evaluate(result);
+        var node = JsonSerializer.SerializeToNode(valid)!;
+        switch (fault)
+        {
+            case "name": node["Name"] = "unrecognized-native-contract"; break;
+            case "revision": node["Revision"] = "2.0.0"; break;
+            case "missing": node["MissingScopes"]!.AsArray().Add(node["RequiredScopes"]![0]!.DeepClone()); break;
+            case "duplicate": node["RequiredScopes"]!.AsArray().Add(node["RequiredScopes"]![4]!.DeepClone()); break;
+            case "no-protocol": node["RequiredScopes"]![0]!["Outcome"] = (int)ValidationOutcome.NotApplicable; break;
+            case "missing-catalog": node["RequiredScopes"]!.AsArray().RemoveAt(1); break;
+            case "failed-scope": node["RequiredScopes"]![4]!["Outcome"] = (int)ValidationOutcome.Failed; break;
+            case "no-reference": node["RequiredScopes"]![4]!["EvidenceIds"]!.AsArray().Clear(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(fault));
+        }
+        var changed = node.Deserialize<NativeAssessment>()!;
+        NativeAssessmentEvaluator.HasCompleteContract(changed).Should().BeFalse();
+        result.Assurance = new()
+        {
+            Profile = AssuranceProfileCatalog.Native,
+            Assessments = new() { NativeAssessment = changed },
+            CertificateEligibility = new() { ProfileId = "native" }
+        };
+        AssuranceExitCodeMapper.Map(result).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("tools", "incomplete")]
+    [InlineData("tools", "termination")]
+    [InlineData("tools", "rejected-items")]
+    [InlineData("tools", "rejected-pages")]
+    [InlineData("resources", "incomplete")]
+    [InlineData("resources", "termination")]
+    [InlineData("resources", "rejected-items")]
+    [InlineData("resources", "rejected-pages")]
+    [InlineData("prompts", "incomplete")]
+    [InlineData("prompts", "termination")]
+    [InlineData("prompts", "rejected-items")]
+    [InlineData("prompts", "rejected-pages")]
+    public void CatalogCredit_ShouldRequireCompleteUnrejectedEnumeration(string catalog, string fault)
+    {
+        var result = CompleteResult();
+        var enumeration = catalog switch
+        {
+            "tools" => result.ToolValidation!.CatalogEnumeration!,
+            "resources" => result.ResourceTesting!.CatalogEnumeration!,
+            "prompts" => result.PromptTesting!.CatalogEnumeration!,
+            _ => throw new ArgumentOutOfRangeException(nameof(catalog))
+        };
+        if (fault == "incomplete") enumeration.IsComplete = false;
+        if (fault == "termination") enumeration.Termination = CatalogEnumerationTermination.BudgetExceeded;
+        if (fault == "rejected-items") enumeration.RejectedItems = 1;
+        if (fault == "rejected-pages") enumeration.RejectedPages = 1;
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.Status.Should().Be(NativeAssessmentStatus.Incomplete);
+        assessment.MissingScopes.Should().ContainSingle(scope => scope.Scope == $"{catalog}/list");
+    }
+
+    [Theory]
+    [InlineData(TestStatus.Failed, NativeAssessmentStatus.IssuesFound)]
+    [InlineData(TestStatus.Error, NativeAssessmentStatus.IssuesFound)]
+    [InlineData(TestStatus.AuthRequired, NativeAssessmentStatus.Incomplete)]
+    [InlineData(TestStatus.Inconclusive, NativeAssessmentStatus.Incomplete)]
+    [InlineData(TestStatus.Cancelled, NativeAssessmentStatus.Incomplete)]
+    public void SupportingCategoryFailure_ShouldOverrideOptimisticCoverage(TestStatus status, NativeAssessmentStatus expected)
+    {
+        var result = CompleteResult();
+        result.ResourceTesting!.Status = status;
+        NativeAssessmentEvaluator.Evaluate(result).Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public void MissingSupportingCategory_ShouldNotReceiveCreditFromCoverage()
+    {
+        var result = CompleteResult();
+        result.ProtocolCompliance = null;
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.Status.Should().Be(NativeAssessmentStatus.Incomplete);
+        assessment.MissingScopes.Should().ContainSingle(scope => scope.Scope == "json-rpc");
+    }
+
+    [Theory]
     [InlineData(false, 2)]
     [InlineData(true, 1)]
     public void RetainedNativeSuccessLosingBootstrap_ShouldNotOverridePolicyFailure(bool failedPolicy, int expected)

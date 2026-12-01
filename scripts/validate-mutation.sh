@@ -18,6 +18,10 @@ dotnet stryker \
   --mutate '**/ControlledIdentityEvaluator.cs' \
   --mutate '**/ControlledEvidenceAdmission.cs' \
   --mutate '**/AssuranceExitCodeMapper.cs' \
+  --mutate '**/NativeAssessmentEvaluator.cs' \
+  --mutate '**/ValidationCategoryCoverageCatalog.cs' \
+  --mutate '**/ValidationComparisonIdentity.cs' \
+  --mutate '**/ValidationEvidenceIdBuilder.cs' \
   --mutate '**/AssuranceClaimProjector.cs' \
   --mutate '**/ComprehensiveAssessmentRequirements.cs' \
   --mutate '**/ControlledIdentitySecurityBaseline.cs' \

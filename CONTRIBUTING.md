@@ -41,6 +41,15 @@ On Windows PowerShell:
 
 When using GitHub Copilot agents, run the workspace `repo-precommit-review` skill before committing, followed by `repo-build-release-gate`. The first performs repository-contextual semantic review; the second runs mandatory and change-specific executable gates. See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the governing agent workflow. These local skills supplement rather than replace required GitHub checks.
 
+## Mutation qualification evidence
+
+The verdict mutation gate includes native scope reduction, comparison identity
+and canonical evidence identity alongside the existing reducers. Its threshold
+remains 90%. CI uploads `mutation-evidence` containing the JSON report and log
+even when the gate fails. Inspect survived/uncovered cases before changing
+behavioral tests; ordinary test counts do not replace mutation qualification.
+A build failing before mutation may have no mutation artifact.
+
 ## Report changes
 
 Read the [report quality and layout contract](docs/Design/ReportQualityStandard.md). From the repository root:

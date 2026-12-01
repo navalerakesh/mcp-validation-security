@@ -44,6 +44,13 @@ public sealed class AssuranceClaimProjectorIdentityTests
     [InlineData(ValidationOutcome.Succeeded, AssuranceClaimOutcome.Satisfied)]
     [InlineData(ValidationOutcome.Failed, AssuranceClaimOutcome.Violated)]
     [InlineData(ValidationOutcome.Unavailable, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Blocked, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Inconclusive, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Skipped, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.AuthRequired, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Cancelled, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.NotEvaluated, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Running, AssuranceClaimOutcome.Incomplete)]
     [InlineData(ValidationOutcome.Error, AssuranceClaimOutcome.Error)]
     [InlineData(null, AssuranceClaimOutcome.ReviewRequired)]
     public void Project_ObservedOutcome_ShouldNotBeInferredFromSeverityOrReject(
