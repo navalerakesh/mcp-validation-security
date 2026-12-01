@@ -339,15 +339,15 @@ button:disabled { color: var(--muted); cursor: default; }
       <section class="decision-panel" id="assessment-decision" aria-labelledby="assessment-decision-title">
         <div class="decision-grid"><div class="decision-narrative"><p class="section-kicker">Assessment decision</p>
         <h2 id="assessment-decision-title">Provider certificate requirements not met</h2>
-        <p class="decision-reason">Server ignored the requested MCP protocol version.</p>
+        <p class="decision-reason">Strict policy blocked the validation result with 6 blocking signal(s).</p>
         <p class="scope-limit"><strong>Scope limit:</strong> prompt-surface / prompts/list: Skipped. Server does not advertise prompts capability.</p>
         </div><dl class="assessment-facts decision-facts">
           <div><dt><span>Execution</span></dt><dd>Completed</dd></div>
-          <div><dt><span>Assurance</span></dt><dd>Core: Nonconformant; security: Issues Found; operations: Ready</dd></div>
+          <div><dt><span>Assurance</span></dt><dd>Core: Incomplete; security: Issues Found; operations: Ready</dd></div>
           <div><dt><span>Policy disposition</span></dt><dd>Failed</dd></div>
           <div><dt><span>Certificate</span></dt><dd>Eligibility: Ineligible; issuance is not established by this report</dd></div>
         </dl></div><dl class="assessment-facts decision-context">
-          <div><dt><span>Profile and revision</span></dt><dd>provider / 2026-12-01.1</dd></div>
+          <div><dt><span>Profile and revision</span></dt><dd>provider / 2026-12-01.2</dd></div>
           <div><dt><span>Execution scope</span></dt><dd>Safe</dd></div>
           <div><dt><span>Transport</span></dt><dd>http</dd></div>
           <div><dt><span>Negotiated protocol</span></dt><dd>2025-11-25</dd></div>
@@ -371,7 +371,7 @@ button:disabled { color: var(--muted); cursor: default; }
 
       <section class="assessment-section" id="evidence-and-actions" aria-labelledby="evidence-and-actions-title">
         <details class="report-section" open><summary class="section-summary"><span class="disclosure-chevron" aria-hidden="true"></span><h2 class="disclosure-label" id="evidence-and-actions-title">Coverage</h2><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-        <p>Core required claims: 0 satisfied of 1 recorded.</p>
+        <p>Core required claims: 0 satisfied of 0 recorded.</p>
         <p>Baseline coverage declarations: 7 covered of 8 applicable; 8 total.</p>
           <div class="table-shell table-shell--domain-evidence">
             <table class="data-table domain-evidence-table">
@@ -379,7 +379,7 @@ button:disabled { color: var(--muted); cursor: default; }
               <tbody>
                 <tr>
                   <th scope="row"><a href="#domain-CoreProtocol">Core Conformance</a></th>
-                  <td data-label="Status" class="table-cell--status"><span class="tone-chip tone-danger">Nonconformant</span></td>
+                  <td data-label="Status" class="table-cell--status"><span class="tone-chip tone-neutral">Incomplete</span></td>
                   <td data-label="Evidence"><div class="cell-copy">4 satisfied of 7 recorded claims</div></td>
                   <td data-label="Interpretation"><div class="cell-copy cell-copy--interpretation">Server does not advertise prompts capability.</div></td>
                 </tr>
@@ -422,7 +422,7 @@ button:disabled { color: var(--muted); cursor: default; }
         </tbody><tfoot><tr><th scope="row">Total recorded claims</th><td>13</td></tr></tfoot></table>
         <h3>Recorded eligibility reasons</h3>
         <ul class="assessment-list">
-          <li>Core conformance is Nonconformant.</li>
+          <li>Core conformance is Incomplete.</li>
           <li>Security assurance is IssuesFound.</li>
           <li>Evidence coverage 87.5% is below 90.0%.</li>
           <li>Verified official conformance evidence is required.</li>
@@ -456,7 +456,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Affected Components</div><div class="summary-card__value">tools/call</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">High</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Should</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Unspecified</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.TOOL.CALL.RESULT_OBJECT_MISSING</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">Medium</div></div>
@@ -483,7 +483,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Affected Components</div><div class="summary-card__value">Initialization</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">High</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Must</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Unspecified</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1, protocol/MCP.INIT.VERSION_NEGOTIATION</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Remediation</div><div class="summary-card__value">Echo the negotiated protocol version in initialize.result.</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.INIT.VERSION_NEGOTIATION</div></div>
@@ -644,7 +644,7 @@ button:disabled { color: var(--muted); cursor: default; }
             </div>
             <div>
               <dt>Conformance</dt>
-              <dd><strong>Nonconformant</strong><br>0/1 required claims satisfied</dd>
+              <dd><strong>Incomplete</strong><br>0/0 required claims satisfied</dd>
             </div>
             <div>
               <dt>Assurance</dt>
@@ -1371,7 +1371,7 @@ button:disabled { color: var(--muted); cursor: default; }
             </div>
 
       <p>Short run reference: <code>e2a02c699e24</code>. Canonical JSON and the audit manifest remain the machine record; HTML does not rerun validation.</p>
-      <p>Profile revision: <code>2026-12-01.1</code>. Source revisions, authority and evidence references appear with each claim.</p>
+      <p>Profile revision: <code>2026-12-01.2</code>. Source revisions, authority and evidence references appear with each claim.</p>
       <dl class="assessment-facts"><div><dt>Result schema</dt><dd>3.9.0</dd></div><div><dt>Assurance contract</dt><dd>2.0.0</dd></div>
 </dl>
       </details></section>
@@ -1418,7 +1418,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:76dde70ddde758e5c08fdc20087d5324e4570d248fae73a2240b5310018b5a4d</code> (canonical reference; see the JSON evidence record)</li>
@@ -1430,7 +1430,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:dc297ca88e0ac9e5e50fe105ba2c23e42f318091a645369f9ac3d9670fe0ea3a</code> (canonical reference; see the JSON evidence record)</li>
@@ -1442,7 +1442,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Server does not advertise prompts capability.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f</code> (canonical reference; see the JSON evidence record)</li>
@@ -1454,7 +1454,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:1c6ae1560e6d15e704a6d74575a0188e7afd518e0a8674ed524ffde5b24c3ef0</code> (canonical reference; see the JSON evidence record)</li>
@@ -1466,7 +1466,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba258e99</code> (canonical reference; see the JSON evidence record)</li>
@@ -1478,7 +1478,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:e60ff12eafdb2ab82cf838b3a9ca1a13d28573cc4d76fb10bf1f3f537060061c</code> (canonical reference; see the JSON evidence record)</li>
@@ -1490,7 +1490,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:2b1b2bc7338880c84ef2c3125054398b4f3aad16e3dd731297ddeb4f1b5e6ceb</code> (canonical reference; see the JSON evidence record)</li>
@@ -1502,7 +1502,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3be3a07</code> (canonical reference; see the JSON evidence record)</li>
@@ -1514,7 +1514,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Tool &#39;delete_repo&#39; has parameters without descriptions.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> Heuristic · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> unknown · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67</code> (canonical reference; see the JSON evidence record)</li>
@@ -1526,7 +1526,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> unknown · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696</code> (canonical reference; see the JSON evidence record)</li>
@@ -1534,11 +1534,11 @@ button:disabled { color: var(--muted); cursor: default; }
         </article>
         <article class="assessment-claim" id="claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7" data-claim-id="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" data-claim-outcome="ReviewRequired">
           <h3>tools/call</h3><p><code>finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61</code></p>
-          <p><strong>Outcome:</strong> Review required · <strong>Requirement:</strong> Should</p>
+          <p><strong>Outcome:</strong> Review required · <strong>Requirement:</strong> Unspecified</p>
           <p>One tool response omitted the outer result object.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> OfficialSpecification · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> unknown · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</code> (canonical reference; see the JSON evidence record)</li>
@@ -1546,11 +1546,11 @@ button:disabled { color: var(--muted); cursor: default; }
         </article>
         <article class="assessment-claim" id="claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547" data-claim-id="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" data-claim-outcome="Violated">
           <h3>Initialization</h3><p><code>protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752</code></p>
-          <p><strong>Outcome:</strong> Violated · <strong>Requirement:</strong> Must</p>
+          <p><strong>Outcome:</strong> Violated · <strong>Requirement:</strong> Unspecified</p>
           <p>Server ignored the requested MCP protocol version.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> OfficialSpecification · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2025-11-25 · <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></p>
+          <p><strong>Source revision:</strong> unknown · <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></p>
           <p><strong>Recorded correction:</strong> Echo the negotiated protocol version in initialize.result.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1</code> (canonical reference; see the JSON evidence record)</li>
@@ -1563,7 +1563,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Server reflected untrusted prompt content without sanitization.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> DeterministicSecurity · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
           <p><strong>Recorded correction:</strong> Sanitize and label untrusted content before returning it.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>probe-prompt-get-reflection-200</code> (canonical reference; see the JSON evidence record)</li>

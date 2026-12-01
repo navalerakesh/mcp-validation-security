@@ -17,7 +17,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
     {
         Key = new ValidationDescriptorKey("scenario-pack/apps-server-security"),
         Kind = ValidationPackKind.ScenarioPack,
-        Revision = new ValidationRevision("2026-12-01.1"),
+        Revision = new ValidationRevision("2026-12-01.2"),
         DisplayName = "MCP Apps Server Security",
         Stability = ValidationStability.Stable,
         DocumentationUrl = McpExtensionCatalog.Apps.SpecificationUrl,
@@ -191,7 +191,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("apps-passive-tool-linkage"),
-            Revision = new ValidationRevision("2026-11-04.1"),
+            Revision = new ValidationRevision("2026-12-01.2"),
             DisplayName = "Apps Passive Tool And Resource Linkage",
             LayerKey = "extension/apps",
             Stability = ValidationStability.Stable,
@@ -349,7 +349,8 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                     ValidationFindingSeverity.High,
                     ValidationRuleSource.Spec,
                     $"MCP Apps UI resource uses unsupported MIME type '{linkedResource.MimeType}'.",
-                    $"Return {McpExtensionCatalog.Apps.HtmlMimeType} for UI resources.");
+                    $"Return {McpExtensionCatalog.Apps.HtmlMimeType} for UI resources.",
+                    requirement: ProtocolRuleRequirement.Should);
             }
         }
 
@@ -369,13 +370,17 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
             ValidationFindingSeverity severity,
             ValidationRuleSource source,
             string summary,
-            string recommendation) => new()
+            string recommendation,
+            ProtocolRuleRequirement? requirement = null) => new()
             {
                 RuleId = ruleId,
                 Category = "MCPApps",
                 Component = component,
                 Severity = severity,
                 Source = source,
+                Requirement = requirement,
+                RequirementRevision = requirement.HasValue ? McpExtensionCatalog.Apps.SpecificationRevision : null,
+                ObservedOutcome = ValidationOutcome.Failed,
                 Summary = summary,
                 Recommendation = recommendation,
                 SpecReference = McpExtensionCatalog.Apps.SpecificationUrl,

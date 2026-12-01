@@ -7,6 +7,18 @@ namespace Mcp.Benchmark.Tests.Unit.Registries;
 public class BuiltInProtocolRuleMatrixTests
 {
     [Fact]
+    public void ConcreteProbeRequirements_ShouldDistinguishMissingMemberFromMediaTypeAdvice()
+    {
+        var member = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.JsonRpcCaseSensitive);
+        member.Requirement.Should().Be(ProtocolRuleRequirement.Must);
+        member.SpecReference.Should().EndWith("#request_object");
+        member.Title.Should().Contain("required jsonrpc member");
+        var contentType = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType);
+        contentType.Requirement.Should().BeNull();
+        contentType.Source.Should().Be(ValidationRuleSource.Guideline);
+    }
+
+    [Fact]
     public void Resolve_ForStreamableHttp20251125_ShouldIncludeLifecycleAndHttpRulesOnly()
     {
         var context = CreateContext("http");

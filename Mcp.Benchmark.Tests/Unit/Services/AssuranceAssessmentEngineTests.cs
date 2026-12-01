@@ -160,6 +160,7 @@ public sealed class AssuranceAssessmentEngineTests
             Findings = variant is "review" or "spec-failure" ? [new ValidationFinding
             {
                 RuleId = "extension-rule", Component = "owned-tool", Source = variant == "review" ? ValidationRuleSource.Heuristic : ValidationRuleSource.Spec,
+                Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "extension-revision", ObservedOutcome = ValidationOutcome.Failed,
                 Severity = ValidationFindingSeverity.High, Summary = "Observed extension issue", Recommendation = "Repair extension control", SpecReference = "https://example.test/extension-spec"
             }] : []
         });
@@ -264,6 +265,7 @@ public sealed class AssuranceAssessmentEngineTests
         var finding = new ValidationFinding
         {
             RuleId = "RULE.ONE", Component = "owned-tool", Category = category, Source = ValidationRuleSource.Spec,
+            Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "fixture-revision", ObservedOutcome = ValidationOutcome.Failed,
             Severity = ValidationFindingSeverity.High, Summary = "Observed contract failure", Recommendation = "Repair the declared contract",
             SpecReference = "https://example.test/dated-spec", ImpactAreas = impact.HasValue ? [impact.Value] : null,
             Metadata = new() { ["ruleRevision"] = "fixture-revision", ["evidenceId"] = "observed-evidence" }
@@ -289,9 +291,10 @@ public sealed class AssuranceAssessmentEngineTests
     }
 
     [Theory]
-    [InlineData("mAy", AssuranceRequirementLevel.May)]
-    [InlineData("unknown", AssuranceRequirementLevel.Must)]
-    [InlineData("999", AssuranceRequirementLevel.Must)]
+    [InlineData("Must", AssuranceRequirementLevel.Unspecified)]
+    [InlineData("mAy", AssuranceRequirementLevel.Unspecified)]
+    [InlineData("unknown", AssuranceRequirementLevel.Unspecified)]
+    [InlineData("999", AssuranceRequirementLevel.Unspecified)]
     public void Project_Finding_ShouldAcceptOnlyDefinedRequirementOverrides(string value, AssuranceRequirementLevel expected)
     {
         var result = new ValidationResult { ToolValidation = new ToolTestResult { Findings = [new ValidationFinding
@@ -308,7 +311,7 @@ public sealed class AssuranceAssessmentEngineTests
             nameof(AssuranceAuthority.OfficialSpecification)));
         claim.Subject.Should().Be(nameof(AssuranceDimension.CapabilityContract));
         claim.Metadata["ruleId"].Should().Be(unidentifiedRule);
-        claim.Source.Revision.Should().Be(ValidationFindingRuleIds.CatalogVersion);
+        claim.Source.Revision.Should().Be("unknown");
         claim.EvidenceIds.Should().Equal(ValidationEvidenceIdBuilder.ForFinding(result.ToolValidation.Findings.Single()));
     }
 
@@ -330,14 +333,12 @@ public sealed class AssuranceAssessmentEngineTests
         }] }};
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
         var specification = source == ValidationRuleSource.Spec;
-        var mandatory = gate == GateOutcome.Reject || severity == ValidationFindingSeverity.High;
-
         claim.Authority.Should().Be(specification ? AssuranceAuthority.OfficialSpecification :
             source == ValidationRuleSource.Heuristic ? AssuranceAuthority.Heuristic : AssuranceAuthority.ProviderPolicy);
         claim.Confidence.Should().Be(specification ? EvidenceConfidenceLevel.High : EvidenceConfidenceLevel.Medium);
-        claim.RequirementLevel.Should().Be(specification ? mandatory ? AssuranceRequirementLevel.Must : AssuranceRequirementLevel.Should : AssuranceRequirementLevel.Policy);
+        claim.RequirementLevel.Should().Be(specification ? AssuranceRequirementLevel.Unspecified : AssuranceRequirementLevel.Policy);
         claim.Outcome.Should().Be(gate == GateOutcome.CoverageDebt ? AssuranceClaimOutcome.Incomplete :
-            specification && mandatory ? AssuranceClaimOutcome.Violated : AssuranceClaimOutcome.ReviewRequired);
+            AssuranceClaimOutcome.ReviewRequired);
     }
 
     [Theory]
@@ -348,6 +349,8 @@ public sealed class AssuranceAssessmentEngineTests
         var violation = new ComplianceViolation
         {
             CheckId = identified ? "Case.One" : null!,
+            Requirement = identified ? ProtocolRuleRequirement.Must : null,
+            RequirementRevision = identified ? "2026-07-28" : null,
             Category = identified ? "JSON-RPC" : "",
             Rule = identified ? "Required identifier" : null!,
             Description = "Observed failure", Recommendation = "Supply the required identifier",
@@ -365,7 +368,7 @@ public sealed class AssuranceAssessmentEngineTests
             : ValidationEvidenceIdBuilder.ForClaim("protocol", "", null, violation.SpecReference));
         claim.Subject.Should().Be(identified ? "JSON-RPC" : "protocol");
         claim.Dimension.Should().Be(AssuranceDimension.CoreProtocol);
-        claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.Must);
+        claim.RequirementLevel.Should().Be(identified ? AssuranceRequirementLevel.Must : AssuranceRequirementLevel.Unspecified);
         claim.Authority.Should().Be(AssuranceAuthority.OfficialSpecification);
         claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
         claim.Confidence.Should().Be(EvidenceConfidenceLevel.High);
@@ -585,6 +588,7 @@ public sealed class AssuranceAssessmentEngineTests
             Findings = [new ValidationFinding
             {
                 RuleId = "EXT.FIXTURE", Source = ValidationRuleSource.Spec, Component = "fixture",
+                ObservedOutcome = ValidationOutcome.Failed,
                 Severity = ValidationFindingSeverity.High, Summary = "Fixture extension failed."
             }]
         });
@@ -703,6 +707,8 @@ public sealed class AssuranceAssessmentEngineTests
                 new ComplianceViolation
                 {
                     CheckId = "MCP.JSONRPC.REQUEST_ID",
+                    Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "2025-11-25",
+                    SpecReference = "https://modelcontextprotocol.io/specification/2025-11-25/schema#jsonrpcrequest",
                     Category = "JSON-RPC",
                     Description = "Requests must include a non-null ID.",
                     Severity = ViolationSeverity.High
@@ -754,6 +760,9 @@ public sealed class AssuranceAssessmentEngineTests
         result.ProtocolCompliance!.Findings.Add(new ValidationFinding
         {
             RuleId = "MCP.SHOULD.DESCRIPTION",
+            Requirement = ProtocolRuleRequirement.Should, RequirementRevision = "2025-11-25",
+            SpecReference = "https://modelcontextprotocol.io/specification/2025-11-25/server/tools",
+            ObservedOutcome = ValidationOutcome.Failed,
             Source = ValidationRuleSource.Spec,
             Component = "optional",
             Severity = ValidationFindingSeverity.Medium,
@@ -882,6 +891,7 @@ public sealed class AssuranceAssessmentEngineTests
         result.PerformanceTesting!.Findings.Add(new ValidationFinding
         {
             RuleId = "OPERATIONS.OBJECTIVE",
+            ObservedOutcome = gate == GateOutcome.Reject ? ValidationOutcome.Failed : ValidationOutcome.Inconclusive,
             Source = ValidationRuleSource.Spec,
             Component = "operations-objective",
             Severity = gate == GateOutcome.Reject ? ValidationFindingSeverity.High : ValidationFindingSeverity.Medium,
@@ -986,6 +996,7 @@ public sealed class AssuranceAssessmentEngineTests
         result.SecurityTesting!.Findings.Add(new ValidationFinding
         {
             RuleId = "SECURITY.OPERATIONAL_LABEL",
+            ObservedOutcome = ValidationOutcome.Failed,
             Source = ValidationRuleSource.Spec,
             Component = "security-control",
             Severity = ValidationFindingSeverity.High,

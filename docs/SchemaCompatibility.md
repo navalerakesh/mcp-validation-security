@@ -21,6 +21,15 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+The `3.9.0` repair also records optional producer-owned `requirement` and
+`requirementRevision` on protocol violations and structured findings, plus
+`observedOutcome` on findings. Assurance requirement level `unspecified` means
+the recorded producer evidence does not establish a normative level. Severity
+and enforcement policy cannot manufacture MUST/SHOULD, an observed violation
+or positive evidence. Historical absent attribution stays unestablished.
+Policy/rule revision `2026-12-01.2` identifies this change. See the
+[source review and attribution limits](Design/V2AssuranceArchitecture.md).
+
 Assurance profile and rule catalog revision `2026-12-01.1` identify the exact
 claim/evidence identity and observation-preserving reduction contract. New
 identities use versioned digests of exact components, not lowercased or lossy

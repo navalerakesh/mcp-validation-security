@@ -40,7 +40,7 @@ public sealed class ContentTypeRule : IVersionedValidationRule<ProtocolValidatio
         using var content = new StringContent("{\"jsonrpc\": \"2.0\", \"method\": \"ping\", \"id\": 1}", Encoding.UTF8, "text/plain");
         using var response = await context.Client.SendAsync(context.Endpoint, content, cancellationToken);
         
-        // Strict servers should reject this with 415 (or 406 for older implementations).
+        // Record a strict-media-type policy observation, not an MCP server requirement.
         if (response.StatusCode == System.Net.HttpStatusCode.NotAcceptable || 
             response.StatusCode == System.Net.HttpStatusCode.UnsupportedMediaType)
         {
@@ -57,8 +57,8 @@ public sealed class ContentTypeRule : IVersionedValidationRule<ProtocolValidatio
         {
             IsCompliant = false,
             FailureReason = $"Server accepted or mishandled a JSON-RPC request with Content-Type text/plain (HTTP {(int)response.StatusCode}).",
-            Severity = ViolationSeverity.High,
-            ScoreImpact = 10
+            Severity = ViolationSeverity.Low,
+            ScoreImpact = 0
         };
     }
 }

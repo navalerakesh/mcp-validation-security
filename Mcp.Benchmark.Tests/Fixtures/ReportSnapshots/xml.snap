@@ -15,7 +15,7 @@
   <Assurance>
     <Profile>provider</Profile>
     <CertificateEligibility>Ineligible</CertificateEligibility>
-    <CoreConformance>Nonconformant</CoreConformance>
+    <CoreConformance>Incomplete</CoreConformance>
     <SecurityAssurance>IssuesFound</SecurityAssurance>
     <OperationalReadiness>Ready</OperationalReadiness>
     <EvidenceCoverageRatio>0.8750</EvidenceCoverageRatio>
@@ -24,7 +24,7 @@
     <StartTime>2026-04-20T10:00:00Z</StartTime>
     <EndTime>2026-04-20T10:00:12Z</EndTime>
     <EligibilityReasons>
-      <Reason>Core conformance is Nonconformant.</Reason>
+      <Reason>Core conformance is Incomplete.</Reason>
       <Reason>Security assurance is IssuesFound.</Reason>
       <Reason>Evidence coverage 87.5% is below 90.0%.</Reason>
       <Reason>Verified official conformance evidence is required.</Reason>
@@ -37,7 +37,7 @@
         <Subject>json-rpc</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -49,7 +49,7 @@
         <Subject>security-authentication-challenge</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -61,7 +61,7 @@
         <Subject>prompts/list</Subject>
         <Summary>Server does not advertise prompts capability.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -73,7 +73,7 @@
         <Subject>error-handling-matrix</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -85,7 +85,7 @@
         <Subject>error-handling</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -97,7 +97,7 @@
         <Subject>tool-catalog-smoke</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -109,7 +109,7 @@
         <Subject>github-copilot-cli,github-copilot-cloud-agent</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -121,7 +121,7 @@
         <Subject>tools/list</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>
@@ -133,7 +133,7 @@
         <Subject>delete_repo</Subject>
         <Summary>Tool 'delete_repo' has parameters without descriptions.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="unknown">
           <Uri />
           <Sha256 />
         </Source>
@@ -145,7 +145,7 @@
         <Subject>delete_repo</Subject>
         <Summary>Tool 'delete_repo' does not declare annotations.destructiveHint.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="unknown">
           <Uri />
           <Sha256 />
         </Source>
@@ -153,11 +153,11 @@
           <EvidenceId>structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Should" outcome="ReviewRequired" confidence="High" applicability="Applicable">
+      <Claim id="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Unspecified" outcome="ReviewRequired" confidence="High" applicability="Applicable">
         <Subject>tools/call</Subject>
         <Summary>One tool response omitted the outer result object.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="unknown">
           <Uri />
           <Sha256 />
         </Source>
@@ -165,11 +165,11 @@
           <EvidenceId>structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Must" outcome="Violated" confidence="High" applicability="Applicable">
+      <Claim id="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Unspecified" outcome="Violated" confidence="High" applicability="Applicable">
         <Subject>Initialization</Subject>
         <Summary>Server ignored the requested MCP protocol version.</Summary>
         <ApplicabilityReason />
-        <Source revision="2025-11-25">
+        <Source revision="unknown">
           <Uri>https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</Uri>
           <Sha256 />
         </Source>
@@ -183,7 +183,7 @@
         <Subject>prompt:get</Subject>
         <Summary>Server reflected untrusted prompt content without sanitization.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-01.1">
+        <Source revision="2026-12-01.2">
           <Uri />
           <Sha256 />
         </Source>

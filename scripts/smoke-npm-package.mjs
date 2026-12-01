@@ -11,9 +11,9 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 const npmOptions = (cwd) => ({ cwd, shell: process.platform === "win32" });
-const [packageArg, expectedVersion] = process.argv.slice(2);
+const [packageArg, expectedVersion, installedCli] = process.argv.slice(2);
 if (!packageArg || !expectedVersion) {
-  console.error("Usage: smoke-npm-package.mjs PACKAGE.tgz VERSION");
+  console.error("Usage: smoke-npm-package.mjs PACKAGE.tgz VERSION [INSTALLED_CLI]");
   process.exit(64);
 }
 
@@ -64,6 +64,22 @@ try {
     child.stdin.end();
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     await exited.catch(() => undefined);
+  }
+  if (installedCli) {
+    const packageRoot = new URL("../mcpval-mcp/", import.meta.url);
+    const { stdout } = await execFileAsync(process.execPath,
+      ["--import", "tsx", "--test", "tests/cli-integration.test.ts"],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          MCPVAL_INTEGRATION_CLI: resolve(installedCli),
+          MCPVAL_INTEGRATION_SERVER: executable,
+        },
+        timeout: 180_000,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+    process.stdout.write(stdout);
   }
 } finally {
   await rm(root, { recursive: true, force: true });

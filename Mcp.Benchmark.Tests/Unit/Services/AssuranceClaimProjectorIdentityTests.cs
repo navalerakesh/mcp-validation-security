@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Core.Services;
 
@@ -7,6 +8,181 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class AssuranceClaimProjectorIdentityTests
 {
+    [Theory]
+    [InlineData(ProtocolRuleRequirement.Must, AssuranceRequirementLevel.Must)]
+    [InlineData(ProtocolRuleRequirement.Should, AssuranceRequirementLevel.Should)]
+    [InlineData(ProtocolRuleRequirement.May, AssuranceRequirementLevel.May)]
+    [InlineData((ProtocolRuleRequirement)999, AssuranceRequirementLevel.Unspecified)]
+    [InlineData(null, AssuranceRequirementLevel.Unspecified)]
+    public void Project_ProducerRequirement_ShouldNotDependOnSeverity(
+        ProtocolRuleRequirement? requirement, AssuranceRequirementLevel expected)
+    {
+        foreach (var severity in new[] { ValidationFindingSeverity.Low, ValidationFindingSeverity.High })
+        {
+            var finding = Finding("owned-tool");
+            finding.Requirement = requirement;
+            finding.Severity = severity;
+            var claim = AssuranceClaimProjector.Project(Result(finding)).Single();
+            claim.RequirementLevel.Should().Be(expected);
+            claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+
+            var result = new ValidationResult { ProtocolCompliance = new ComplianceTestResult { Violations =
+            [
+                new ComplianceViolation
+                {
+                    CheckId = "owned-rule", Severity = severity == ValidationFindingSeverity.Low ? ViolationSeverity.Low : ViolationSeverity.High,
+                    Requirement = requirement, RequirementRevision = finding.RequirementRevision, SpecReference = finding.SpecReference
+                }
+            ] } };
+            var violation = AssuranceClaimProjector.Project(result).Single();
+            violation.RequirementLevel.Should().Be(expected);
+            violation.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+        }
+    }
+
+    [Theory]
+    [InlineData(ValidationOutcome.Succeeded, AssuranceClaimOutcome.Satisfied)]
+    [InlineData(ValidationOutcome.Failed, AssuranceClaimOutcome.Violated)]
+    [InlineData(ValidationOutcome.Unavailable, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationOutcome.Error, AssuranceClaimOutcome.Error)]
+    [InlineData(null, AssuranceClaimOutcome.ReviewRequired)]
+    public void Project_ObservedOutcome_ShouldNotBeInferredFromSeverityOrReject(
+        ValidationOutcome? outcome, AssuranceClaimOutcome expected)
+    {
+        var finding = Finding("owned-tool");
+        finding.ObservedOutcome = outcome;
+        finding.GateOverride = GateOutcome.Reject;
+        foreach (var severity in new[] { ValidationFindingSeverity.Low, ValidationFindingSeverity.Critical })
+        {
+            finding.Severity = severity;
+            AssuranceClaimProjector.Project(Result(finding)).Single().Outcome.Should().Be(expected);
+        }
+        finding.GateOverride = GateOutcome.CoverageDebt;
+        AssuranceClaimProjector.Project(Result(finding)).Single().Outcome.Should().Be(AssuranceClaimOutcome.Incomplete);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Evaluate_UnattributedEvidence_ShouldRemainDebtBesideSatisfiedMust(bool missingRevision)
+    {
+        var positive = Finding("positive");
+        positive.ObservedOutcome = ValidationOutcome.Succeeded;
+        var unknown = Finding("unknown");
+        unknown.Metadata["requirementLevel"] = "Must";
+        if (missingRevision) unknown.RequirementRevision = null;
+        else unknown.Requirement = null;
+        var evaluation = AssuranceAssessmentEngine.Evaluate(Result(positive, unknown), AssuranceProfileCatalog.Inventory);
+        evaluation.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Incomplete);
+        evaluation.Assessments.CoreConformance.RequiredClaims.Should().Be(1);
+        evaluation.Assessments.CoreConformance.SatisfiedRequiredClaims.Should().Be(1);
+        evaluation.Assessments.CoreConformance.IncompleteClaimIds.Should().ContainSingle();
+        evaluation.Claims.Should().Contain(claim => claim.Subject == "unknown" &&
+            claim.RequirementLevel == AssuranceRequirementLevel.Unspecified && claim.Outcome == AssuranceClaimOutcome.Violated);
+    }
+
+    [Theory]
+    [InlineData(ProtocolRuleRequirement.Must, CoreConformanceStatus.Nonconformant)]
+    [InlineData(ProtocolRuleRequirement.Should, CoreConformanceStatus.Conformant)]
+    public void Evaluate_ShouldFailure_ShouldNotBecomeMustFailure(ProtocolRuleRequirement requirement, CoreConformanceStatus expected)
+    {
+        var positive = Finding("positive");
+        positive.ObservedOutcome = ValidationOutcome.Succeeded;
+        var negative = Finding("negative");
+        negative.Requirement = requirement;
+        var evaluation = AssuranceAssessmentEngine.Evaluate(Result(positive, negative), AssuranceProfileCatalog.Inventory);
+        evaluation.Assessments.CoreConformance.Status.Should().Be(expected);
+        evaluation.Claims.Single(claim => claim.Subject == "negative").Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+    }
+
+    [Fact]
+    public void Evaluate_FrameworkSchemaDebt_ShouldNotBeCreditedBesideSatisfiedMust()
+    {
+        var positive = Finding("positive");
+        positive.ObservedOutcome = ValidationOutcome.Succeeded;
+        var debt = new ValidationFinding
+        {
+            RuleId = "framework.schema-unavailable", Source = ValidationRuleSource.Guideline,
+            Component = "schema", ObservedOutcome = ValidationOutcome.Unavailable, GateOverride = GateOutcome.CoverageDebt
+        };
+        var evaluation = AssuranceAssessmentEngine.Evaluate(Result(positive, debt), AssuranceProfileCatalog.Inventory);
+        evaluation.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Incomplete);
+        evaluation.Assessments.CoreConformance.IncompleteClaimIds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Project_ConflictingAttribution_ShouldRetainBothSourcesAsUnspecified()
+    {
+        var must = Finding("owned-tool");
+        var should = Finding("owned-tool");
+        should.Requirement = ProtocolRuleRequirement.Should;
+        var claim = AssuranceClaimProjector.Project(Result(must, should)).Single();
+        claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.Unspecified);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+        claim.Metadata["observationConflict"].Should().Be("true");
+        claim.EvidenceIds.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Clone_Attribution_ShouldPreserveExactObservationAndObligationIdentities()
+    {
+        var finding = Finding("owned-tool");
+        var result = Result(finding);
+        var originalId = ValidationEvidenceIdBuilder.ForFinding(finding);
+        var originalClaim = AssuranceClaimProjector.Project(result).Single();
+        var clone = result.CloneWithoutSecrets();
+        var retained = clone.ToolValidation!.Findings.Single();
+        retained.Requirement.Should().Be(finding.Requirement);
+        retained.RequirementRevision.Should().Be(finding.RequirementRevision);
+        retained.ObservedOutcome.Should().Be(finding.ObservedOutcome);
+        ValidationEvidenceIdBuilder.ForFinding(retained).Should().Be(originalId);
+        JsonSerializer.Serialize(AssuranceClaimProjector.Project(clone).Single()).Should().Be(JsonSerializer.Serialize(originalClaim));
+        retained.Requirement = ProtocolRuleRequirement.Should;
+        ValidationEvidenceIdBuilder.ForFinding(retained).Should().NotBe(originalId);
+        AssuranceClaimProjector.Project(clone).Single().ClaimId.Should().Be(originalClaim.ClaimId);
+        retained.Requirement = finding.Requirement;
+        retained.ObservedOutcome = ValidationOutcome.Unavailable;
+        ValidationEvidenceIdBuilder.ForFinding(retained).Should().NotBe(originalId);
+
+        result.ProtocolCompliance = new ComplianceTestResult { Violations =
+        [
+            new() { CheckId = "protocol", Requirement = ProtocolRuleRequirement.Should,
+                RequirementRevision = "2013-01-04", SpecReference = "https://www.jsonrpc.org/specification#conventions" }
+        ] };
+        var violation = result.ProtocolCompliance.Violations.Single();
+        var copied = result.CloneWithoutSecrets().ProtocolCompliance!.Violations.Single();
+        ValidationEvidenceIdBuilder.ForComplianceViolation(copied).Should().Be(ValidationEvidenceIdBuilder.ForComplianceViolation(violation));
+        copied.Requirement = ProtocolRuleRequirement.Must;
+        ValidationEvidenceIdBuilder.ForComplianceViolation(copied).Should().NotBe(ValidationEvidenceIdBuilder.ForComplianceViolation(violation));
+    }
+
+    [Theory]
+    [InlineData(ProtocolRuleRequirement.Must, AssuranceRequirementLevel.Must)]
+    [InlineData(ProtocolRuleRequirement.Should, AssuranceRequirementLevel.Should)]
+    [InlineData(null, AssuranceRequirementLevel.Unspecified)]
+    public void Project_Extension_ShouldUseProducerRequirementWithoutInferringFromSeverity(
+        ProtocolRuleRequirement? requirement, AssuranceRequirementLevel expected)
+    {
+        foreach (var severity in new[] { ValidationFindingSeverity.Low, ValidationFindingSeverity.High })
+        {
+            var finding = Finding("extension-tool");
+            finding.Requirement = requirement;
+            finding.Severity = severity;
+            var result = new ValidationResult();
+            result.Assessments.Extensions.Add(new ExtensionAssessment
+            {
+                ExtensionId = "fixture.extension", SpecificationRevision = "2026-01-26",
+                SpecificationSha256 = new string('a', 64), Findings = [finding]
+            });
+            var claims = AssuranceClaimProjector.Project(result);
+            claims.Single(claim => !claim.ClaimId.EndsWith(":assessment", StringComparison.Ordinal))
+                .RequirementLevel.Should().Be(expected);
+            claims.Should().OnlyContain(claim => claim.Outcome == AssuranceClaimOutcome.Violated);
+            AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory)
+                .Assessments.CoreConformance.RequiredClaims.Should().Be(0);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -59,6 +235,7 @@ public sealed class AssuranceClaimProjectorIdentityTests
     {
         var advisory = Finding("Search");
         advisory.Severity = ValidationFindingSeverity.Low;
+        advisory.ObservedOutcome = null;
         advisory.Metadata["evidenceId"] = "advisory";
         var violation = Finding("Search");
         violation.Metadata["evidenceId"] = "failure";
@@ -140,6 +317,9 @@ public sealed class AssuranceClaimProjectorIdentityTests
     private static ValidationFinding Finding(string component) => new()
     {
         RuleId = "RULE.Contract", Component = component, Category = "Tool", Source = ValidationRuleSource.Spec,
+        Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "2025-11-25",
+        SpecReference = "https://modelcontextprotocol.io/specification/2025-11-25/schema#tool",
+        ObservedOutcome = ValidationOutcome.Failed,
         Severity = ValidationFindingSeverity.High, Summary = "Observed contract issue."
     };
 

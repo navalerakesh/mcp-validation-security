@@ -74,7 +74,9 @@ public class ToolValidatorComprehensiveTests
         if (variant is "rpc-error" or "tool-error" or "unavailable" or "schema-unavailable")
             leaf.Findings.Should().NotContain(finding => finding.EffectiveSource == ValidationRuleSource.Spec);
         if (variant is "text-number" or "invalid-is-error")
-            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed);
+            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == "2025-11-25" &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
         System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("private-call-canary");
     }
 
@@ -99,7 +101,9 @@ public class ToolValidatorComprehensiveTests
         leaf.ExecutionSuccessful.Should().Be(expected == TestStatus.Passed);
         leaf.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallContentInvalidType);
         if (expected == TestStatus.Failed)
-            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed);
+            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == version &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
     }
 
     [Theory]
@@ -703,9 +707,10 @@ public class ToolValidatorComprehensiveTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ValidateToolDiscovery_WhenLaterPageIsCancelled_ShouldRetainEarlierInventory(bool malformedEntry)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ValidateToolDiscovery_WhenLaterPageIsCancelled_ShouldRetainEarlierInventory(bool malformedEntry, bool numericName)
     {
         using var cancellation = new CancellationTokenSource();
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
@@ -714,7 +719,9 @@ public class ToolValidatorComprehensiveTests
                 IsSuccess = true,
                 StatusCode = 200,
                 RawJson = malformedEntry
-                    ? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},null],"nextCursor":"next"}}"""
+                    ? numericName
+                        ? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},{"name":42}],"nextCursor":"next"}}"""
+                        : """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},null],"nextCursor":"next"}}"""
                     : """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}}],"nextCursor":"next"}}"""
             });
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/list", It.IsAny<object?>(),
@@ -726,7 +733,7 @@ public class ToolValidatorComprehensiveTests
             });
 
         var result = await _validator.ValidateToolDiscoveryAsync(
-            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
             new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false }, cancellation.Token);
 
         result.Status.Should().Be(TestStatus.Cancelled);
@@ -744,12 +751,66 @@ public class ToolValidatorComprehensiveTests
         if (malformedEntry)
         {
             result.Issues.Should().Contain(issue => issue.Contains("item rejected", StringComparison.Ordinal));
-            result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid);
+            result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == "2025-11-25" &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
             var canonical = new ValidationResult { ToolValidation = result, OverallStatus = ValidationStatus.Cancelled };
             canonical.Assurance = AssuranceAssessmentEngine.Evaluate(canonical, AssuranceProfileCatalog.Resolve("inventory"), new AssuranceEvaluationContext());
             canonical.Assurance.Claims.Should().Contain(claim => claim.Outcome == AssuranceClaimOutcome.Violated &&
                 claim.Metadata.ContainsKey("ruleId") && claim.Metadata["ruleId"] == ValidationFindingRuleIds.ToolListItemInvalid);
             new ValidationReportRenderer().GenerateSarifReport(canonical).Should().Contain(ValidationFindingRuleIds.ToolListItemInvalid);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"name":42}""", null, AssuranceRequirementLevel.Unspecified)]
+    [InlineData("""{"name":42}""", "2099-01-01", AssuranceRequirementLevel.Unspecified)]
+    [InlineData("""{"name":"tool","description":42}""", "2025-11-25", AssuranceRequirementLevel.Unspecified)]
+    public async Task RejectedCatalogItem_ShouldNotInventAttribution(string item, string? version, AssuranceRequirementLevel expected)
+    {
+        SetupToolsList(_httpClient, "[" + item + "]");
+        var result = await _validator.ValidateToolDiscoveryAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = version },
+            new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false });
+        var claim = AssuranceClaimProjector.Project(new ValidationResult { ToolValidation = result })
+            .Single(claim => claim.Metadata.TryGetValue("ruleId", out var rule) && rule == ValidationFindingRuleIds.ToolListItemInvalid);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+        claim.RequirementLevel.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task RejectedCatalogItems_ShouldPreserveMustFailureWhenAddingUnattributedMetadataInEitherOrder()
+    {
+        const string requiredFailure = """{"name":42}""";
+        const string metadataFailure = """{"name":"tool","description":42}""";
+        string? blockingClaimId = null;
+        string[]? combinedClaimIds = null;
+        foreach (var items in new[]
+        {
+            new[] { requiredFailure },
+            new[] { requiredFailure, metadataFailure },
+            new[] { metadataFailure, requiredFailure }
+        })
+        {
+            SetupToolsList(_httpClient, "[" + string.Join(",", items) + "]");
+            var result = await _validator.ValidateToolDiscoveryAsync(
+                new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+                new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false });
+            var assurance = AssuranceAssessmentEngine.Evaluate(
+                new ValidationResult { ToolValidation = result }, AssuranceProfileCatalog.Inventory);
+            assurance.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Nonconformant);
+            var blocker = assurance.Assessments.CoreConformance.BlockingClaimIds.Should().ContainSingle().Subject;
+            blockingClaimId ??= blocker;
+            blocker.Should().Be(blockingClaimId);
+            assurance.Claims.Single(claim => claim.ClaimId == blocker).RequirementLevel.Should().Be(AssuranceRequirementLevel.Must);
+            if (items.Length == 1) continue;
+            var claims = assurance.Claims.Where(claim => claim.Metadata.TryGetValue("ruleId", out var rule) &&
+                rule == ValidationFindingRuleIds.ToolListItemInvalid).ToArray();
+            claims.Should().HaveCount(2);
+            claims.Should().ContainSingle(claim => claim.RequirementLevel == AssuranceRequirementLevel.Unspecified &&
+                claim.Outcome == AssuranceClaimOutcome.Violated);
+            combinedClaimIds ??= claims.Select(claim => claim.ClaimId).ToArray();
+            claims.Select(claim => claim.ClaimId).Should().Equal(combinedClaimIds);
         }
     }
 

@@ -32,7 +32,7 @@
 | **Validation Identifier** | `validation-snapshot-001` |
 | **Assurance Profile** | `provider` |
 | **Certificate Eligibility** | **Ineligible** |
-| **Core Conformance** | **Nonconformant** |
+| **Core Conformance** | **Incomplete** |
 | **Security Assurance** | **IssuesFound** |
 | **Operational Readiness** | **Ready** |
 | **Run Termination** | Execution completed; assurance is assessed separately |
@@ -49,7 +49,7 @@
 
 ## 2. Assurance Decision
 
-- Core conformance is Nonconformant.
+- Core conformance is Incomplete.
 - Security assurance is IssuesFound.
 - Evidence coverage 87.5% is below 90.0%.
 - Verified official conformance evidence is required.
@@ -67,7 +67,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: CoreProtocol; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:76dde70ddde758e5c08fdc20087d5324e4570d248fae73a2240b5310018b5a4d`
 
@@ -79,7 +79,7 @@ Server does not advertise prompts capability.
 - Outcome: **Incomplete**; dimension: CoreProtocol; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f`
 
@@ -91,7 +91,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: CoreProtocol; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:e60ff12eafdb2ab82cf838b3a9ca1a13d28573cc4d76fb10bf1f3f537060061c`
 
@@ -103,7 +103,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: CoreProtocol; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:2b1b2bc7338880c84ef2c3125054398b4f3aad16e3dd731297ddeb4f1b5e6ceb`
 
@@ -115,7 +115,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: CoreProtocol; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3be3a07`
 
@@ -124,10 +124,10 @@ Coverage outcome: Succeeded.
 One tool response omitted the outer result object.
 
 - Claim ID: `finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61`
-- Outcome: **ReviewRequired**; dimension: CoreProtocol; requirement: Should
+- Outcome: **ReviewRequired**; dimension: CoreProtocol; requirement: Unspecified
 - Authority: OfficialSpecification; recorded confidence: High
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `unknown`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6`
 
@@ -136,10 +136,10 @@ One tool response omitted the outer result object.
 Server ignored the requested MCP protocol version.
 
 - Claim ID: `protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752`
-- Outcome: **Violated**; dimension: CoreProtocol; requirement: Must
+- Outcome: **Violated**; dimension: CoreProtocol; requirement: Unspecified
 - Authority: OfficialSpecification; recorded confidence: High
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2025-11-25`; source: `https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle`
+- Source revision: `unknown`; source: `https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle`
 - Recorded correction: Echo the negotiated protocol version in initialize.result.
 - Evidence reference: `protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1`
 - Evidence reference: `protocol/MCP.INIT.VERSION_NEGOTIATION`
@@ -152,7 +152,7 @@ Tool 'delete_repo' has parameters without descriptions.
 - Outcome: **ReviewRequired**; dimension: CapabilityContract; requirement: Policy
 - Authority: Heuristic; recorded confidence: Medium
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `unknown`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67`
 
@@ -164,7 +164,7 @@ Tool 'delete_repo' does not declare annotations.destructiveHint.
 - Outcome: **ReviewRequired**; dimension: CapabilityContract; requirement: Policy
 - Authority: ProviderPolicy; recorded confidence: Medium
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `unknown`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696`
 
@@ -176,7 +176,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: Security; requirement: SecurityControl
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:dc297ca88e0ac9e5e50fe105ba2c23e42f318091a645369f9ac3d9670fe0ea3a`
 
@@ -188,7 +188,7 @@ Server reflected untrusted prompt content without sanitization.
 - Outcome: **Violated**; dimension: Security; requirement: SecurityControl
 - Authority: DeterministicSecurity; recorded confidence: High
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Sanitize and label untrusted content before returning it.
 - Evidence reference: `probe-prompt-get-reflection-200`
 - Evidence reference: `security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f`
@@ -201,7 +201,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: Operations; requirement: OperationalObjective
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:1c6ae1560e6d15e704a6d74575a0188e7afd518e0a8674ed524ffde5b24c3ef0`
 
@@ -213,7 +213,7 @@ Coverage outcome: Succeeded.
 - Outcome: **Satisfied**; dimension: Operations; requirement: OperationalObjective
 - Authority: ProviderPolicy; recorded confidence: None
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.1`; source: `Not recorded`
+- Source revision: `2026-12-01.2`; source: `Not recorded`
 - Recorded correction: Not recorded.
 - Evidence reference: `coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba258e99`
 

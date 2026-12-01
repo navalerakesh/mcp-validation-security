@@ -1419,7 +1419,7 @@
     "contractVersion": "2.0.0",
     "profile": {
       "profileId": "provider",
-      "revision": "2026-12-01.1",
+      "revision": "2026-12-01.2",
       "minimumExecutionMode": "Standard",
       "minimumEvidenceCoverageRatio": 0.9,
       "minimumEvidenceConfidenceRatio": 0.9,
@@ -1438,7 +1438,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1460,7 +1460,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1482,7 +1482,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1504,7 +1504,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1526,7 +1526,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1548,7 +1548,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1570,7 +1570,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1592,7 +1592,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1614,7 +1614,7 @@
         "authority": 5,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "unknown",
           "sha256": null
         },
         "applicability": 0,
@@ -1639,7 +1639,7 @@
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "unknown",
           "sha256": null
         },
         "applicability": 0,
@@ -1660,11 +1660,11 @@
         "claimId": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
         "subject": "tools/call",
         "dimension": 0,
-        "requirementLevel": 1,
+        "requirementLevel": 6,
         "authority": 0,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "unknown",
           "sha256": null
         },
         "applicability": 0,
@@ -1685,11 +1685,11 @@
         "claimId": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
         "subject": "Initialization",
         "dimension": 0,
-        "requirementLevel": 0,
+        "requirementLevel": 6,
         "authority": 0,
         "source": {
           "uri": "https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle",
-          "revision": "2025-11-25",
+          "revision": "unknown",
           "sha256": null
         },
         "applicability": 0,
@@ -1715,7 +1715,7 @@
         "authority": 2,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.1",
+          "revision": "2026-12-01.2",
           "sha256": null
         },
         "applicability": 0,
@@ -1737,13 +1737,15 @@
     ],
     "assessments": {
       "coreConformance": {
-        "status": 1,
-        "requiredClaims": 1,
+        "status": 2,
+        "requiredClaims": 0,
         "satisfiedRequiredClaims": 0,
-        "blockingClaimIds": [
+        "blockingClaimIds": [],
+        "incompleteClaimIds": [
+          "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
+          "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
           "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752"
-        ],
-        "incompleteClaimIds": []
+        ]
       },
       "securityAssurance": {
         "status": 1,
@@ -1876,7 +1878,7 @@
       "status": 1,
       "profileId": "provider",
       "reasons": [
-        "Core conformance is Nonconformant.",
+        "Core conformance is Incomplete.",
         "Security assurance is IssuesFound.",
         "Evidence coverage 87.5% is below 90.0%.",
         "Verified official conformance evidence is required.",

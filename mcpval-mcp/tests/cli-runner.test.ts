@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import test, { after } from "node:test";
 import fc from "fast-check";
 import { config } from "../src/config.js";
@@ -62,13 +64,15 @@ if (outputIndex >= 0) {
   for (const root of roots) {
     await mkdir(root, { recursive: true });
     const canonical = ${JSON.stringify(canonicalResult)};
-    const body = JSON.stringify(layout === "empty-object" ? {}
+    const serialized = JSON.stringify(layout === "empty-object" ? {}
       : layout === "unrelated" ? { ...canonical, documentType: "unrelated.document" }
       : layout === "future-major" ? { ...canonical, documentSchemaVersion: "4.0.0" }
       : layout === "legacy-2" ? { ...canonical, documentSchemaVersion: "2.3.0" }
       : layout === "invalid-version" ? { ...canonical, documentSchemaVersion: "2.01.0" }
       : layout === "legacy-v1" ? { overallStatus: "NeedsReview", complianceScore: 62 } : canonical);
-    const padding = layout === "oversized" ? " ".repeat(${config.maximumCliOutputBytes} + 1)
+    const body = layout === "malformed" ? '{"synthetic-private-marker":'
+      : layout === "duplicate" ? serialized.replace('"assurance":', '"assurance":{},"assurance":') : serialized;
+    const padding = layout === "oversized" ? " ".repeat(${config.maximumCliOutputBytes} + 1 - Buffer.byteLength(body))
       : layout === "exact-limit" ? " ".repeat(${config.maximumCliOutputBytes} - Buffer.byteLength(body)) : "";
     await writeFile(join(root, layout === "hidden" ? ".pending-result.json" : "validation-result.json"), body + padding);
     await writeFile(join(root, "validation-report.md"), "# mock report\\n");
@@ -285,7 +289,7 @@ test("CLI availability binds an absolute executable despite a later override cha
   }
 });
 
-for (const layout of ["flat", "bundle", "staging", "multiple", "missing", "exact-limit", "oversized", "hidden", "empty-object", "unrelated", "future-major", "invalid-version", "legacy-v1", "legacy-2"]) {
+for (const layout of ["flat", "bundle", "staging", "multiple", "missing", "exact-limit", "oversized", "hidden", "empty-object", "unrelated", "future-major", "invalid-version", "legacy-v1", "legacy-2", "malformed", "duplicate"]) {
   test(`runCli admits only one completed result: ${layout}`, async () => {
     const mockCliPath = await createMockCli();
     const previousCliPath = process.env[config.cliPathEnvVar];
@@ -304,6 +308,53 @@ for (const layout of ["flat", "bundle", "staging", "multiple", "missing", "exact
     }
   });
 }
+
+test("rejected canonical results retain a typed cause, numeric exits and cleanup without durable handles", async () => {
+  const cli = await createMockCli();
+  for (const [layout, code] of [
+    ["oversized", "CLI_RESULT_TOO_LARGE"], ["malformed", "CLI_RESULT_INVALID_JSON"],
+    ["duplicate", "CLI_RESULT_INVALID_JSON"], ["future-major", "CLI_RESULT_UNSUPPORTED"],
+    ["missing", "CLI_RESULT_MISSING"], ["multiple", "CLI_RESULT_AMBIGUOUS"],
+  ]) {
+    for (const exit of [0, 2, 124]) {
+      const result = await runCli({ command: "validate", cliPath: cli, captureResultJson: true,
+        args: ["--mock-layout", layout, "--mock-exit-code", String(exit)] });
+      assert.equal(result.exitCode, exit === 0 ? 70 : exit);
+      assert.equal(result.resultError?.code, code);
+      assert.equal(result.resultJson, undefined);
+      assert.equal(result.artifacts, undefined);
+      assert.match(result.resultError!.message, /No durable report references|Run the CLI directly/);
+      assert.doesNotMatch(result.resultError!.message, /synthetic-private-marker/);
+      const { outputDir } = JSON.parse(result.stdout);
+      assert.equal(existsSync(dirname(outputDir)), false);
+    }
+  }
+});
+
+test("oversized canonical results remain explicit and unretained with durable storage enabled", async () => {
+  const cli = await createMockCli();
+  const store = await realpath(await mkdtemp(join(tmpdir(), "mcpval-result-rejection-store-")));
+  temporaryRoots.push(store);
+  for (const exit of [0, 2]) {
+    const script = `
+      import { runCli } from ${JSON.stringify(new URL("../src/cli-runner.ts", import.meta.url).href)};
+      import { config } from ${JSON.stringify(new URL("../src/config.ts", import.meta.url).href)};
+      if (!config.artifactStore) throw new Error("Store was not enabled.");
+      const result = await runCli({ command: "validate", cliPath: ${JSON.stringify(cli)}, captureResultJson: true,
+        args: ["--mock-layout", "oversized", "--mock-exit-code", "${exit}"] });
+      console.log(JSON.stringify(result));
+    `;
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script],
+      { env: { ...process.env, MCPVAL_ARTIFACT_DIRECTORY: store } });
+    const result = JSON.parse(stdout);
+    assert.equal(result.exitCode, exit === 0 ? 70 : exit);
+    assert.equal(result.resultError?.code, "CLI_RESULT_TOO_LARGE");
+    assert.equal(result.artifacts, undefined);
+    assert.deepEqual(await readdir(store), [".store-id"], "Rejected evidence must not enter the artifact store");
+    const { outputDir } = JSON.parse(result.stdout);
+    assert.equal(existsSync(dirname(outputDir)), false);
+  }
+});
 
 test("runCli passes secrets via config and not argv", async () => {
   const mockCliPath = await createMockCli();

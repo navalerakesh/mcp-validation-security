@@ -1059,6 +1059,8 @@ public class McpValidatorServiceUnitTests
                 {
                     ScenarioId = "completed", Status = TestStatus.Failed,
                     Findings = [new ValidationFinding { RuleId = "FIXTURE.EXT.FAILURE", Source = ValidationRuleSource.Spec,
+                        Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "fixture-v1",
+                        SpecReference = "https://example.invalid/fixture-extension#required-control", ObservedOutcome = ValidationOutcome.Failed,
                         Severity = ValidationFindingSeverity.High, Summary = "retained-extension-violation", Component = "completed" }]
                 },
                 Coverage = [ValidationCoverageFactory.FromTestStatus("fixture-extension", "completed", TestStatus.Failed)]
@@ -1285,9 +1287,11 @@ public class McpValidatorServiceUnitTests
                     new()
                     {
                         CheckId = "MCP.INIT.VERSION_NEGOTIATION",
+                        Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "2025-11-25",
+                        SpecReference = "https://modelcontextprotocol.io/specification/2025-11-25/schema#initializeresult",
                         Category = "Initialization",
                         Severity = ViolationSeverity.Medium,
-                        Description = "Server negotiated the requested version after retry."
+                        Description = "Initialize result omitted the required protocolVersion member."
                     }
                 }
             });
@@ -1489,6 +1493,8 @@ public class McpValidatorServiceUnitTests
                     { 
                         Category = "JSON-RPC", 
                         Description = "Missing jsonrpc field",
+                        Requirement = ProtocolRuleRequirement.Must, RequirementRevision = "2013-01-04",
+                        SpecReference = "https://www.jsonrpc.org/specification#response_object",
                         Severity = ViolationSeverity.High
                     } 
                 }

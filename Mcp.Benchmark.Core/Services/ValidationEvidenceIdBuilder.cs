@@ -63,7 +63,7 @@ public static class ValidationEvidenceIdBuilder
         ArgumentNullException.ThrowIfNull(finding);
 
         finding = ValidationResult.SanitizeAssessmentEvidence(finding);
-        return ForObservation("structured-finding", new
+        var observation = new
         {
             finding.RuleId, finding.Category, finding.Component, finding.Severity, finding.Summary,
             finding.Recommendation, finding.EffectiveSource, finding.EffectiveSpecReference,
@@ -71,7 +71,14 @@ public static class ValidationEvidenceIdBuilder
             ImpactAreas = finding.ImpactAreas?.Distinct().Order().ToArray(),
             Metadata = finding.Metadata.Where(pair => pair.Key != "evidenceId")
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-        });
+        };
+        if (finding.Requirement == null && finding.RequirementRevision == null && finding.ObservedOutcome == null)
+            return ForObservation("structured-finding", observation);
+        var attributed = JsonSerializer.SerializeToNode(observation)!.AsObject();
+        if (finding.Requirement is { } requirement) attributed[nameof(finding.Requirement)] = (int)requirement;
+        if (finding.RequirementRevision is { } revision) attributed[nameof(finding.RequirementRevision)] = revision;
+        if (finding.ObservedOutcome is { } outcome) attributed[nameof(finding.ObservedOutcome)] = (int)outcome;
+        return ForObservation("structured-finding", attributed);
     }
 
     public static string ForContentSafetyFinding(ContentSafetyFinding finding)

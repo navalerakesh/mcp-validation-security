@@ -96,11 +96,13 @@ public static class BuiltInProtocolRuleMatrix
             validatorAreas: ["json-rpc", "encoding"]),
         Entry(
             RuleIds.JsonRpcCaseSensitive,
-            "JSON-RPC member names are case-sensitive",
+            "JSON-RPC requests must contain the required jsonrpc member",
             ProtocolRuleRequirement.Must,
-            "https://www.jsonrpc.org/specification",
+            "https://www.jsonrpc.org/specification#request_object",
             allTransports: true,
-            validatorAreas: ["json-rpc", "framing"]),
+            validatorAreas: ["json-rpc", "framing"],
+            notes: "The probe replaces jsonrpc with JsonRpc, omitting a required member. This is not a MUST for generic case-sensitive matching; section 2 recommends case sensitivity.",
+            requirementRevision: "2013-01-04"),
         Entry(
             RuleIds.StdioNewlineFraming,
             "STDIO messages are newline-delimited and must not contain embedded newlines",
@@ -145,11 +147,13 @@ public static class BuiltInProtocolRuleMatrix
             validatorAreas: ["transport", "http", "headers"]),
         Entry(
             RuleIds.HttpRequestContentType,
-            "HTTP JSON-RPC requests must reject non-JSON request content types",
-            ProtocolRuleRequirement.Must,
+            "Observe handling of JSON requests sent with text/plain content type",
+            null,
             $"{TransportSpec}#sending-messages-to-the-server",
             transports: HttpTransports,
-            validatorAreas: ["transport", "http", "headers"]),
+            validatorAreas: ["transport", "http", "headers"],
+            notes: "Neither MCP 2025-11-25 nor 2026-07-28 establishes a server MUST reject text/plain. This probe is advisory.",
+            source: ValidationRuleSource.Guideline),
         Entry(
             RuleIds.HttpRequestResponseContentType,
             "HTTP requests must return either application/json or text/event-stream for JSON-RPC requests",
@@ -213,19 +217,22 @@ public static class BuiltInProtocolRuleMatrix
     private static ProtocolRuleMatrixEntry Entry(
         string ruleId,
         string title,
-        ProtocolRuleRequirement requirement,
+        ProtocolRuleRequirement? requirement,
         string specReference,
         bool allTransports = false,
         IReadOnlyList<string>? transports = null,
         IReadOnlyList<string>? validatorAreas = null,
-        string? notes = null)
+        string? notes = null,
+        ValidationRuleSource source = ValidationRuleSource.Spec,
+        string? requirementRevision = null)
     {
         return new ProtocolRuleMatrixEntry
         {
             RuleId = ruleId,
             Title = title,
-            Source = ValidationRuleSource.Spec,
+            Source = source,
             Requirement = requirement,
+            RequirementRevision = requirementRevision,
             SpecReference = specReference,
             Applicability = new ValidationApplicability
             {

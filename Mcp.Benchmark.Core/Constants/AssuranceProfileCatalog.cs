@@ -4,8 +4,8 @@ namespace Mcp.Benchmark.Core.Constants;
 
 public static class AssuranceProfileCatalog
 {
-    public const string Revision = "2026-12-01.1";
-    public const string ComprehensiveRevision = "2026-12-01.1";
+    public const string Revision = "2026-12-01.2";
+    public const string ComprehensiveRevision = "2026-12-01.2";
 
     public static AssuranceProfileManifest Comprehensive { get; } = new()
     {

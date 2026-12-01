@@ -16,6 +16,57 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class ProtocolComplianceValidatorUnitTests : IDisposable
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyProbes_ShouldAttributeTheActualRequirementRatherThanSeverity(bool contentType)
+    {
+        if (contentType)
+            _mcpHttpClientMock.Setup(client => client.SendAsync(It.IsAny<string>(), It.IsAny<HttpContent>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        else
+            _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(),
+                    It.Is<string>(raw => raw.Contains("\"JsonRpc\"", StringComparison.Ordinal)),
+                    It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .ReturnsAsync(CreateSuccessResponse("""{"jsonrpc":"2.0","id":1,"result":{}}"""));
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
+        if (contentType)
+        {
+            result.Violations.Should().NotContain(violation => violation.CheckId == ValidationConstants.CheckIds.HttpContentType);
+            result.Findings.Should().ContainSingle(finding =>
+                finding.RuleId == BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType &&
+                finding.Source == ValidationRuleSource.Guideline && finding.Requirement == null);
+        }
+        else
+        {
+            var violation = result.Violations.Should().ContainSingle(violation =>
+                violation.CheckId == BuiltInProtocolRuleMatrix.RuleIds.JsonRpcCaseSensitive).Subject;
+            violation.Requirement.Should().Be(ProtocolRuleRequirement.Must);
+            violation.RequirementRevision.Should().Be("2013-01-04");
+            violation.Description.Should().Contain("required jsonrpc member");
+            AssuranceClaimProjector.Project(new ValidationResult { ProtocolCompliance = result })
+                .Should().Contain(claim => claim.Source.Revision == "2013-01-04" &&
+                    claim.RequirementLevel == AssuranceRequirementLevel.Must && claim.Outcome == AssuranceClaimOutcome.Violated);
+        }
+    }
+
+    [Fact]
+    public async Task InitializeRequiredFields_ShouldRetainSchemaAttributionAtMediumSeverity()
+    {
+        _mcpHttpClientMock.Setup(client => client.CallAsync(It.IsAny<string>(), ValidationConstants.Methods.Initialize,
+                It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateSuccessResponse("""{"jsonrpc":"2.0","id":"init","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{}}}"""));
+        var result = await CreateValidator().ValidateInitializationAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
+        result.Violations.Should().HaveCount(2).And.OnlyContain(violation =>
+            violation.Severity == ViolationSeverity.Medium && violation.Requirement == ProtocolRuleRequirement.Must &&
+            violation.RequirementRevision == "2025-11-25");
+    }
+
+    [Theory]
     [InlineData("2025-11-25", ValidationConstants.Methods.Ping)]
     [InlineData("2026-07-28", ValidationConstants.Methods.ServerDiscover)]
     public async Task FormatProbes_ShouldUseTheResolvedProtocolEra(string version, string method)

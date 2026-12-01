@@ -173,7 +173,7 @@
             "transport": "http",
             "assuranceProfile": "provider",
             "certificateEligibility": "Ineligible",
-            "coreConformance": "Nonconformant",
+            "coreConformance": "Incomplete",
             "securityAssurance": "IssuesFound",
             "operationalReadiness": "Ready",
             "policyPassed": false,
@@ -213,7 +213,7 @@
             "requirementLevel": "Policy",
             "outcome": "Incomplete",
             "confidence": "None",
-            "sourceRevision": "2026-12-01.1",
+            "sourceRevision": "2026-12-01.2",
             "sourceSha256": null,
             "evidenceIds": [
               "coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f"
@@ -248,7 +248,7 @@
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-12-01.1",
+            "sourceRevision": "unknown",
             "sourceSha256": null,
             "evidenceIds": [
               "structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67"
@@ -286,7 +286,7 @@
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-12-01.1",
+            "sourceRevision": "unknown",
             "sourceSha256": null,
             "evidenceIds": [
               "structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696"
@@ -321,10 +321,10 @@
             "claimId": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
             "dimension": "CoreProtocol",
             "authority": "OfficialSpecification",
-            "requirementLevel": "Should",
+            "requirementLevel": "Unspecified",
             "outcome": "ReviewRequired",
             "confidence": "High",
-            "sourceRevision": "2026-12-01.1",
+            "sourceRevision": "unknown",
             "sourceSha256": null,
             "evidenceIds": [
               "structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6"
@@ -359,10 +359,10 @@
             "claimId": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
             "dimension": "CoreProtocol",
             "authority": "OfficialSpecification",
-            "requirementLevel": "Must",
+            "requirementLevel": "Unspecified",
             "outcome": "Violated",
             "confidence": "High",
-            "sourceRevision": "2025-11-25",
+            "sourceRevision": "unknown",
             "sourceSha256": null,
             "evidenceIds": [
               "protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1",
@@ -401,7 +401,7 @@
             "requirementLevel": "SecurityControl",
             "outcome": "Violated",
             "confidence": "High",
-            "sourceRevision": "2026-12-01.1",
+            "sourceRevision": "2026-12-01.2",
             "sourceSha256": null,
             "evidenceIds": [
               "probe-prompt-get-reflection-200",

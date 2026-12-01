@@ -117,9 +117,20 @@ function formatValidationExecution(result: CliResult): ToolExecutionResult {
   const cleanupFailure = unconfirmedCleanup("validate", result);
   if (cleanupFailure) return cleanupFailure;
   if (result.errorCode) return commandError("validate", result.errorCode, result.stderr, result.exitCode);
+  if (result.resultError) {
+    const output = cleanOutput(result.stdout || result.stderr);
+    return {
+      text: `${result.resultError.message}${output ? "\n\n" + frameUntrusted(output) : ""}`,
+      isError: true,
+      structuredContent: {
+        command: "validate", exitCode: result.exitCode, error: result.resultError,
+        contentTrust: untrustedContentMetadata, ...(output ? { output } : {}),
+      },
+    };
+  }
   if (result.resultJson) {
     return {
-      text: frameUntrusted(formatValidationResult(result.resultJson)) +
+      text: frameUntrusted(formatValidationResult(result.resultJson, result.exitCode)) +
         (result.artifactError ? "\n\nArtifact retention failed; no durable report references were issued." : ""),
       isError: result.exitCode !== 0,
       structuredContent: {
@@ -440,41 +451,75 @@ function mapAccessProfile(access: "public" | "authenticated" | "enterprise" | "u
   }
 }
 
-function formatValidationResult(json: Record<string, unknown>): string {
-  const lines: string[] = [];
+function objectFields(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
 
-  const assurance = (json.assurance ?? json.Assurance) as Record<string, unknown> | undefined;
-  const profile = assurance?.profile as Record<string, unknown> | undefined;
-  const assessments = assurance?.assessments as Record<string, unknown> | undefined;
-  const core = assessments?.coreConformance as Record<string, unknown> | undefined;
-  const security = assessments?.securityAssurance as Record<string, unknown> | undefined;
-  const operations = assessments?.operationalReadiness as Record<string, unknown> | undefined;
-  const certificate = assurance?.certificateEligibility as Record<string, unknown> | undefined;
-  const evidence = assurance?.evidenceSummary as Record<string, unknown> | undefined;
-  const recommendations = json.recommendations as unknown[] | undefined;
-  const summary = json.summary as Record<string, unknown> | undefined;
+function recordedText(value: unknown): string {
+  return typeof value === "string" && value.length > 0 ? value : "not recorded";
+}
+
+function recordedCount(value: unknown): string {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value) : "unknown";
+}
+
+function formatValidationResult(json: Record<string, unknown>, exitCode: number): string {
+  const run = objectFields(json.run);
+  const policy = objectFields(json.policyOutcome);
+  const lines = [
+    `Execution: ${recordedText(run?.terminationOutcome)}`,
+    `CLI Exit: ${exitCode}`,
+    `Execution Mode: ${recordedText(run?.executionMode)}`,
+    `Policy Disposition: ${policy?.passed === true ? "passed" : policy?.passed === false ? "failed" : "not recorded"}`,
+  ];
+  const assurance = objectFields(json.assurance ?? json.Assurance);
+  const profile = objectFields(assurance?.profile);
+  const assessments = objectFields(assurance?.assessments);
+  const core = objectFields(assessments?.coreConformance);
+  const security = objectFields(assessments?.securityAssurance);
+  const operations = objectFields(assessments?.operationalReadiness);
+  const certificate = objectFields(assurance?.certificateEligibility);
+  const evidence = objectFields(assurance?.evidenceSummary);
+  const recommendations = json.recommendations;
+  const summary = objectFields(json.summary);
 
   if (assurance) {
-    const profileId = profile?.profileId;
-    const certificateStatus = certificate?.status;
-    lines.push(`Assurance Profile: ${profile?.profileId ?? "unknown"}`);
+    const profileId = recordedText(profile?.profileId);
+    const certificateStatus = recordedText(certificate?.status);
+    lines.push(`Assurance Profile: ${profileId}`);
     lines.push(
-      profileId === "inventory" && certificateStatus === "ineligible"
-        ? "Certificate Outcome: not issued by inventory profile"
-        : `Certificate Eligibility: ${certificateStatus ?? "unknown"}`,
+      profile?.certificateEligible === false || profileId === "inventory"
+        ? `Certificate Outcome: not issued by ${profileId} profile`
+        : `Certificate Eligibility: ${certificateStatus}`,
     );
-    lines.push(`Core Conformance: ${core?.status ?? "unknown"}`);
-    lines.push(`Security Assurance: ${security?.status ?? "unknown"}`);
-    lines.push(`Operational Readiness: ${operations?.status ?? "unknown"}`);
+    lines.push(`Core Conformance: ${recordedText(core?.status)}`);
+    lines.push(`Security Assurance: ${recordedText(security?.status)}`);
+    lines.push(`Operational Readiness: ${recordedText(operations?.status)}`);
     lines.push(`Evidence Coverage: ${formatRatio(evidence?.evidenceCoverageRatio)}`);
+    lines.push(`Baseline Declarations: ${recordedCount(evidence?.covered)}/${recordedCount(evidence?.applicableDeclarations)} applicable covered; ${recordedCount(evidence?.totalDeclarations)} total`);
     lines.push(`Evidence Confidence: ${formatRatio(evidence?.evidenceConfidenceRatio)}`);
   } else {
     lines.push("Assurance: unavailable (result is not a V2 assurance artifact)");
   }
 
+  if (Array.isArray(policy?.reasons)) {
+    for (const reason of policy.reasons.slice(0, 3)) {
+      if (typeof reason === "string") lines.push(`Policy Reason: ${reason}`);
+    }
+  }
+  if (Array.isArray(core?.blockingClaimIds) && Array.isArray(assurance?.claims)) {
+    for (const id of core.blockingClaimIds.slice(0, 3)) {
+      if (typeof id !== "string") continue;
+      const claim = assurance.claims.map(objectFields).find(item => item?.claimId === id);
+      lines.push(`Blocking Claim: ${id} — ${recordedText(claim?.summary)}`);
+    }
+  }
+  lines.push("Recorded assessments do not override execution termination or policy disposition.");
+
   if (summary) {
-    lines.push(`Tests: ${summary.passedTests ?? summary.PassedTests}/${summary.totalTests ?? summary.TotalTests} passed`);
-    lines.push(`Warnings: ${summary.warnings ?? summary.Warnings ?? 0}`);
+    lines.push(`Tests: ${recordedCount(summary.passedTests ?? summary.PassedTests)}/${recordedCount(summary.totalTests ?? summary.TotalTests)} passed`);
+    lines.push(`Warnings: ${recordedCount(summary.warnings ?? summary.Warnings)}`);
   }
 
   if (Array.isArray(recommendations) && recommendations.length > 0) {

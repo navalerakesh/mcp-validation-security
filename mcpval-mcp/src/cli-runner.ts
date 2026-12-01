@@ -143,6 +143,7 @@ export interface CliResult {
   errorCode?: string;
   artifacts?: import("./artifact-store.js").StoredArtifact[];
   artifactError?: { code: string; message: string };
+  resultError?: { code: string; message: string };
 }
 
 export interface CliInvocation {
@@ -407,10 +408,14 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
       config.defaultTimeoutMs, invocation.deadline);
 
     preserveArtifacts = execution.processCleanupConfirmed === false;
-    const resultJson = invocation.captureResultJson && !preserveArtifacts ? await loadResultJson(outputDir) : undefined;
-    if (invocation.captureResultJson && execution.exitCode === 0 && resultJson === undefined) {
-      return { ...execution, exitCode: 70, stderr: "CLI completed without one readable committed result artifact.", resultJson };
+    const loaded = invocation.captureResultJson && !preserveArtifacts ? await loadResultJson(outputDir) : undefined;
+    if (loaded && "error" in loaded) {
+      return {
+        ...execution, exitCode: execution.exitCode === 0 ? 70 : execution.exitCode,
+        resultError: loaded.error,
+      };
     }
+    const resultJson = loaded?.result;
 
     if (config.artifactStore && resultJson && !preserveArtifacts) {
       try {
@@ -429,14 +434,16 @@ async function runCliInvocation(invocation: CliInvocation, extraEnv?: Record<str
     }
     return { ...execution, resultJson };
   } catch {
-    const resultJson = invocation.captureResultJson ? await loadResultJson(outputDir) : undefined;
+    const loaded = invocation.captureResultJson ? await loadResultJson(outputDir) : undefined;
 
     console.error("mcpval CLI invocation failed before completion.");
     return {
       exitCode: 70,
       stdout: "",
       stderr: "CLI invocation failed before completion.",
-      resultJson,
+      ...(loaded && "error" in loaded
+        ? { resultError: loaded.error }
+        : { resultJson: loaded?.result }),
     };
   } finally {
     if (!preserveArtifacts) {
@@ -457,7 +464,15 @@ export function normalizeCliExitCode(error: { code?: unknown; killed?: boolean }
     : 70;
 }
 
-async function loadResultJson(dir: string): Promise<Record<string, unknown> | undefined> {
+type ResultArtifactRead =
+  | { result: Record<string, unknown> }
+  | { error: { code: string; message: string } };
+
+function rejectedResult(code: string, reason: string): ResultArtifactRead {
+  return { error: { code, message: `${reason} No durable report references were issued. Execution may already have occurred; do not automatically retry effectful operations. Run the CLI directly with --output only for separately approved execution; temporary wrapper artifacts are cleaned up.` } };
+}
+
+async function loadResultJson(dir: string): Promise<ResultArtifactRead> {
   try {
     const entries = await readdir(dir, { withFileTypes: true });
     const resultFiles = entries
@@ -471,7 +486,10 @@ async function loadResultJson(dir: string): Promise<Record<string, unknown> | un
         .filter(file => file.isFile() && !file.name.startsWith(".") && file.name.endsWith("-result.json"))
         .map(file => join(bundle, file.name)));
     }
-    if (resultFiles.length !== 1) return undefined;
+    if (resultFiles.length === 0)
+      return rejectedResult("CLI_RESULT_MISSING", "CLI did not produce a committed canonical result.");
+    if (resultFiles.length !== 1)
+      return rejectedResult("CLI_RESULT_AMBIGUOUS", "CLI produced multiple canonical results; none was selected.");
 
     const file = await open(resultFiles[0], "r");
     try {
@@ -482,20 +500,32 @@ async function loadResultJson(dir: string): Promise<Record<string, unknown> | un
         if (bytesRead === 0) break;
         length += bytesRead;
       }
-      if (length > config.maximumCliOutputBytes) return undefined;
-      const content = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length));
-      const result: unknown = JSON.parse(content);
-      if (result === null || typeof result !== "object" || Array.isArray(result)) return undefined;
+      if (length > config.maximumCliOutputBytes)
+        return rejectedResult("CLI_RESULT_TOO_LARGE",
+          `Canonical result exceeds the wrapper's ${config.maximumCliOutputBytes}-byte limit. The operator may adjust MCPVAL_MAX_CLI_OUTPUT_BYTES within its supported bound.`);
+      let result: unknown;
+      try {
+        const content = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length));
+        result = parseUniqueJson(content, 64, true);
+      } catch {
+        return rejectedResult("CLI_RESULT_INVALID_JSON", "Canonical result has invalid UTF-8/JSON, duplicate properties or excessive nesting.");
+      }
+      if (result === null || typeof result !== "object" || Array.isArray(result))
+        return rejectedResult("CLI_RESULT_INVALID_SHAPE", "Canonical result must be a JSON object.");
       const artifact = result as Record<string, unknown>;
       if (artifact.documentType !== cliContracts.validationResult.documentType ||
-          !compatibleSchemaVersion(artifact.documentSchemaVersion, cliContracts.validationResult.supportedSchemaMajors) ||
-          artifact.assurance === null || typeof artifact.assurance !== "object" || Array.isArray(artifact.assurance)) return undefined;
-      return artifact;
+          !compatibleSchemaVersion(artifact.documentSchemaVersion, cliContracts.validationResult.supportedSchemaMajors))
+        return rejectedResult("CLI_RESULT_UNSUPPORTED", "Canonical result document type or schema version is unsupported. Upgrade the CLI and wrapper together.");
+      if (artifact.assurance === null || typeof artifact.assurance !== "object" || Array.isArray(artifact.assurance))
+        return rejectedResult("CLI_RESULT_INVALID_SHAPE", "Canonical result is missing its assurance object.");
+      return { result: artifact };
     } finally {
       await file.close();
     }
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT")
+      return rejectedResult("CLI_RESULT_MISSING", "CLI did not produce a readable committed canonical result.");
+    return rejectedResult("CLI_RESULT_UNREADABLE", "Canonical result could not be read.");
   }
 }
 

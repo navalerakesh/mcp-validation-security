@@ -49,12 +49,12 @@ public static class AssuranceClaimProjector
                 ClaimId = claimId,
                 Subject = string.IsNullOrWhiteSpace(violation.Category) ? "protocol" : violation.Category,
                 Dimension = AssuranceDimension.CoreProtocol,
-                RequirementLevel = AssuranceRequirementLevel.Must,
+                RequirementLevel = ResolveProtocolRequirement(violation.Requirement, violation.RequirementRevision, violation.SpecReference),
                 Authority = AssuranceAuthority.OfficialSpecification,
                 Source = new AssuranceSourceReference
                 {
                     Uri = violation.SpecReference,
-                    Revision = result.ProtocolVersion ?? "unknown"
+                    Revision = violation.RequirementRevision ?? "unknown"
                 },
                 Outcome = AssuranceClaimOutcome.Violated,
                 Confidence = EvidenceConfidenceLevel.High,
@@ -118,9 +118,9 @@ public static class AssuranceClaimProjector
                     Source = new AssuranceSourceReference
                     {
                         Uri = finding.EffectiveSpecReference,
-                        Revision = finding.Metadata.TryGetValue("ruleRevision", out var revision)
+                        Revision = finding.RequirementRevision ?? (finding.Metadata.TryGetValue("ruleRevision", out var revision)
                             ? revision
-                            : ValidationFindingRuleIds.CatalogVersion
+                            : "unknown")
                     },
                     Outcome = outcome,
                     Confidence = authority is AssuranceAuthority.OfficialSpecification
@@ -343,8 +343,8 @@ public static class AssuranceClaimProjector
             var hasCoverageFailure = coverageOutcomes.Contains(AssuranceClaimOutcome.Violated);
             var hasCoverageError = coverageOutcomes.Contains(AssuranceClaimOutcome.Error);
             var hasSpecFailure = extension.Findings.Any(finding =>
-                finding.Source == ValidationRuleSource.Spec &&
-                finding.Severity >= ValidationFindingSeverity.High);
+                finding.EffectiveSource == ValidationRuleSource.Spec &&
+                ResolveFindingOutcome(finding, AssuranceAuthority.OfficialSpecification) == AssuranceClaimOutcome.Violated);
             var hasReviewFinding = extension.Findings.Count > 0;
             var evidenceIncomplete = coverageOutcomes.Length == 0 ||
                 coverageOutcomes.Any(outcome => outcome is AssuranceClaimOutcome.Incomplete or AssuranceClaimOutcome.ReviewRequired) ||
@@ -391,21 +391,21 @@ public static class AssuranceClaimProjector
                     ClaimId = ValidationEvidenceIdBuilder.ForClaim("extension", extension.ExtensionId, finding.RuleId, finding.Component, finding.EffectiveSource.ToString()),
                     Subject = extension.ExtensionId,
                     Dimension = AssuranceDimension.Extension,
-                    RequirementLevel = finding.Source == ValidationRuleSource.Spec
-                        ? AssuranceRequirementLevel.Must
+                    RequirementLevel = finding.EffectiveSource == ValidationRuleSource.Spec
+                        ? ResolveProtocolRequirement(finding.Requirement, finding.RequirementRevision, finding.EffectiveSpecReference)
                         : AssuranceRequirementLevel.SecurityControl,
-                    Authority = finding.Source == ValidationRuleSource.Spec
+                    Authority = finding.EffectiveSource == ValidationRuleSource.Spec
                         ? AssuranceAuthority.OfficialSpecification
                         : AssuranceAuthority.Heuristic,
                     Source = new AssuranceSourceReference
                     {
                         Uri = finding.SpecReference,
-                        Revision = extension.SpecificationRevision,
-                        Sha256 = extension.SpecificationSha256
+                        Revision = finding.RequirementRevision ?? extension.SpecificationRevision,
+                        Sha256 = finding.RequirementRevision == null || finding.RequirementRevision == extension.SpecificationRevision
+                            ? extension.SpecificationSha256 : null
                     },
-                    Outcome = finding.Source == ValidationRuleSource.Spec && finding.Severity >= ValidationFindingSeverity.High
-                        ? AssuranceClaimOutcome.Violated
-                        : AssuranceClaimOutcome.ReviewRequired,
+                    Outcome = ResolveFindingOutcome(finding, finding.EffectiveSource == ValidationRuleSource.Spec
+                        ? AssuranceAuthority.OfficialSpecification : AssuranceAuthority.Heuristic),
                     Confidence = finding.Source == ValidationRuleSource.Spec ? EvidenceConfidenceLevel.High : EvidenceConfidenceLevel.Medium,
                     EvidenceIds = FindingEvidenceIds(finding),
                     Summary = finding.Summary,
@@ -489,28 +489,53 @@ public static class AssuranceClaimProjector
         AssuranceAuthority authority,
         AssuranceDimension dimension)
     {
+        if (authority == AssuranceAuthority.OfficialSpecification &&
+            dimension is not (AssuranceDimension.Security or AssuranceDimension.Operations))
+            return ResolveProtocolRequirement(finding.Requirement, finding.RequirementRevision, finding.EffectiveSpecReference);
+        // Historical policy metadata may describe objectives, but cannot confer specification authority.
         if (finding.Metadata.TryGetValue("requirementLevel", out var requirementLevel) &&
             Enum.TryParse<AssuranceRequirementLevel>(requirementLevel, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
-            return parsed;
+            if (parsed is not (AssuranceRequirementLevel.Must or AssuranceRequirementLevel.Should))
+                return parsed;
         if (dimension == AssuranceDimension.Security) return AssuranceRequirementLevel.SecurityControl;
         if (dimension == AssuranceDimension.Operations) return AssuranceRequirementLevel.OperationalObjective;
-        if (authority == AssuranceAuthority.OfficialSpecification)
-            return finding.GateOverride == GateOutcome.Reject || finding.Severity >= ValidationFindingSeverity.High
-                ? AssuranceRequirementLevel.Must
-                : AssuranceRequirementLevel.Should;
+        if (finding.Requirement.HasValue)
+            return ResolveProtocolRequirement(finding.Requirement, finding.RequirementRevision, finding.EffectiveSpecReference);
         return AssuranceRequirementLevel.Policy;
+    }
+
+    private static AssuranceRequirementLevel ResolveProtocolRequirement(
+        ProtocolRuleRequirement? requirement, string? revision, string? reference)
+    {
+        if (string.IsNullOrWhiteSpace(revision) || string.IsNullOrWhiteSpace(reference))
+            return AssuranceRequirementLevel.Unspecified;
+        return requirement switch
+        {
+            ProtocolRuleRequirement.Must => AssuranceRequirementLevel.Must,
+            ProtocolRuleRequirement.Should => AssuranceRequirementLevel.Should,
+            ProtocolRuleRequirement.May => AssuranceRequirementLevel.May,
+            _ => AssuranceRequirementLevel.Unspecified
+        };
     }
 
     private static AssuranceClaimOutcome ResolveFindingOutcome(
         ValidationFinding finding,
         AssuranceAuthority authority)
     {
-        if (finding.GateOverride == GateOutcome.CoverageDebt) return AssuranceClaimOutcome.Incomplete;
+        if (finding.GateOverride == GateOutcome.CoverageDebt ||
+            finding.ObservedOutcome is ValidationOutcome.Blocked or ValidationOutcome.Unavailable or ValidationOutcome.Inconclusive or
+                ValidationOutcome.Skipped or ValidationOutcome.AuthRequired or ValidationOutcome.Cancelled or
+                ValidationOutcome.NotEvaluated or ValidationOutcome.Running)
+            return AssuranceClaimOutcome.Incomplete;
         if (authority is AssuranceAuthority.Heuristic or AssuranceAuthority.ProviderPolicy)
             return AssuranceClaimOutcome.ReviewRequired;
-        if (finding.GateOverride == GateOutcome.Reject || finding.Severity >= ValidationFindingSeverity.High)
-            return AssuranceClaimOutcome.Violated;
-        return AssuranceClaimOutcome.ReviewRequired;
+        return finding.ObservedOutcome switch
+        {
+            ValidationOutcome.Failed => AssuranceClaimOutcome.Violated,
+            ValidationOutcome.Succeeded => AssuranceClaimOutcome.Satisfied,
+            ValidationOutcome.Error => AssuranceClaimOutcome.Error,
+            _ => AssuranceClaimOutcome.ReviewRequired
+        };
     }
 
     private static string[] FindingEvidenceIds(ValidationFinding finding) =>
@@ -535,7 +560,9 @@ public static class AssuranceClaimProjector
             .ThenByDescending(claim => claim.Metadata.TryGetValue("severity", out var severity) &&
                 Enum.TryParse<ValidationFindingSeverity>(severity, out var parsed) ? parsed : ValidationFindingSeverity.Info)
             .ThenBy(claim => CanonicalJsonDigest.ComputeObject(claim), StringComparer.Ordinal).First();
-        var conflicting = observations.Select(claim => (claim.Outcome, claim.Applicability)).Distinct().Count() > 1;
+        var requirementConflict = observations.Select(claim => claim.RequirementLevel).Distinct().Count() > 1;
+        var conflicting = requirementConflict ||
+            observations.Select(claim => (claim.Outcome, claim.Applicability)).Distinct().Count() > 1;
         var metadata = new Dictionary<string, string>(representative.Metadata, StringComparer.Ordinal)
         {
             ["observationCount"] = observations.Length.ToString(CultureInfo.InvariantCulture),
@@ -545,7 +572,8 @@ public static class AssuranceClaimProjector
         return new AssuranceClaim
         {
             ClaimId = group.Key, Subject = representative.Subject, Dimension = representative.Dimension,
-            RequirementLevel = representative.RequirementLevel, Authority = representative.Authority, Source = representative.Source,
+            RequirementLevel = requirementConflict ? AssuranceRequirementLevel.Unspecified : representative.RequirementLevel,
+            Authority = representative.Authority, Source = representative.Source,
             Applicability = observations.Any(claim => claim.Applicability == AssuranceApplicability.Applicable)
                 ? AssuranceApplicability.Applicable : AssuranceApplicability.NotApplicable,
             ApplicabilityReason = representative.ApplicabilityReason,

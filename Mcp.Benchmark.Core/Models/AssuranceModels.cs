@@ -20,7 +20,8 @@ public enum AssuranceRequirementLevel
     May,
     SecurityControl,
     OperationalObjective,
-    Policy
+    Policy,
+    Unspecified
 }
 
 public enum AssuranceAuthority

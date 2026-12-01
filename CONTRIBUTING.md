@@ -59,6 +59,15 @@ On Linux, use `playwright install --with-deps chromium` to supply browser OS dep
 
 The fixture-owned corpus covers inventory, mixed/provider, interrupted, dense, sparse, CI, comprehensive satisfied/failed/missing-prerequisite controls and unverified client requirements. Both HTML detail levels use the actual CLI. A generated manifest owns the case list for shell and browser checks. The public-only signed identity seed was generated with an ephemeral key that was discarded; it supports recorded-time replay, not live-target certification. Do not relax signature, run/target binding or redaction checks to make a rendering fixture pass.
 
+For installed-package qualification, the existing SDK integration accepts
+`MCPVAL_INTEGRATION_CLI` (an installed native CLI executable) and
+`MCPVAL_INTEGRATION_SERVER` (the installed wrapper's JavaScript entrypoint).
+`node scripts/smoke-npm-package.mjs PACKAGE.tgz VERSION INSTALLED_CLI` installs
+the wrapper into a clean temporary project and executes these same owned-target
+controls. Install the repository's wrapper development dependencies first.
+The clean-install CI matrix exercises this chain on Linux, Windows and macOS;
+local success only qualifies the platform actually used.
+
 The adapted-conformance fixture retains explicit adapter provenance and partial collection debt without completed-run credit. Its hashes and observations are synthetic layout data, not a trusted execution receipt.
 
 The browser check produces screenshots, A4/Letter PDFs, extracted page text and a machine-readable receipt under the ignored output directory. It checks exact claim parity, local anchors, light/dark reflow and accessibility, in-place evidence without navigation or duplicate IDs, keyboard operation, offline/no-JavaScript reading, print scope and every numbered footer.

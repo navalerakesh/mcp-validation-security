@@ -1031,17 +1031,22 @@ public class McpCompliantAuthValidator
             }
             catch (Exception ex)
             {
+                evaluated = ex is JsonException;
                 errors.Add($"Client metadata document could not be fetched or parsed: {DescribeFailure(ex)}");
-                AddAuthFinding(
-                    result,
-                    ValidationFindingRuleIds.AuthClientRegistrationMetadataUnavailable,
-                    "client-registration",
-                    ValidationFindingSeverity.Medium,
-                    "OAuth client metadata document could not be evaluated.",
-                    "Publish a valid client metadata document at the declared HTTPS client identifier.",
-                    ValidationRuleSource.Spec,
-                    McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["metadataUri"] = RedactUriForEvidence(registration.MetadataUri!) });
+                if (!evaluated)
+                {
+                    AddAuthFinding(
+                        result,
+                        ValidationFindingRuleIds.AuthClientRegistrationMetadataUnavailable,
+                        "client-registration",
+                        ValidationFindingSeverity.Medium,
+                        "OAuth client metadata document could not be evaluated.",
+                        "Publish a valid client metadata document at the declared HTTPS client identifier.",
+                        ValidationRuleSource.Spec,
+                        McpAuthorizationSpecReference,
+                        new Dictionary<string, string> { ["metadataUri"] = RedactUriForEvidence(registration.MetadataUri!) },
+                        observedOutcome: IsExecutionPolicyBlock(ex) ? ValidationOutcome.Blocked : ValidationOutcome.Unavailable);
+                }
             }
         }
 
@@ -1056,9 +1061,10 @@ public class McpCompliantAuthValidator
                 "Use static registration or client ID metadata documents where supported; evaluate legacy registration only through an explicitly enabled provider.",
                 ValidationRuleSource.Spec,
                 McpAuthorizationSpecReference,
-                new Dictionary<string, string> { ["coverageStatus"] = "declared-not-evaluated" });
+                new Dictionary<string, string> { ["coverageStatus"] = "declared-not-evaluated" },
+                observedOutcome: ValidationOutcome.NotEvaluated);
         }
-        else if (errors.Count > 0)
+        else if (errors.Count > 0 && evaluated)
         {
             AddAuthFinding(
                 result,
@@ -1069,7 +1075,8 @@ public class McpCompliantAuthValidator
                 "Provide an exact client identifier and registered HTTPS or loopback callback URIs for the declared registration mode.",
                 ValidationRuleSource.Spec,
                 McpAuthorizationSpecReference,
-                new Dictionary<string, string> { ["errors"] = string.Join("; ", errors) });
+                new Dictionary<string, string> { ["errors"] = string.Join("; ", errors) },
+                observedOutcome: ValidationOutcome.Failed);
         }
 
         result.ClientRegistration = new OAuthClientRegistrationEvidence
@@ -1265,7 +1272,8 @@ public class McpCompliantAuthValidator
                     "The pre-registered client is bound to a different authorization-server issuer.",
                     "Use client credentials registered for the exact issuer advertised by protected resource metadata.",
                     ValidationRuleSource.Spec,
-                    McpAuthorizationSpecReference);
+                    McpAuthorizationSpecReference,
+                    observedOutcome: ValidationOutcome.Failed);
             }
         }
         else if (registration.Mode == OAuthClientRegistrationMode.MetadataDocument)
@@ -1285,7 +1293,8 @@ public class McpCompliantAuthValidator
                     "No discovered authorization server advertised Client ID Metadata Document support.",
                     "Use pre-registration, or a declared legacy dynamic-registration fallback when its registration endpoint is available.",
                     ValidationRuleSource.Spec,
-                    McpAuthorizationSpecReference);
+                    McpAuthorizationSpecReference,
+                    observedOutcome: ValidationOutcome.Failed);
             }
         }
 
@@ -1320,7 +1329,8 @@ public class McpCompliantAuthValidator
                     "Return a WWW-Authenticate challenge on 401 responses and include protected resource metadata discovery information.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode });
+                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode },
+                    observedOutcome: ValidationOutcome.Failed);
             }
         }
 
@@ -1349,7 +1359,8 @@ public class McpCompliantAuthValidator
                 {
                     ["error"] = challenge.Error ?? "missing",
                     ["scope"] = challenge.Scope ?? "missing"
-                });
+                },
+                observedOutcome: ValidationOutcome.Failed);
         }
     }
 
@@ -1411,7 +1422,8 @@ public class McpCompliantAuthValidator
                     "Serve protected resource metadata at the endpoint-path or origin-root well-known URI, or advertise resource_metadata in WWW-Authenticate.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["errors"] = string.Join("; ", discoveryErrors) });
+                    new Dictionary<string, string> { ["errors"] = string.Join("; ", discoveryErrors) },
+                    observedOutcome: ValidationOutcome.Unavailable);
                 return;
             }
         }
@@ -1434,7 +1446,8 @@ public class McpCompliantAuthValidator
                 {
                     ["resourceMetadataUrl"] = evidenceMetadataUrl,
                     ["issue"] = issue ?? "URI contains a fragment."
-                });
+                },
+                observedOutcome: ValidationOutcome.Failed);
             return;
         }
 
@@ -1449,7 +1462,8 @@ public class McpCompliantAuthValidator
                 "Use HTTPS for OAuth-related metadata URLs in production, or restrict HTTP metadata URLs to explicit local development loopback addresses.",
                 ValidationRuleSource.Guideline,
                 "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices#server-side-request-forgery-ssrf",
-                new Dictionary<string, string> { ["resourceMetadataUrl"] = evidenceMetadataUrl });
+                new Dictionary<string, string> { ["resourceMetadataUrl"] = evidenceMetadataUrl },
+                observedOutcome: ValidationOutcome.Failed);
             return;
         }
 
@@ -1471,7 +1485,8 @@ public class McpCompliantAuthValidator
                 ValidationFindingRuleIds.AuthProtectedResourceMetadataFetchFailed,
                 "authorization",
                 ValidationFindingSeverity.Medium,
-                "Protected resource metadata could not be fetched or parsed.",
+                ex is JsonException ? "Protected resource metadata response was not valid JSON."
+                    : "Protected resource metadata could not be fetched.",
                 "Ensure the resource_metadata URL returns a valid OAuth 2.0 Protected Resource Metadata document.",
                 ValidationRuleSource.Spec,
                 McpAuthorizationSpecReference,
@@ -1479,7 +1494,8 @@ public class McpCompliantAuthValidator
                 {
                     ["resourceMetadataUrl"] = evidenceMetadataUrl,
                     ["error"] = DescribeFailure(ex)
-                });
+                },
+                observedOutcome: ex is JsonException ? ValidationOutcome.Failed : ValidationOutcome.Unavailable);
             return;
         }
 
@@ -1494,7 +1510,8 @@ public class McpCompliantAuthValidator
                 "Return a JSON protected resource metadata document with resource and authorization_servers fields.",
                 ValidationRuleSource.Spec,
                 McpAuthorizationSpecReference,
-                new Dictionary<string, string> { ["resourceMetadataUrl"] = evidenceMetadataUrl });
+                new Dictionary<string, string> { ["resourceMetadataUrl"] = evidenceMetadataUrl },
+                observedOutcome: ValidationOutcome.Failed);
             return;
         }
 
@@ -1586,7 +1603,8 @@ public class McpCompliantAuthValidator
                     "Publish authorization-server metadata at a standard well-known location and allow authorized clients to retrieve it.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["issuer"] = issuer.AbsoluteUri });
+                    new Dictionary<string, string> { ["issuer"] = issuer.AbsoluteUri },
+                    observedOutcome: ValidationOutcome.Unavailable);
                 continue;
             }
 
@@ -1647,7 +1665,8 @@ public class McpCompliantAuthValidator
                 ["issuer"] = issuer.AbsoluteUri,
                 ["grantProfile"] = EnterpriseManagedAuthorizationProfile,
                 ["requiredGrantType"] = JwtBearerGrantType
-            });
+            },
+            observedOutcome: ValidationOutcome.Failed);
         return false;
     }
 
@@ -1685,7 +1704,8 @@ public class McpCompliantAuthValidator
             AddAuthFinding(result, ValidationFindingRuleIds.AuthAuthorizationServerIssuerMismatch, expectedIssuer.Host,
                 ValidationFindingSeverity.High, "Authorization-server metadata issuer did not match the advertised issuer identifier.",
                 "Publish an exact issuer value matching protected-resource metadata.", ValidationRuleSource.Spec,
-                McpAuthorizationSpecReference, new Dictionary<string, string> { ["expectedIssuer"] = expectedIssuerIdentifier, ["actualIssuer"] = metadata.Issuer ?? "missing" });
+                McpAuthorizationSpecReference, new Dictionary<string, string> { ["expectedIssuer"] = expectedIssuerIdentifier, ["actualIssuer"] = metadata.Issuer ?? "missing" },
+                observedOutcome: ValidationOutcome.Failed);
         }
 
         ValidateHttpsEndpoint(result, metadata.AuthorizationEndpoint, "authorization_endpoint", ValidationFindingRuleIds.AuthAuthorizationEndpointInsecure, errors);
@@ -1697,7 +1717,8 @@ public class McpCompliantAuthValidator
             AddAuthFinding(result, ValidationFindingRuleIds.AuthPkceS256Missing, expectedIssuer.Host,
                 ValidationFindingSeverity.High, "Authorization server did not advertise PKCE S256 support.",
                 "Advertise and require code_challenge_method=S256 for authorization-code flows.", ValidationRuleSource.Spec,
-                McpAuthorizationSpecReference, new Dictionary<string, string> { ["issuer"] = expectedIssuer.AbsoluteUri });
+                McpAuthorizationSpecReference, new Dictionary<string, string> { ["issuer"] = expectedIssuer.AbsoluteUri },
+                observedOutcome: ValidationOutcome.Failed);
         }
 
         return errors;
@@ -1717,7 +1738,8 @@ public class McpCompliantAuthValidator
             AddAuthFinding(result, ruleId, endpointName, ValidationFindingSeverity.High,
                 $"Authorization-server metadata {endpointName} was missing or not HTTPS.",
                 $"Publish an absolute HTTPS {endpointName}.", ValidationRuleSource.Spec,
-                McpAuthorizationSpecReference, new Dictionary<string, string> { [endpointName] = endpoint ?? "missing" });
+                McpAuthorizationSpecReference, new Dictionary<string, string> { [endpointName] = endpoint ?? "missing" },
+                observedOutcome: ValidationOutcome.Failed);
         }
     }
 
@@ -1761,7 +1783,8 @@ public class McpCompliantAuthValidator
                 ["metadataTarget"] = metadataTarget,
                 ["coverageStatus"] = "blocked",
                 ["reason"] = reason
-            });
+            },
+            observedOutcome: ValidationOutcome.Blocked);
     }
 
     private static void ValidateAuthMetadataDocument(AuthenticationTestResult result, AuthMetadata metadata, McpServerConfig? serverConfig = null)
@@ -1776,7 +1799,8 @@ public class McpCompliantAuthValidator
                 "Protected resource metadata did not identify the MCP resource URI.",
                 "Include the protected resource URI so clients can send the required OAuth resource parameter in authorization and token requests.",
                 ValidationRuleSource.Spec,
-                McpAuthorizationSpecReference);
+                McpAuthorizationSpecReference,
+                observedOutcome: ValidationOutcome.Failed);
         }
         else if (!TryCreateAbsoluteUri(metadata.Resource, out var resourceUri, out var issue) || !string.IsNullOrEmpty(resourceUri.Fragment))
         {
@@ -1793,7 +1817,8 @@ public class McpCompliantAuthValidator
                 {
                     ["resource"] = metadata.Resource,
                     ["issue"] = issue ?? "URI contains a fragment."
-                });
+                },
+                observedOutcome: ValidationOutcome.Failed);
         }
         else if (serverConfig != null && !string.IsNullOrWhiteSpace(serverConfig.Endpoint) &&
                  TryCreateAbsoluteUri(serverConfig.Endpoint, out var endpointUri, out _) &&
@@ -1815,7 +1840,8 @@ public class McpCompliantAuthValidator
                 {
                     ["metadataResource"] = metadata.Resource,
                     ["serverEndpoint"] = serverConfig.Endpoint
-                });
+                },
+                observedOutcome: ValidationOutcome.Failed);
         }
 
         if (metadata.AuthorizationServers?.Any(server => !string.IsNullOrWhiteSpace(server)) != true)
@@ -1828,7 +1854,8 @@ public class McpCompliantAuthValidator
                 "Protected resource metadata did not include authorization_servers.",
                 "Include at least one authorization server URL in the protected resource metadata document.",
                 ValidationRuleSource.Spec,
-                McpAuthorizationSpecReference);
+                McpAuthorizationSpecReference,
+                observedOutcome: ValidationOutcome.Failed);
         }
         else
         {
@@ -1850,7 +1877,8 @@ public class McpCompliantAuthValidator
                         {
                             ["authorizationServer"] = authorizationServer,
                             ["issue"] = serverIssue ?? "Authorization server URL must use HTTPS."
-                        });
+                        },
+                        observedOutcome: ValidationOutcome.Failed);
                 }
             }
         }
@@ -1867,7 +1895,8 @@ public class McpCompliantAuthValidator
                 "MCP clients must send access tokens using the Authorization: Bearer header; advertise and support bearer_methods_supported=header.",
                 ValidationRuleSource.Spec,
                 McpAuthorizationSpecReference,
-                new Dictionary<string, string> { ["bearerMethodsSupported"] = string.Join(",", metadata.BearerMethodsSupported) });
+                new Dictionary<string, string> { ["bearerMethodsSupported"] = string.Join(",", metadata.BearerMethodsSupported) },
+                observedOutcome: ValidationOutcome.Failed);
         }
     }
 
@@ -1885,7 +1914,8 @@ public class McpCompliantAuthValidator
                     $"{scenario.ScenarioName}: bearer token was not applied through the Authorization header.",
                     "Send access tokens in the Authorization: Bearer header on every HTTP request.",
                     ValidationRuleSource.Spec,
-                    McpAuthorizationSpecReference);
+                    McpAuthorizationSpecReference,
+                    observedOutcome: ValidationOutcome.Blocked);
             }
             else if (!string.Equals(scenario.ProbeContext.AuthScheme, "Bearer", StringComparison.OrdinalIgnoreCase))
             {
@@ -1898,7 +1928,8 @@ public class McpCompliantAuthValidator
                     "Use the Bearer authentication scheme for OAuth access tokens sent to HTTP MCP servers.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["authScheme"] = scenario.ProbeContext.AuthScheme ?? "unknown" });
+                    new Dictionary<string, string> { ["authScheme"] = scenario.ProbeContext.AuthScheme ?? "unknown" },
+                    observedOutcome: ValidationOutcome.Blocked);
             }
         }
     }
@@ -1919,7 +1950,8 @@ public class McpCompliantAuthValidator
                     "Reject access tokens supplied in URI query strings and require Authorization: Bearer headers.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode });
+                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode },
+                    observedOutcome: ValidationOutcome.Failed);
             }
 
             if (IsTokenScenarioRequiring401(scenario.TestType) && IsRejectedWithNonUnauthorizedStatus(scenario))
@@ -1933,7 +1965,8 @@ public class McpCompliantAuthValidator
                     "Return HTTP 401 for invalid, expired, revoked, or wrong-audience access tokens.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode });
+                    new Dictionary<string, string> { ["statusCode"] = scenario.StatusCode },
+                    observedOutcome: ValidationOutcome.Failed);
             }
 
             if (IsInvalidTokenScenario(scenario.TestType) && scenario.AssessmentDisposition == AuthenticationAssessmentDisposition.Insecure)
@@ -1946,7 +1979,8 @@ public class McpCompliantAuthValidator
                     $"{scenario.ScenarioName}: invalid token was accepted.",
                     "Validate access tokens before processing MCP requests and reject invalid or expired credentials.",
                     ValidationRuleSource.Spec,
-                    McpAuthorizationSpecReference);
+                    McpAuthorizationSpecReference,
+                    observedOutcome: ValidationOutcome.Failed);
             }
 
             if (string.Equals(scenario.TestType, "Wrong Audience (RFC 8707)", StringComparison.OrdinalIgnoreCase) &&
@@ -1961,7 +1995,8 @@ public class McpCompliantAuthValidator
                     "Validate token signatures and claims before processing MCP requests; use a controlled valid token for authoritative audience-binding evaluation.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["audienceEvidence"] = "synthetic-invalid-token" });
+                    new Dictionary<string, string> { ["audienceEvidence"] = "synthetic-invalid-token" },
+                    observedOutcome: ValidationOutcome.Failed);
             }
 
             if (string.Equals(scenario.TestType, "Controlled Wrong Audience", StringComparison.Ordinal) &&
@@ -1976,7 +2011,8 @@ public class McpCompliantAuthValidator
                     "Validate that access tokens were issued specifically for this MCP server as the intended resource.",
                     ValidationRuleSource.Spec,
                     McpAuthorizationSpecReference,
-                    new Dictionary<string, string> { ["audienceEvidence"] = "controlled-valid-token" });
+                    new Dictionary<string, string> { ["audienceEvidence"] = "controlled-valid-token" },
+                    observedOutcome: ValidationOutcome.Failed);
 
                 AddAuthFinding(
                     result,
@@ -1987,7 +2023,8 @@ public class McpCompliantAuthValidator
                     "Do not accept or transit tokens issued for other resources; acquire a separate audience-bound downstream token.",
                     ValidationRuleSource.Spec,
                     McpSecurityBestPracticesReference,
-                    new Dictionary<string, string> { ["evidenceKind"] = "acceptance-indicator-not-forwarding-proof" });
+                    new Dictionary<string, string> { ["evidenceKind"] = "acceptance-indicator-not-forwarding-proof" },
+                    observedOutcome: null);
             }
         }
     }
@@ -2012,7 +2049,8 @@ public class McpCompliantAuthValidator
             {
                 ["endpoint"] = serverConfig.Endpoint ?? string.Empty,
                 ["resourceMetadataUrl"] = result.ProtectedResourceMetadataUrl
-            });
+            },
+            observedOutcome: ValidationOutcome.Unavailable);
     }
 
     private static bool IsAuthenticationObserved(AuthenticationScenario scenario)
@@ -2164,7 +2202,8 @@ public class McpCompliantAuthValidator
         string recommendation,
         ValidationRuleSource source,
         string specReference,
-        Dictionary<string, string>? metadata = null)
+        Dictionary<string, string>? metadata = null,
+        ValidationOutcome? observedOutcome = null)
     {
         if (result.Findings.Any(f => string.Equals(f.RuleId, ruleId, StringComparison.OrdinalIgnoreCase) &&
                                      string.Equals(f.Component, component, StringComparison.OrdinalIgnoreCase) &&
@@ -2189,6 +2228,7 @@ public class McpCompliantAuthValidator
             Recommendation = recommendation,
             Source = source,
             SpecReference = specReference,
+            ObservedOutcome = observedOutcome,
             Metadata = findingMetadata
         });
     }

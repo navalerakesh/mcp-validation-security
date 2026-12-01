@@ -37,7 +37,7 @@ public sealed class CaseSensitivityRule : IVersionedValidationRule<ProtocolValid
 
     public async Task<RuleResult> EvaluateAsync(ProtocolValidationContext context, CancellationToken cancellationToken)
     {
-        // "JsonRpc" instead of "jsonrpc"
+        // This omits the required jsonrpc member (§4); generic case matching in §2 is only recommended.
         var invalidCase = "{\"JsonRpc\": \"2.0\", \"method\": \"ping\", \"id\": 1}";
         var response = await context.Client.SendRawJsonAsync(context.Endpoint, invalidCase, cancellationToken);
 
@@ -69,7 +69,7 @@ public sealed class CaseSensitivityRule : IVersionedValidationRule<ProtocolValid
         return new RuleResult 
         { 
             IsCompliant = false, 
-            FailureReason = "Server did not reject case-insensitive JSON-RPC members with an invalid-request response",
+            FailureReason = "Server did not reject a request missing the required jsonrpc member with an invalid-request response",
             Severity = ViolationSeverity.Low,
             ScoreImpact = 5.0
         };

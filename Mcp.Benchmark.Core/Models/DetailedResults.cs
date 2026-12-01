@@ -204,6 +204,12 @@ public class MessageFormatTestResult
 /// </summary>
 public class ComplianceViolation
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ProtocolRuleRequirement? Requirement { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequirementRevision { get; set; }
+
     /// <summary>
     /// Gets or sets the stable check identifier (for reporting/SARIF).
     /// </summary>

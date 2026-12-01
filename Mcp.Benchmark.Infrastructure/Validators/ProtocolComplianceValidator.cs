@@ -237,11 +237,6 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 preliminaryScoreCandidates.Add(batchCompliant ? 100.0 : 0.0);
             }
 
-            if (contentTypeCompliant != null)
-            {
-                preliminaryScoreCandidates.Add(contentTypeCompliant.Value ? 100.0 : 0.0);
-            }
-
             if (caseSensitivityCompliant != null)
             {
                 preliminaryScoreCandidates.Add(caseSensitivityCompliant.Value ? 100.0 : 0.0);
@@ -291,7 +286,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     "Request format does not comply with JSON-RPC 2.0 specification",
                     ViolationSeverity.High, // Downgraded from Critical to avoid instant 0 score
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#response_object",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
             if (responseFormatCompliant == false)
@@ -301,7 +297,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     "Response format does not comply with JSON-RPC 2.0 specification",
                     ViolationSeverity.High, // Downgraded from Critical to avoid instant 0 score
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#response_object",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
             if (batchProbe.IsCompliant == false)
@@ -334,7 +331,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     "Notification handling violates JSON-RPC 2.0: Server MUST NOT respond to notifications",
                     ViolationSeverity.Critical,
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#notification",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
             if (!errorCodeCompliant)
@@ -349,22 +347,30 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
             if (contentTypeCompliant == false)
             {
-                violations.Add(CreateViolation(
-                    ValidationConstants.CheckIds.HttpContentType,
-                    "Content-Type requirements not enforced (Server should reject non-JSON)",
-                    ViolationSeverity.High,
-                    ValidationConstants.Categories.Transport,
-                    "https://spec.modelcontextprotocol.io/specification/2025-11-25/basic/transports#http"));
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType,
+                    Source = ValidationRuleSource.Guideline,
+                    Category = ValidationConstants.Categories.Transport,
+                    Component = "request-content-type",
+                    Severity = ValidationFindingSeverity.Low,
+                    ObservedOutcome = ValidationOutcome.Failed,
+                    Summary = "Server did not reject a JSON request sent with text/plain; MCP does not prescribe rejection of this media type.",
+                    SpecReference = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType).SpecReference
+                });
             }
 
             if (caseSensitivityCompliant == false)
             {
+                var requirement = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.JsonRpcCaseSensitive);
                 violations.Add(CreateViolation(
-                    ValidationConstants.CheckIds.ProtocolJsonRpcFormat,
-                    "Case sensitivity not enforced: Member names MUST be case-sensitive",
+                    requirement.RuleId,
+                    "Request missing the required jsonrpc member was not rejected (probe sent JsonRpc instead)",
                     isHighCompliance ? ViolationSeverity.Low : ViolationSeverity.High,
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    requirement.SpecReference,
+                    requirement.Requirement,
+                    requirement.RequirementRevision));
             }
 
             var declaredCapabilities = await GetDeclaredCapabilitiesAsync(
@@ -445,11 +451,6 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             if (batchProbe.IsCompliant != null)
             {
                 scores.Add(batchCompliant ? 100.0 : 0.0);
-            }
-
-            if (contentTypeCompliant != null)
-            {
-                scores.Add(contentTypeCompliant.Value ? 100.0 : 0.0);
             }
 
             if (caseSensitivityCompliant != null)
@@ -2314,7 +2315,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                         "serverInfo missing 'name' field (MUST per spec)",
                                         ViolationSeverity.Medium,
                                         ValidationConstants.Categories.ProtocolLifecycle,
-                                        ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                        $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#implementation",
+                                        ProtocolRuleRequirement.Must,
+                                        SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 }
                                 if (!serverInfo.TryGetProperty("version", out _))
                                 {
@@ -2323,7 +2326,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                         "serverInfo missing 'version' field (MUST per spec)",
                                         ViolationSeverity.Medium,
                                         ValidationConstants.Categories.ProtocolLifecycle,
-                                        ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                        $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#implementation",
+                                        ProtocolRuleRequirement.Must,
+                                        SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 }
                             }
                             else
@@ -2333,7 +2338,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                     "Server did not return serverInfo in initialize response (MUST per schema)",
                                     ViolationSeverity.High,
                                     ValidationConstants.Categories.ProtocolLifecycle,
-                                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                    $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#initializeresult",
+                                    ProtocolRuleRequirement.Must,
+                                    SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                             }
 
                             // Verify capabilities object is present (MUST per spec)
@@ -2352,7 +2359,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                     "Server did not return capabilities in initialize response (MUST per spec)",
                                     ViolationSeverity.High,
                                     ValidationConstants.Categories.ProtocolLifecycle,
-                                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                    $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#initializeresult",
+                                    ProtocolRuleRequirement.Must,
+                                    SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 result.Score = 50.0;
                             }
                         }
@@ -2609,6 +2618,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             Category = "Coverage",
             Component = rule.Id,
             Severity = ValidationFindingSeverity.Info,
+            ObservedOutcome = ValidationOutcome.Unavailable,
+            GateOverride = GateOutcome.CoverageDebt,
             Source = ValidationRuleSource.Guideline,
             Summary = reason,
             Metadata = { ["responseClassification"] = classification.ToString() }
@@ -2725,7 +2736,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
         string description,
         ViolationSeverity severity,
         string category,
-        string? specReference = null)
+        string? specReference = null,
+        ProtocolRuleRequirement? requirement = null,
+        string? requirementRevision = null)
     {
         return new ComplianceViolation
         {
@@ -2734,6 +2747,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             Severity = severity,
             Category = category,
             SpecReference = specReference,
+            Requirement = requirement,
+            RequirementRevision = requirementRevision,
             Recommendation = ComplianceRecommendations.GetRecommendation(checkId, description)
         };
     }

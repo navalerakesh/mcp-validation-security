@@ -278,7 +278,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     result.DiscoveredToolNames = tools.Select(tool => tool.Name).ToList();
                     result.ToolsTestFailed = checked((int)result.CatalogEnumeration.RejectedItems);
                     result.Issues.AddRange(rejections.Except(result.Issues, StringComparer.Ordinal));
-                }, () => RecordMalformedCatalogItem(result), result.CatalogEnumeration, ct);
+                }, invalidRequiredShape => RecordMalformedCatalogItem(result, serverConfig.ProtocolVersion, invalidRequiredShape), result.CatalogEnumeration, ct);
             var toolsList = paginationFetch.Tools;
             toolsListPayloadChars = paginationFetch.TotalPayloadChars;
             result.Issues.AddRange(paginationFetch.Issues.Except(result.Issues, StringComparer.Ordinal));
@@ -479,9 +479,10 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             InputParameterNames = GetInputParameterNames(tool)
         };
         ApplyAiSafetyControlEvidence(result, tool);
-        var outputShape = BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(
-            SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry));
-        ValidateToolMetadata(tool, result, outputShape);
+        var metadataVersion = SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry);
+        var outputShape = BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(metadataVersion);
+        ValidateToolMetadata(tool, result, outputShape,
+            SchemaRegistryProtocolVersions.IsAvailableVersion(metadataVersion) ? metadataVersion : null);
         if (explicitArguments.ContainsKey(tool.Name) && !result.MetadataValid)
         {
             result.Status = TestStatus.Failed;
@@ -567,7 +568,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         return result;
     }
 
-    private void ValidateToolMetadata(ToolInfo tool, IndividualToolResult result, ToolStructuredOutputShape outputShape)
+    private void ValidateToolMetadata(ToolInfo tool, IndividualToolResult result, ToolStructuredOutputShape outputShape, string? protocolVersion)
     {
         // The MCP schema requires the `name` property be present (Tool.required = ["inputSchema","name"])
         // and a string. Missing/empty name is therefore a true Spec violation.
@@ -600,7 +601,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             ValidationFindingRuleIds.ToolInputSchemaMissing,
             ValidationFindingRuleIds.ToolInputSchemaInvalid,
             ValidationFindingRuleIds.ToolInputSchemaRootTypeInvalid,
-            isRequired: true);
+            isRequired: true,
+            protocolVersion: protocolVersion);
 
         if (outputShape != ToolStructuredOutputShape.NotDefined) ValidateJsonSchemaProperty(
             result,
@@ -611,7 +613,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             ValidationFindingRuleIds.ToolOutputSchemaInvalid,
             ValidationFindingRuleIds.ToolOutputSchemaRootTypeInvalid,
             isRequired: false,
-            requireObjectRoot: outputShape == ToolStructuredOutputShape.Object);
+            requireObjectRoot: outputShape == ToolStructuredOutputShape.Object,
+            protocolVersion: protocolVersion);
 
         ValidateToolIcons(tool, result);
         ValidateToolExecutionMetadata(tool, result);
@@ -626,7 +629,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         string invalidRuleId,
         string invalidRootTypeRuleId,
         bool isRequired,
-        bool requireObjectRoot = true)
+        bool requireObjectRoot = true,
+        string? protocolVersion = null)
     {
         if (!isPresent)
         {
@@ -637,7 +641,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     missingRuleId,
                     ValidationFindingSeverity.Critical,
                     $"Tool '{result.ToolName}' is missing required {propertyName} metadata.",
-                    $"Declare {propertyName} as a JSON Schema object with root type 'object'.");
+                    $"Declare {propertyName} as a JSON Schema object with root type 'object'.",
+                    requirement: ProtocolRuleRequirement.Must, requirementRevision: protocolVersion,
+                    specReference: $"https://modelcontextprotocol.io/specification/{protocolVersion}/schema#tool");
             }
 
             return;
@@ -650,7 +656,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 invalidRuleId,
                 ValidationFindingSeverity.Critical,
                 $"Tool '{result.ToolName}' declares {propertyName}, but it is not a JSON object.",
-                $"Declare {propertyName} as a JSON Schema object.");
+                $"Declare {propertyName} as a JSON Schema object.",
+                requirement: ProtocolRuleRequirement.Must, requirementRevision: protocolVersion,
+                specReference: $"https://modelcontextprotocol.io/specification/{protocolVersion}/schema#tool");
             return;
         }
 
@@ -685,7 +693,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 invalidRootTypeRuleId,
                 ValidationFindingSeverity.High,
                 $"Tool '{result.ToolName}' declares {propertyName} without required root type 'object'.",
-                $"Set {propertyName}.type to 'object'.");
+                $"Set {propertyName}.type to 'object'.",
+                requirement: ProtocolRuleRequirement.Must, requirementRevision: protocolVersion,
+                specReference: $"https://modelcontextprotocol.io/specification/{protocolVersion}/schema#tool");
             return;
         }
 
@@ -697,7 +707,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 invalidRootTypeRuleId,
                 ValidationFindingSeverity.Critical,
                 $"Tool '{result.ToolName}' declares {propertyName}.type='{rootType}', but MCP requires root type 'object'.",
-                $"Set {propertyName}.type to 'object'.");
+                $"Set {propertyName}.type to 'object'.",
+                requirement: ProtocolRuleRequirement.Must, requirementRevision: protocolVersion,
+                specReference: $"https://modelcontextprotocol.io/specification/{protocolVersion}/schema#tool");
         }
     }
 
@@ -837,7 +849,10 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         string recommendation,
         IEnumerable<string>? details = null,
         Dictionary<string, string>? metadata = null,
-        string? specReference = null)
+        string? specReference = null,
+        ProtocolRuleRequirement? requirement = null,
+        string? requirementRevision = null,
+        ValidationOutcome observedOutcome = ValidationOutcome.Failed)
     {
         var finding = new ValidationFinding
         {
@@ -848,6 +863,10 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             Summary = summary,
             Recommendation = recommendation,
             Source = ValidationRuleSource.Spec,
+            Requirement = requirement,
+            RequirementRevision = requirementRevision,
+            ObservedOutcome = observedOutcome,
+            GateOverride = observedOutcome == ValidationOutcome.Unavailable ? GateOutcome.CoverageDebt : null,
             SpecReference = specReference ?? "https://spec.modelcontextprotocol.io/specification/2025-11-25/server/tools"
         };
 
@@ -893,6 +912,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             Summary = summary,
             Recommendation = recommendation,
             Source = ValidationRuleSource.Guideline,
+            Requirement = ProtocolRuleRequirement.Should,
+            RequirementRevision = "2025-11-25",
+            ObservedOutcome = ValidationOutcome.Failed,
             SpecReference = "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names"
         };
         result.AddFinding(finding, summary);
@@ -1021,7 +1043,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     ? $"Tool '{tool.Name}' declared outputSchema, but structuredContent validation could not be fully processed."
                     : $"Tool '{tool.Name}' returned structuredContent that does not match outputSchema.",
                 "Return structuredContent that satisfies the declared outputSchema, or adjust outputSchema to match the stable structured result shape.",
-                validationResult.Errors);
+                validationResult.Errors,
+                observedOutcome: hasProcessingError ? ValidationOutcome.Unavailable : ValidationOutcome.Failed);
         }
     }
 
@@ -1056,7 +1079,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     result.DiscoveredToolNames = retained.Select(tool => tool.Name).ToList();
                     result.ToolsTestFailed = checked((int)result.CatalogEnumeration.RejectedItems);
                     result.Issues.AddRange(rejections.Except(result.Issues, StringComparer.Ordinal));
-                }, () => RecordMalformedCatalogItem(result), result.CatalogEnumeration, ct);
+                }, invalidRequiredShape => RecordMalformedCatalogItem(result, serverConfig.ProtocolVersion, invalidRequiredShape), result.CatalogEnumeration, ct);
             var parseIssues = pagination.Issues;
             var tools = pagination.Tools;
             result.ToolsDiscovered = tools.Count;
@@ -1101,8 +1124,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
                 if (explicitArguments.ContainsKey(tool.Name))
                 {
-                    ValidateToolMetadata(tool, toolResult, BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(
-                        SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry)));
+                    var metadataVersion = SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry);
+                    ValidateToolMetadata(tool, toolResult, BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(metadataVersion),
+                        SchemaRegistryProtocolVersions.IsAvailableVersion(metadataVersion) ? metadataVersion : null);
                     if (!toolResult.MetadataValid)
                     {
                         toolResult.Status = TestStatus.Failed;
@@ -1219,28 +1243,43 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         }, cancellationToken);
     }
 
-    private static void RecordMalformedCatalogItem(ToolTestResult result)
+    private static void RecordMalformedCatalogItem(ToolTestResult result, string? protocolVersion, bool invalidRequiredShape)
     {
-        if (result.Findings.Any(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid)) return;
+        var component = invalidRequiredShape ? "tools/list/required-item-shape" : "tools/list/optional-metadata-shape";
+        ProtocolRuleRequirement? requirement = invalidRequiredShape ? ProtocolRuleRequirement.Must : null;
+        var revision = requirement.HasValue && SchemaRegistryProtocolVersions.IsAvailableVersion(protocolVersion)
+            ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(protocolVersion) : null;
+        if (result.Findings.Any(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid &&
+            finding.Component == component &&
+            finding.Requirement == requirement && finding.RequirementRevision == revision)) return;
         result.Findings.Add(new ValidationFinding
         {
             RuleId = ValidationFindingRuleIds.ToolListItemInvalid,
             Source = ValidationRuleSource.Spec,
+            Requirement = requirement,
+            RequirementRevision = revision,
+            SpecReference = revision == null ? null : $"https://modelcontextprotocol.io/specification/{revision}/schema#tool",
+            ObservedOutcome = ValidationOutcome.Failed,
             Severity = ValidationFindingSeverity.High,
             Category = "ToolDiscovery",
-            Component = "tools/list",
-            Summary = "A tool catalog item had an invalid object, name, description, title or annotation shape.",
+            Component = component,
+            Summary = invalidRequiredShape
+                ? "A tool catalog item was not an object with a required string name."
+                : "A tool catalog item had an invalid description, title or annotation shape.",
             Recommendation = "Return tool objects with string names, string titles/descriptions and correctly typed annotations."
         });
     }
 
-    private static ToolInfo? ParseToolItem(JsonElement tool, IList<string> issues, Action reportMalformedItem)
+    private static ToolInfo? ParseToolItem(JsonElement tool, IList<string> issues, Action<bool> reportMalformedItem)
     {
-        if (CatalogMetadataGuard.HasMalformedText(tool, "name", "title", "description") ||
-            !tool.TryGetProperty("name", out var name) || HasMalformedToolMetadata(tool))
+        JsonElement name = default;
+        var invalidRequiredShape = tool.ValueKind != JsonValueKind.Object ||
+            !tool.TryGetProperty("name", out name) || name.ValueKind != JsonValueKind.String;
+        if (invalidRequiredShape || CatalogMetadataGuard.HasMalformedText(tool, "title", "description") ||
+            HasMalformedToolMetadata(tool))
         {
             issues.Add("Tool catalog item rejected: invalid name, description, title or annotation shape.");
-            reportMalformedItem();
+            reportMalformedItem(invalidRequiredShape);
             return null;
         }
         var info = new ToolInfo { Name = name.GetString() ?? string.Empty, RawDefinition = tool.Clone() };
@@ -1312,7 +1351,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     /// </summary>
     private async Task<ToolPaginationFetchResult> FetchAllToolsWithPaginationAsync(
         string endpoint, AuthenticationConfig? auth, JsonRpcResponse initialResponse, Action<List<ToolInfo>, List<string>> retainInventory,
-        Action reportMalformedItem, CatalogEnumerationEvidence enumeration, CancellationToken ct)
+        Action<bool> reportMalformedItem, CatalogEnumerationEvidence enumeration, CancellationToken ct)
     {
         var parseIssues = new List<string>();
         var allTools = new List<ToolInfo>();
@@ -1455,6 +1494,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 {
                     RuleId = finding.RuleId, Category = finding.Category, Component = tool.Name, Severity = finding.Severity,
                     Source = finding.Source, SpecReference = finding.SpecReference,
+                    Requirement = finding.Requirement, RequirementRevision = finding.RequirementRevision,
+                    ObservedOutcome = finding.ObservedOutcome, GateOverride = finding.GateOverride,
                     Summary = "The positive tool response did not satisfy the declared response contract.",
                     Recommendation = "Inspect the target response privately and correct the declared response contract."
                 }, "The positive tool response did not satisfy the declared response contract.");
@@ -1472,6 +1513,11 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 RuleId = ValidationFindingRuleIds.ToolCallResponseValidationFailed,
                 Category = "ProtocolCompliance", Component = tool.Name, Severity = ValidationFindingSeverity.High,
                 Source = ValidationRuleSource.Spec,
+                Requirement = ProtocolRuleRequirement.Must,
+                RequirementRevision = SchemaRegistryProtocolVersions.IsAvailableVersion(protocolVersion)
+                    ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(protocolVersion, _schemaRegistry) : null,
+                ObservedOutcome = ValidationOutcome.Failed,
+                SpecReference = $"https://modelcontextprotocol.io/specification/{SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, protocolVersion).Value}/schema#calltoolresult",
                 Summary = "The completed tool response does not satisfy the selected protocol schema.",
                 Recommendation = "Return a valid tools/call response for the negotiated protocol; inspect response content privately."
             }, "The completed tool response failed protocol schema validation; response content is not retained.");

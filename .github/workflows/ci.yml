@@ -316,9 +316,16 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  report-quality:
+    name: Release Report Quality
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    uses: ./.github/workflows/report-quality.yml
+    permissions:
+      contents: read
+
   release-reservation:
     name: Reserve Immutable Release Tag
-    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package]
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -1034,11 +1041,15 @@ jobs:
       - name: Install and Execute Packed Artifacts
         shell: bash
         run: |
+          set -euo pipefail
           nuget_package=$(find smoke/nuget -maxdepth 1 -name '*.nupkg' ! -name '*.symbols.nupkg' -print -quit)
           npm_package=$(find smoke/npm -maxdepth 1 -name '*.tgz' -print -quit)
           [[ -n "$nuget_package" && -n "$npm_package" ]] || { echo "Required package artifact missing." >&2; exit 1; }
           scripts/smoke-distribution.sh --version "${{ needs.build-and-test.outputs.version }}" --nuget "$nuget_package"
-          node scripts/smoke-npm-package.mjs "$npm_package" "${{ needs.build-and-test.outputs.version }}"
+          npm ci --prefix mcpval-mcp --ignore-scripts
+          installed_cli=$(command -v mcpval)
+          if [[ "$RUNNER_OS" == Windows ]]; then installed_cli=$(cygpath -w "$installed_cli"); fi
+          node scripts/smoke-npm-package.mjs "$npm_package" "${{ needs.build-and-test.outputs.version }}" "$installed_cli"
 
   package-attest:
     name: "Attest Packages (v${{ needs.build-and-test.outputs.version }})"

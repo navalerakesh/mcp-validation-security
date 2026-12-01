@@ -408,6 +408,12 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                                             RuleId = ValidationFindingRuleIds.PromptGetResultInvalid,
                                             Category = "ProtocolCompliance", Component = promptResult.PromptName,
                                             Severity = ValidationFindingSeverity.High,
+                                            Source = ValidationRuleSource.Spec,
+                                            Requirement = ProtocolRuleRequirement.Must,
+                                            RequirementRevision = SchemaRegistryProtocolVersions.IsAvailableVersion(serverConfig.ProtocolVersion)
+                                                ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry) : null,
+                                            ObservedOutcome = ValidationOutcome.Failed,
+                                            SpecReference = $"https://modelcontextprotocol.io/specification/{SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, serverConfig.ProtocolVersion).Value}/schema#getpromptresult",
                                             Summary = "Completed prompts/get content does not satisfy the selected GetPromptResult schema.",
                                             Recommendation = "Return messages with valid roles and schema-valid content blocks for the negotiated protocol revision."
                                         }, "Completed prompt content violates its dated response contract; private content is not retained.");

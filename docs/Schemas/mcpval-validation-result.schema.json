@@ -517,6 +517,8 @@
     "protocolMeasurement": {
       "type": ["object", "null"],
       "properties": {
+        "violations": { "type": "array", "items": { "$ref": "#/$defs/normativeAttribution" } },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/attributedFinding" } },
         "optionalCapabilityObservations": {
           "type": "array",
           "items": { "$ref": "#/$defs/capabilityMethodObservation" }
@@ -569,6 +571,7 @@
     "catalogMeasurement": {
       "type": ["object", "null"],
       "properties": {
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/attributedFinding" } },
         "catalogEnumeration": { "$ref": "#/$defs/catalogEnumeration" },
         "templateCatalogEnumeration": { "$ref": "#/$defs/catalogEnumeration" },
         "discoveredResourceUris": { "type": ["array", "null"], "maxItems": 4096, "items": { "type": "string" } },
@@ -649,7 +652,7 @@
         "claimId": { "type": "string", "minLength": 1 },
         "subject": { "type": "string", "minLength": 1 },
         "dimension": { "enum": ["coreProtocol", "capabilityContract", "security", "operations", "extension", "clientCompatibility", "externalConformance", "executionIntegrity", "controlledApplication"] },
-        "requirementLevel": { "enum": ["must", "should", "may", "securityControl", "operationalObjective", "policy"] },
+        "requirementLevel": { "enum": ["must", "should", "may", "securityControl", "operationalObjective", "policy", "unspecified"] },
         "authority": { "enum": ["officialSpecification", "officialConformance", "deterministicSecurity", "operationalMeasurement", "providerPolicy", "heuristic", "modelAdvisory"] },
         "source": { "$ref": "#/$defs/assuranceSource" },
         "applicability": { "enum": ["applicable", "notApplicable"] },
@@ -1043,6 +1046,24 @@
       },
       "additionalProperties": true
     },
+    "normativeAttribution": {
+      "type": "object",
+      "properties": {
+        "requirement": { "enum": [null, "must", "should", "may"] },
+        "requirementRevision": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "attributedFinding": {
+      "allOf": [
+        { "$ref": "#/$defs/normativeAttribution" },
+        {
+          "properties": {
+            "observedOutcome": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/validationOutcome" }] }
+          }
+        }
+      ]
+    },
     "extensionAssessment": {
       "type": "object",
       "required": ["extensionId", "stage", "specificationRevision", "specificationSha256", "verdict", "evidenceSummary", "findings"],
@@ -1054,7 +1075,7 @@
         "verdict": { "$ref": "#/$defs/verdict" },
         "evidenceSummary": { "$ref": "#/$defs/evidenceSummary" },
         "coverage": { "type": "array", "items": { "$ref": "#/$defs/coverage" } },
-        "findings": { "type": "array", "items": { "type": "object" } }
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/attributedFinding" } }
       },
       "additionalProperties": true
     }

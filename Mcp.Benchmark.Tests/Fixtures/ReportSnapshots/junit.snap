@@ -8,7 +8,7 @@
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
@@ -63,13 +63,13 @@ Evidence: coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3
     <testcase classname="assurance.coreprotocol" name="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" time="0.000">
       <skipped message="One tool response omitted the outer result object.">Subject: tools/call
 Authority: OfficialSpecification
-Requirement: Should
+Requirement: Unspecified
 Outcome: ReviewRequired
 Confidence: High
 Evidence: structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</skipped>
       <system-out>Subject: tools/call
 Authority: OfficialSpecification
-Requirement: Should
+Requirement: Unspecified
 Outcome: ReviewRequired
 Confidence: High
 Evidence: structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</system-out>
@@ -77,13 +77,13 @@ Evidence: structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6bac
     <testcase classname="assurance.coreprotocol" name="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" time="0.000">
       <failure message="Server ignored the requested MCP protocol version.">Subject: Initialization
 Authority: OfficialSpecification
-Requirement: Must
+Requirement: Unspecified
 Outcome: Violated
 Confidence: High
 Evidence: protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1, protocol/MCP.INIT.VERSION_NEGOTIATION</failure>
       <system-out>Subject: Initialization
 Authority: OfficialSpecification
-Requirement: Must
+Requirement: Unspecified
 Outcome: Violated
 Confidence: High
 Evidence: protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1, protocol/MCP.INIT.VERSION_NEGOTIATION</system-out>
@@ -98,7 +98,7 @@ Evidence: protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650f
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
@@ -136,7 +136,7 @@ Evidence: probe-prompt-get-reflection-200, security-vulnerability:v2:c2eef5c3f24
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
@@ -168,7 +168,7 @@ Evidence: coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
@@ -212,21 +212,21 @@ Evidence: structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45c
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
       <property name="specProfile" value="2025-11-25" />
     </properties>
     <testcase classname="assurance.certificate" name="Certificate eligibility: provider" time="12.000">
-      <failure message="Ineligible">Core conformance is Nonconformant.
+      <failure message="Ineligible">Core conformance is Incomplete.
 Security assurance is IssuesFound.
 Evidence coverage 87.5% is below 90.0%.
 Verified official conformance evidence is required.
 A verified signed attestation is required.
 A verified provider harness receipt with target-bound authorization is required.
 Repeated-run consistency of at least 99.0% is required.</failure>
-      <system-out>Core conformance is Nonconformant.
+      <system-out>Core conformance is Incomplete.
 Security assurance is IssuesFound.
 Evidence coverage 87.5% is below 90.0%.
 Verified official conformance evidence is required.
@@ -244,7 +244,7 @@ Repeated-run consistency of at least 99.0% is required.</system-out>
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />
@@ -263,7 +263,7 @@ Repeated-run consistency of at least 99.0% is required.</system-out>
       <property name="transport" value="http" />
       <property name="assuranceProfile" value="provider" />
       <property name="certificateEligibility" value="Ineligible" />
-      <property name="coreConformance" value="Nonconformant" />
+      <property name="coreConformance" value="Incomplete" />
       <property name="securityAssurance" value="IssuesFound" />
       <property name="operationalReadiness" value="Ready" />
       <property name="policyMode" value="strict" />

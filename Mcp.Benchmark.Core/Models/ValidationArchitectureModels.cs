@@ -95,7 +95,9 @@ public sealed class ProtocolRuleMatrixEntry
 
     public required ValidationRuleSource Source { get; init; }
 
-    public required ProtocolRuleRequirement Requirement { get; init; }
+    public required ProtocolRuleRequirement? Requirement { get; init; }
+
+    public string? RequirementRevision { get; init; }
 
     public required string SpecReference { get; init; }
 
