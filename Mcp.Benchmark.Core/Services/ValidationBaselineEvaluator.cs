@@ -16,8 +16,14 @@ public static class ValidationBaselineEvaluator
         if (!string.Equals(baseline.Assurance.Profile.ProfileId, current.Assurance.Profile.ProfileId, StringComparison.Ordinal) ||
             !string.Equals(baseline.Assurance.Profile.Revision, current.Assurance.Profile.Revision, StringComparison.Ordinal))
         {
-            throw new ArgumentException("Baseline and current results must use the same assurance profile and revision.", nameof(baseline));
+            return Incompatible("Baseline and current results must use the same assurance profile and revision.");
         }
+        if (!ControlledEvidenceAdmission.IsSha256(baseline.Run.TargetIdentitySha256) ||
+            baseline.Run.TargetIdentitySha256 != current.Run.TargetIdentitySha256 ||
+            string.IsNullOrWhiteSpace(baseline.ProtocolVersion) || baseline.ProtocolVersion != current.ProtocolVersion ||
+            !ControlledEvidenceAdmission.IsSha256(baseline.Run.AssessmentScopeSha256) ||
+            baseline.Run.AssessmentScopeSha256 != current.Run.AssessmentScopeSha256)
+            return Incompatible("Baseline and current results require matching recorded target, protocol and material assessment scope identities. Historical missing identities cannot establish comparability.");
 
         var baselineClaims = GetNonSuccessClaims(baseline).ToDictionary(claim => claim.ClaimId, StringComparer.Ordinal);
         var currentClaims = GetNonSuccessClaims(current).ToDictionary(claim => claim.ClaimId, StringComparer.Ordinal);
@@ -27,10 +33,16 @@ public static class ValidationBaselineEvaluator
             .Select(pair => new BaselineClaimChange(pair.Value.ClaimId, pair.Value.Dimension, pair.Value.Authority, pair.Value.Outcome, pair.Value.Subject))
             .OrderBy(change => change.ClaimId, StringComparer.Ordinal)
             .ToArray();
+        var observedSuccessfulClaims = current.Assurance.Claims
+            .Where(claim => claim.Outcome is AssuranceClaimOutcome.Satisfied or AssuranceClaimOutcome.NotApplicable)
+            .Select(claim => claim.ClaimId).ToHashSet(StringComparer.Ordinal);
         var resolvedClaimIds = baselineClaims.Keys
-            .Where(id => !currentClaims.ContainsKey(id))
+            .Where(id => !currentClaims.ContainsKey(id) && observedSuccessfulClaims.Contains(id))
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
+        var notObservedClaimIds = baselineClaims.Keys
+            .Where(id => !currentClaims.ContainsKey(id) && !observedSuccessfulClaims.Contains(id))
+            .Order(StringComparer.Ordinal).ToArray();
 
         var before = baseline.Assurance.Assessments;
         var after = current.Assurance.Assessments;
@@ -39,6 +51,7 @@ public static class ValidationBaselineEvaluator
 
         return new AssuranceBaselineComparison
         {
+            IsComparable = true,
             BaselineValidationId = baseline.ValidationId,
             BaselineDocumentSchemaVersion = baseline.Run.SourceDocumentSchemaVersion ?? baseline.DocumentSchemaVersion,
             ProfileId = current.Assurance.Profile.ProfileId,
@@ -53,13 +66,24 @@ public static class ValidationBaselineEvaluator
             CertificateEligibilityAfter = current.Assurance.CertificateEligibility.Status,
             EvidenceCoverageDelta = coverageDelta,
             EvidenceConfidenceDelta = confidenceDelta,
-            IsRegression = newClaims.Length > 0 ||
+            IsRegression = newClaims.Length > 0 || notObservedClaimIds.Length > 0 || coverageDelta < 0 || confidenceDelta < 0 ||
                 HasAssessmentDegradation(before.CoreConformance.Status, after.CoreConformance.Status,
                     before.SecurityAssurance.Status, after.SecurityAssurance.Status,
                     before.OperationalReadiness.Status, after.OperationalReadiness.Status,
                     baseline.Assurance.CertificateEligibility.Status, current.Assurance.CertificateEligibility.Status),
             NewNonSuccessClaims = newClaims,
-            ResolvedNonSuccessClaimIds = resolvedClaimIds
+            ResolvedNonSuccessClaimIds = resolvedClaimIds,
+            NotObservedClaimIds = notObservedClaimIds
+        };
+
+        AssuranceBaselineComparison Incompatible(string reason) => new()
+        {
+            IsComparable = false,
+            IncompatibilityReason = reason,
+            BaselineValidationId = baseline.ValidationId,
+            BaselineDocumentSchemaVersion = baseline.Run.SourceDocumentSchemaVersion ?? baseline.DocumentSchemaVersion,
+            ProfileId = current.Assurance.Profile.ProfileId,
+            ProfileRevision = current.Assurance.Profile.Revision
         };
     }
 

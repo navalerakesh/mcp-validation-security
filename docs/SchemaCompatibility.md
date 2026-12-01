@@ -21,6 +21,35 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Assurance profile and rule catalog revision `2026-12-01.1` identify the exact
+claim/evidence identity and observation-preserving reduction contract. New
+identities use versioned digests of exact components, not lowercased or lossy
+punctuation-normalized names. Outcome changes do not change obligation identity.
+Duplicate observations retain their evidence references and explicit conflict
+metadata rather than silently selecting the first result. Exact component
+suppression matching is case-sensitive. Reconciliation retains every matching
+native failure reference; no previous artifact is rewritten to these semantics.
+
+Apps/Skills pack revision `2026-12-01.1` distinguishes unavailable reads,
+authentication, local admission, client-input requests and parser limits from
+observed content violations. Digest mismatch requires obtained content bytes.
+Parser limits retain incomplete evidence rather than declaring a specification
+failure. Actual malformed responses remain separately identified content errors.
+
+Assurance-result `3.9.0` adds the optional run `assessmentScopeSha256` and baseline
+`notObservedClaimIds`, `isComparable` and `incompatibilityReason`. New comparisons require recorded matching target, protocol
+and material assessment scope identities. Historical results without that scope
+identity remain renderable but cannot establish a comparable regression baseline.
+An incompatible comparison explicitly blocks policy instead of aborting artifact
+publication; its default counters/statuses are not comparative evidence.
+Changing credentials, report destination or planning-only state does not change
+the material scope digest; effective category settings, explicit inputs,
+extensions, calibration profile and effective collection limits/retries do.
+Digests do not expose the original inputs. Profile/revision mismatches are also
+recorded as incompatible without discarding newly collected partial artifacts.
+Disappeared non-success claims remain unobserved, not resolved; only explicit
+successful/inapplicable current observations can close their prior IDs.
+
 Audit manifest `2.6.0` adds optional `conformanceCollection.feasibility`, bound to the embedded adapter manifest hash. `canCompleteRequiredCollection: false` means a known required structural blocker; null means completion has not been established, not that it is possible or successful. Planning never contacts the target or proves credentials, runtime or fixtures. Historical absent feasibility remains unknown. Comprehensive/provider collection with known required blockers now fails before package setup; explicitly selected inventory/CI diagnostics can retain partial evidence without changing their assessment rules.
 
 The same revision adds optional `preparationErrors` to dry-run plans/audits. These describe known execution prerequisites using the existing comprehensive admission checks. A valid plan and exit zero mean planning succeeded, not that the selected assessment can execute or pass. Missing historical preparation data remains unknown; an empty list does not establish live credential, fixture or observer availability.

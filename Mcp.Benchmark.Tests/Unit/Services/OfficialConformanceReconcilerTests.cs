@@ -6,6 +6,30 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class OfficialConformanceReconcilerTests
 {
+    [Fact]
+    public void Reconcile_ShouldRetainEveryMatchingNativeClaimAndReferenceIndependentOfOrder()
+    {
+        AssuranceClaim Claim(string id, string evidence, AssuranceClaimOutcome outcome) => new()
+        {
+            ClaimId = id, Subject = id, Dimension = AssuranceDimension.CoreProtocol,
+            RequirementLevel = AssuranceRequirementLevel.Must, Authority = AssuranceAuthority.OfficialSpecification,
+            Source = new() { Revision = "2026-07-28" }, Outcome = outcome, Summary = "Native observation",
+            EvidenceIds = [evidence], Metadata = new() { ["ruleId"] = "MCP-REQUIRED-1" }
+        };
+        var first = Claim("native:Search", "first-observation", AssuranceClaimOutcome.Violated);
+        var second = Claim("native:search", "second-observation", AssuranceClaimOutcome.Error);
+        var assessment = CreateAssessment(OfficialConformanceCheckStatus.Success);
+        var forward = OfficialConformanceReconciler.Reconcile(assessment, [first, second]);
+        var reverse = OfficialConformanceReconciler.Reconcile(assessment, [second, first]);
+
+        System.Text.Json.JsonSerializer.Serialize(forward).Should().Be(System.Text.Json.JsonSerializer.Serialize(reverse));
+        forward.Conflicts.Single().EvidenceIds.Should().Equal("first-observation", "official-conformance/initialize/MCP-REQUIRED-1", "second-observation");
+        var decision = forward.Decisions.Single();
+        System.Text.Json.JsonSerializer.Deserialize<string[]>(decision.Metadata["nativeClaimIds"])
+            .Should().Equal("native:Search", "native:search");
+        forward.Conflicts.Single().Summary.Should().Contain("native:Search").And.Contain("native:search");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -60,7 +84,8 @@ public sealed class OfficialConformanceReconcilerTests
             decision.SpecReference.Should().Be("https://example.test/first-spec");
             decision.ImpactAreas.Should().BeEquivalentTo(new[] { ImpactArea.CoverageIntegrity, ImpactArea.ProtocolInteroperability });
             decision.Metadata.Should().BeEquivalentTo(new Dictionary<string, string>
-            { ["officialCheckId"] = "MCP-REQUIRED-1", ["nativeClaimId"] = "protocol:mcp-required-1" });
+            { ["officialCheckId"] = "MCP-REQUIRED-1", ["nativeClaimId"] = "protocol:mcp-required-1",
+                ["nativeClaimIds"] = "[\"protocol:mcp-required-1\"]" });
         }
     }
 

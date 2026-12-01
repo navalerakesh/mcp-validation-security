@@ -1,5 +1,6 @@
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Core.Constants;
+using System.Text.Json;
 
 namespace Mcp.Benchmark.Core.Services;
 
@@ -20,7 +21,8 @@ public static class OfficialConformanceReconciler
             .Select(claim => (Claim: claim, RuleId: claim.Metadata.GetValueOrDefault("ruleId")))
             .Where(item => !string.IsNullOrWhiteSpace(item.RuleId))
             .GroupBy(item => item.RuleId!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().Claim, StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Select(item => item.Claim)
+                .OrderBy(claim => claim.ClaimId, StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
         var conflicts = new List<OfficialConformanceConflict>();
         var decisions = new List<DecisionRecord>();
 
@@ -28,7 +30,7 @@ public static class OfficialConformanceReconciler
         {
             foreach (var check in scenario.Checks.Where(check => check.Status == OfficialConformanceCheckStatus.Success))
             {
-                if (!nativeFailures.TryGetValue(check.Id, out var nativeFailure))
+                if (!nativeFailures.TryGetValue(check.Id, out var matchingFailures))
                 {
                     continue;
                 }
@@ -37,7 +39,9 @@ public static class OfficialConformanceReconciler
                 var conflictId = check.SourceIndex.HasValue
                     ? $"evidence-conflict/{officialEvidenceId}"
                     : $"evidence-conflict/{scenario.ScenarioId}/{check.Id}";
-                var relatedEvidence = nativeFailure.EvidenceIds
+                var nativeClaimIds = matchingFailures.Select(claim => claim.ClaimId)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                var relatedEvidence = matchingFailures.SelectMany(claim => claim.EvidenceIds)
                     .Append(officialEvidenceId)
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(value => value, StringComparer.Ordinal)
@@ -46,7 +50,7 @@ public static class OfficialConformanceReconciler
                 {
                     ConflictId = conflictId,
                     Component = scenario.ScenarioId,
-                    Summary = $"Official check '{check.Id}' succeeded while native claim '{nativeFailure.ClaimId}' requires review or rejection.",
+                    Summary = $"Official check '{check.Id}' succeeded while native claim(s) '{string.Join("', '", nativeClaimIds)}' require review or rejection.",
                     EvidenceIds = relatedEvidence
                 });
                 decisions.Add(new DecisionRecord
@@ -68,13 +72,16 @@ public static class OfficialConformanceReconciler
                     Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["officialCheckId"] = check.Id,
-                        ["nativeClaimId"] = nativeFailure.ClaimId
+                        ["nativeClaimId"] = nativeClaimIds[0],
+                        ["nativeClaimIds"] = JsonSerializer.Serialize(nativeClaimIds)
                     }
                 });
             }
         }
 
-        return new OfficialConformanceReconciliationResult(conflicts, decisions);
+        return new OfficialConformanceReconciliationResult(
+            conflicts.OrderBy(conflict => conflict.ConflictId, StringComparer.Ordinal).ToArray(),
+            decisions.OrderBy(decision => decision.DecisionId, StringComparer.Ordinal).ToArray());
     }
 }
 

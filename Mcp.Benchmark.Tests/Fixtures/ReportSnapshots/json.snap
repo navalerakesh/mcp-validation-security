@@ -1,6 +1,6 @@
 {
   "documentType": "mcpval.assurance-result",
-  "documentSchemaVersion": "3.8.0",
+  "documentSchemaVersion": "3.9.0",
   "producer": {
     "name": "MCP Validator",
     "version": "3.2.0",
@@ -1419,7 +1419,7 @@
     "contractVersion": "2.0.0",
     "profile": {
       "profileId": "provider",
-      "revision": "2026-11-05.1",
+      "revision": "2026-12-01.1",
       "minimumExecutionMode": "Standard",
       "minimumEvidenceCoverageRatio": 0.9,
       "minimumEvidenceConfidenceRatio": 0.9,
@@ -1431,14 +1431,14 @@
     },
     "claims": [
       {
-        "claimId": "coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent",
-        "subject": "github-copilot-cli,github-copilot-cloud-agent",
+        "claimId": "coverage:v2:2bcc5fb659cc62f53a805f7a3b23a7cae85abd57425667d579f808868de955e2",
+        "subject": "json-rpc",
         "dimension": 0,
         "requirementLevel": 5,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1446,21 +1446,21 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent:Covered"
+          "coverage:v2:76dde70ddde758e5c08fdc20087d5324e4570d248fae73a2240b5310018b5a4d"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:error-handling:error-handling",
-        "subject": "error-handling",
-        "dimension": 3,
-        "requirementLevel": 4,
+        "claimId": "coverage:v2:5dc96d243dc18c791201e2e002a517b9a9573074bf055f0a5529698c91987a0f",
+        "subject": "security-authentication-challenge",
+        "dimension": 2,
+        "requirementLevel": 3,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1468,43 +1468,21 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:error-handling:error-handling:Covered"
+          "coverage:v2:dc297ca88e0ac9e5e50fe105ba2c23e42f318091a645369f9ac3d9670fe0ea3a"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:error-handling:error-handling-matrix",
-        "subject": "error-handling-matrix",
-        "dimension": 3,
-        "requirementLevel": 4,
-        "authority": 4,
-        "source": {
-          "uri": null,
-          "revision": "2026-11-05.1",
-          "sha256": null
-        },
-        "applicability": 0,
-        "applicabilityReason": null,
-        "outcome": 0,
-        "confidence": 0,
-        "evidenceIds": [
-          "coverage:error-handling:error-handling-matrix:Covered"
-        ],
-        "summary": "Coverage outcome: Succeeded.",
-        "remediation": null,
-        "metadata": {}
-      },
-      {
-        "claimId": "coverage:prompt-surface:prompts-list",
+        "claimId": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
         "subject": "prompts/list",
         "dimension": 0,
         "requirementLevel": 5,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1512,21 +1490,21 @@
         "outcome": 2,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:prompt-surface:prompts-list:Skipped"
+          "coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f"
         ],
         "summary": "Server does not advertise prompts capability.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:protocol-core:json-rpc",
-        "subject": "json-rpc",
-        "dimension": 0,
-        "requirementLevel": 5,
+        "claimId": "coverage:v2:7b2eb451838a15d0752af36162293316132d513b7f572cef45afb4dc485165c2",
+        "subject": "error-handling-matrix",
+        "dimension": 3,
+        "requirementLevel": 4,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1534,21 +1512,21 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:protocol-core:json-rpc:Covered"
+          "coverage:v2:1c6ae1560e6d15e704a6d74575a0188e7afd518e0a8674ed524ffde5b24c3ef0"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:security-boundaries:security-authentication-challenge",
-        "subject": "security-authentication-challenge",
-        "dimension": 2,
-        "requirementLevel": 3,
+        "claimId": "coverage:v2:a18e4ddfb5de9c1ec350f620c9ffc7cb5cfdedb83449187819b214b6acda64e8",
+        "subject": "error-handling",
+        "dimension": 3,
+        "requirementLevel": 4,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1556,21 +1534,21 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:security-boundaries:security-authentication-challenge:Covered"
+          "coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba258e99"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:tool-surface:tool-catalog-smoke",
+        "claimId": "coverage:v2:ade3b4520b3973deba8634155a6e0b576ca984db36fb6b0a923fd23d81e276be",
         "subject": "tool-catalog-smoke",
         "dimension": 0,
         "requirementLevel": 5,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1578,21 +1556,43 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:tool-surface:tool-catalog-smoke:Covered"
+          "coverage:v2:e60ff12eafdb2ab82cf838b3a9ca1a13d28573cc4d76fb10bf1f3f537060061c"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "coverage:tool-surface:tools-list",
+        "claimId": "coverage:v2:c1e627a6bb80580032dac855fb94ac7f5907790a83b4e6f2d2222292726e6505",
+        "subject": "github-copilot-cli,github-copilot-cloud-agent",
+        "dimension": 0,
+        "requirementLevel": 5,
+        "authority": 4,
+        "source": {
+          "uri": null,
+          "revision": "2026-12-01.1",
+          "sha256": null
+        },
+        "applicability": 0,
+        "applicabilityReason": null,
+        "outcome": 0,
+        "confidence": 0,
+        "evidenceIds": [
+          "coverage:v2:2b1b2bc7338880c84ef2c3125054398b4f3aad16e3dd731297ddeb4f1b5e6ceb"
+        ],
+        "summary": "Coverage outcome: Succeeded.",
+        "remediation": null,
+        "metadata": {}
+      },
+      {
+        "claimId": "coverage:v2:e95d4d73393840a7f57871cb0e4d1209b383736cdb0d62faf6c62343c8ce803a",
         "subject": "tools/list",
         "dimension": 0,
         "requirementLevel": 5,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-05.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1600,28 +1600,30 @@
         "outcome": 0,
         "confidence": 0,
         "evidenceIds": [
-          "coverage:tool-surface:tools-list:Covered"
+          "coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3be3a07"
         ],
         "summary": "Coverage outcome: Succeeded.",
         "remediation": null,
         "metadata": {}
       },
       {
-        "claimId": "finding:ai-tool-schema-parameter-description-missing:delete-repo",
+        "claimId": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274",
         "subject": "delete_repo",
         "dimension": 1,
         "requirementLevel": 5,
         "authority": 5,
         "source": {
           "uri": null,
-          "revision": "2026-11-28.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
         "applicabilityReason": null,
         "outcome": 3,
         "confidence": 2,
-        "evidenceIds": [],
+        "evidenceIds": [
+          "structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67"
+        ],
         "summary": "Tool \u0027delete_repo\u0027 has parameters without descriptions.",
         "remediation": null,
         "metadata": {
@@ -1630,21 +1632,23 @@
         }
       },
       {
-        "claimId": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo",
+        "claimId": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
         "subject": "delete_repo",
         "dimension": 1,
         "requirementLevel": 5,
         "authority": 4,
         "source": {
           "uri": null,
-          "revision": "2026-11-28.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
         "applicabilityReason": null,
         "outcome": 3,
         "confidence": 2,
-        "evidenceIds": [],
+        "evidenceIds": [
+          "structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696"
+        ],
         "summary": "Tool \u0027delete_repo\u0027 does not declare annotations.destructiveHint.",
         "remediation": null,
         "metadata": {
@@ -1653,21 +1657,23 @@
         }
       },
       {
-        "claimId": "finding:mcp-tool-call-result-object-missing:tools-call",
+        "claimId": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
         "subject": "tools/call",
         "dimension": 0,
         "requirementLevel": 1,
         "authority": 0,
         "source": {
           "uri": null,
-          "revision": "2026-11-28.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
         "applicabilityReason": null,
         "outcome": 3,
         "confidence": 3,
-        "evidenceIds": [],
+        "evidenceIds": [
+          "structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6"
+        ],
         "summary": "One tool response omitted the outer result object.",
         "remediation": null,
         "metadata": {
@@ -1676,7 +1682,7 @@
         }
       },
       {
-        "claimId": "protocol:mcp-init-version-negotiation",
+        "claimId": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
         "subject": "Initialization",
         "dimension": 0,
         "requirementLevel": 0,
@@ -1691,6 +1697,7 @@
         "outcome": 1,
         "confidence": 3,
         "evidenceIds": [
+          "protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1",
           "protocol/MCP.INIT.VERSION_NEGOTIATION"
         ],
         "summary": "Server ignored the requested MCP protocol version.",
@@ -1701,14 +1708,14 @@
         }
       },
       {
-        "claimId": "vulnerability:mcp-security-prompt-injection:prompt-get",
+        "claimId": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201",
         "subject": "prompt:get",
         "dimension": 2,
         "requirementLevel": 3,
         "authority": 2,
         "source": {
           "uri": null,
-          "revision": "2026-11-28.1",
+          "revision": "2026-12-01.1",
           "sha256": null
         },
         "applicability": 0,
@@ -1716,14 +1723,15 @@
         "outcome": 1,
         "confidence": 3,
         "evidenceIds": [
-          "probe-prompt-get-reflection-200"
+          "probe-prompt-get-reflection-200",
+          "security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f"
         ],
         "summary": "Server reflected untrusted prompt content without sanitization.",
         "remediation": "Sanitize and label untrusted content before returning it.",
         "metadata": {
+          "exploitable": "True",
           "ruleId": "MCP.SECURITY.PROMPT_INJECTION",
-          "severity": "Critical",
-          "exploitable": "True"
+          "severity": "Critical"
         }
       }
     ],
@@ -1733,7 +1741,7 @@
         "requiredClaims": 1,
         "satisfiedRequiredClaims": 0,
         "blockingClaimIds": [
-          "protocol:mcp-init-version-negotiation"
+          "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752"
         ],
         "incompleteClaimIds": []
       },
@@ -1742,7 +1750,7 @@
         "deterministicControlClaims": 1,
         "reviewClaimCount": 0,
         "issueClaimIds": [
-          "vulnerability:mcp-security-prompt-injection:prompt-get"
+          "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201"
         ],
         "incompleteClaimIds": []
       },

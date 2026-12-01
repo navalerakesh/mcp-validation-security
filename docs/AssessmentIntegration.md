@@ -52,6 +52,19 @@ Before any active run, the fixture operator records:
 The operator approves the effects. A generated argument, catalog annotation or
 validator recommendation does not grant execution authority.
 
+`TestExecution.RetryAttempts` is the number of retries **after** the first
+transient HTTP discovery attempt (0-10); zero disables automatic retries.
+`RetryDelayMs` is the initial backoff (0-60000 ms), doubling up to eight times
+the initial value and capped at 60000 ms. A server `Retry-After` takes precedence.
+These settings do not replay initialization, content reads, tool execution or
+STDIO requests. Every retry consumes the shared request budget and obeys the
+same cancellation/deadline and outbound policy as its initial attempt.
+
+Latency-only and throughput-only catalog measurement now execute even when
+concurrency testing is disabled; they use one in-flight request. Disabling all
+three measurement flags schedules no catalog load work. These catalog samples
+do not establish application-workload throughput or business correctness.
+
 ## Positive calls versus workflow correctness
 
 Native `CustomScenarios` supplies one positive input object per exact tool name.

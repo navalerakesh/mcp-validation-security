@@ -459,17 +459,6 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         }
     }
 
-    private void ApplyErrorAiReadinessAssessment(string toolName, string rawJson, int errorCode, string errorMessage, IndividualToolResult result)
-    {
-        var assessment = _aiReadinessAnalyzer.AnalyzeErrorResponse(toolName, rawJson, errorCode, errorMessage);
-        result.AddFinding(assessment.Finding, assessment.Finding.Summary);
-
-        foreach (var issue in assessment.SupportingIssues)
-        {
-            result.Issues.Add($"   ↳ {issue}");
-        }
-    }
-
     private async Task<IndividualToolResult> ValidateIndividualToolAsync(McpServerConfig serverConfig, ToolInfo tool, ToolTestingConfig config,
         IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments, CancellationToken ct,
         bool invocationSelected = true, bool selectionResolved = true)
@@ -558,84 +547,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             var toolCallDuration = (DateTime.UtcNow - toolCallStartTime).TotalMilliseconds;
             result.ExecutionTimeMs = toolCallDuration;
 
-            if (explicitArguments.ContainsKey(tool.Name) || ProtocolEraVersions.IsModern(serverConfig.ProtocolVersion))
-            {
-                ValidatePositiveToolResponse(toolCallResponse, tool, result, outputShape, serverConfig.ProtocolVersion);
-                return result;
-            }
-
-            if (AuthenticationChallengeInterpreter.Inspect(toolCallResponse).RequiresAuthentication)
-            {
-                result.Status = TestStatus.AuthRequired;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add("Tool call requires authentication; secure challenge observed, execution not validated.");
-            }
-            else if (toolCallResponse.StatusCode > 0 && ValidationReliability.ShouldRetryRpcResponse(toolCallResponse))
-            {
-                result.Status = TestStatus.Inconclusive;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add($"⚠️ Tool call probe inconclusive due to transient transport pressure ({ValidationReliability.DescribeRetryableResponse(toolCallResponse)}). Not treated as a contract failure.");
-            }
-            else if (toolCallResponse.IsSuccess)
-            {
-                result.ExecutionSuccessful = true;
-                result.Status = TestStatus.Passed;
-
-                // MCP Spec Compliance: Validate tools/call response structure
-                if (!string.IsNullOrEmpty(toolCallResponse.RawJson))
-                {
-                    // Check if the response is a JSON-RPC error (spec-compliant input validation)
-                    if (IsJsonRpcError(toolCallResponse.RawJson, out var errorCode, out var errorMsg))
-                    {
-                        // Server returned a 200 with JSON-RPC error — this is COMPLIANT behavior.
-                        result.Status = TestStatus.Passed;
-                        result.ExecutionSuccessful = true;
-
-                        if (errorCode == -32602 || errorCode == -32600)
-                        {
-                            result.Issues.Add($"✅ Server correctly validated input: {errorMsg} (code: {errorCode})");
-                        }
-                        else
-                        {
-                            result.Issues.Add($"ℹ️ Server returned JSON-RPC error: {errorMsg} (code: {errorCode})");
-                        }
-
-                        // LLM-Friendliness: Grade the error response for AI self-correction
-                        ApplyErrorAiReadinessAssessment(tool.Name, toolCallResponse.RawJson, errorCode, errorMsg, result);
-                    }
-                    else
-                    {
-                        // Successful tool execution — validate response structure
-                        ValidateToolCallResponseStructure(toolCallResponse.RawJson, result, tool, outputShape);
-                    }
-                }
-            }
-            else if (toolCallResponse.StatusCode is 400 or 404)
-            {
-                result.Status = TestStatus.Inconclusive;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add($"Tool invocation returned HTTP {toolCallResponse.StatusCode}; routing or argument rejection does not establish successful execution.");
-            }
-            else if (toolCallResponse.StatusCode == 500)
-            {
-                // 500 = server crashed processing our dummy input. This IS a real failure.
-                result.Status = TestStatus.Failed;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add("❌ Server crashed (500 Internal Server Error) on tool call with test parameters");
-            }
-            else if (toolCallResponse.StatusCode <= 0)
-            {
-                result.Status = TestStatus.Inconclusive;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add("Tool invocation did not produce an HTTP response; execution remains unverified.");
-            }
-            else
-            {
-                // Other unexpected HTTP status
-                result.Status = TestStatus.Failed;
-                result.ExecutionSuccessful = false;
-                result.Issues.Add($"❌ Unexpected response: HTTP {toolCallResponse.StatusCode}");
-            }
+            ValidatePositiveToolResponse(toolCallResponse, tool, result, outputShape, serverConfig.ProtocolVersion);
         }
         catch (OperationCanceledException)
         {
@@ -653,32 +565,6 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
         ApplyBlockingToolFindingStatus(result);
         return result;
-    }
-
-    /// <summary>
-    /// Checks if a JSON response is a JSON-RPC error (has "error" object with code and message).
-    /// This is valid MCP behavior — servers SHOULD return standard JSON-RPC errors for invalid params.
-    /// </summary>
-    private static bool IsJsonRpcError(string rawJson, out int errorCode, out string errorMessage)
-    {
-        errorCode = 0;
-        errorMessage = "";
-        try
-        {
-            using var doc = JsonDocument.Parse(rawJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("error", out var errorObj) &&
-                errorObj.ValueKind == JsonValueKind.Object)
-            {
-                if (errorObj.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number)
-                    errorCode = code.GetInt32();
-                if (errorObj.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
-                    errorMessage = msg.GetString() ?? "";
-                return true;
-            }
-        }
-        catch { /* Not valid JSON-RPC error format */ }
-        return false;
     }
 
     private void ValidateToolMetadata(ToolInfo tool, IndividualToolResult result, ToolStructuredOutputShape outputShape)
@@ -1073,191 +959,6 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         return parts.Length == 2 && parts.All(part => part.All(char.IsDigit) && int.TryParse(part, out var size) && size > 0);
     }
 
-    /// <summary>
-    /// Validates the tools/call response body against MCP spec:
-    /// - result.content MUST be an array of Content objects
-    /// - Each Content MUST have a "type" field ("text", "image", "audio", "resource")
-    /// - result.isError MAY be omitted; omitted is equivalent to false per the MCP schema
-    /// </summary>
-    private void ValidateToolCallResponseStructure(string rawJson, IndividualToolResult result, ToolInfo tool, ToolStructuredOutputShape outputShape)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(rawJson);
-
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return; // Not a JSON-RPC envelope; nothing to validate here.
-            }
-
-            if (!doc.RootElement.TryGetProperty("result", out var resultObj))
-            {
-                if (doc.RootElement.TryGetProperty("error", out _))
-                {
-                    return;
-                }
-
-                result.AddFinding(new ValidationFinding
-                {
-                    RuleId = ValidationFindingRuleIds.ToolCallMissingResultObject,
-                    Category = "ProtocolCompliance",
-                    Component = result.ToolName,
-                    Severity = ValidationFindingSeverity.High,
-                    Summary = "tools/call response missing 'result' object",
-                    Recommendation = "Return either a JSON-RPC result object or a JSON-RPC error object for every tools/call response."
-                }, "⚠️ MCP Compliance: tools/call response missing 'result' object");
-                return;
-            }
-
-            if (resultObj.ValueKind != JsonValueKind.Object)
-            {
-                result.AddFinding(new ValidationFinding
-                {
-                    RuleId = ValidationFindingRuleIds.ToolCallMissingResultObject,
-                    Category = "ProtocolCompliance",
-                    Component = result.ToolName,
-                    Severity = ValidationFindingSeverity.High,
-                    Summary = "tools/call 'result' is not a JSON object",
-                    Recommendation = "MCP requires the JSON-RPC result to be an object containing a 'content' array."
-                }, "❌ MCP Compliance: tools/call 'result' must be a JSON object");
-                return;
-            }
-
-            if (!resultObj.TryGetProperty("content", out var contentArray))
-            {
-                result.AddFinding(new ValidationFinding
-                {
-                    RuleId = ValidationFindingRuleIds.ToolCallMissingContentArray,
-                    Category = "ProtocolCompliance",
-                    Component = result.ToolName,
-                    Severity = ValidationFindingSeverity.Critical,
-                    Summary = "tools/call result missing 'content' array",
-                    Recommendation = "Return result.content as an array of MCP content blocks."
-                }, "❌ MCP Compliance: tools/call result missing 'content' array (MUST per spec)");
-                result.MetadataValid = false;
-                return;
-            }
-
-            if (contentArray.ValueKind != JsonValueKind.Array)
-            {
-                result.AddFinding(new ValidationFinding
-                {
-                    RuleId = ValidationFindingRuleIds.ToolCallContentNotArray,
-                    Category = "ProtocolCompliance",
-                    Component = result.ToolName,
-                    Severity = ValidationFindingSeverity.Critical,
-                    Summary = "tools/call result.content is not an array",
-                    Recommendation = "Serialize result.content as an array even when there is only one content block."
-                }, "❌ MCP Compliance: result.content MUST be an array");
-                result.MetadataValid = false;
-                return;
-            }
-
-            var contentCount = contentArray.GetArrayLength();
-            for (int i = 0; i < contentCount; i++)
-            {
-                var item = contentArray[i];
-                if (!item.TryGetProperty("type", out var typeField))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentMissingType,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.Critical,
-                        Summary = $"tools/call content[{i}] missing 'type' field",
-                        Recommendation = "Set content.type to one of the MCP-supported content types.",
-                        Metadata = { ["index"] = i.ToString() }
-                    }, $"❌ MCP Compliance: content[{i}] missing 'type' field (MUST be text/image/audio/resource)");
-                    result.MetadataValid = false;
-                    continue;
-                }
-
-                var typeStr = typeField.GetString();
-                if (typeStr is not ("text" or "image" or "audio" or "resource"))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentInvalidType,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.Medium,
-                        Summary = $"tools/call content[{i}] has unknown type '{typeStr}'",
-                        Recommendation = "Use a recognized MCP content type so clients can interpret responses consistently.",
-                        Metadata = { ["index"] = i.ToString(), ["type"] = typeStr ?? string.Empty }
-                    }, $"⚠️ MCP Compliance: content[{i}] has unknown type '{typeStr}' (expected text/image/audio/resource)");
-                }
-
-                if (typeStr == "text" && !item.TryGetProperty("text", out _))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentMissingText,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.High,
-                        Summary = $"tools/call content[{i}] type=text missing 'text' field",
-                        Metadata = { ["index"] = i.ToString() }
-                    }, $"❌ MCP Compliance: content[{i}] type=text missing 'text' field");
-                }
-
-                if (typeStr == "image" && (!item.TryGetProperty("data", out _) || !item.TryGetProperty("mimeType", out _)))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentMissingImageData,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.High,
-                        Summary = $"tools/call content[{i}] type=image missing data or mimeType",
-                        Metadata = { ["index"] = i.ToString() }
-                    }, $"❌ MCP Compliance: content[{i}] type=image missing 'data' or 'mimeType'");
-                }
-
-                if (typeStr == "audio" && (!item.TryGetProperty("data", out _) || !item.TryGetProperty("mimeType", out _)))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentMissingAudioData,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.High,
-                        Summary = $"tools/call content[{i}] type=audio missing data or mimeType",
-                        Metadata = { ["index"] = i.ToString() }
-                    }, $"❌ MCP Compliance: content[{i}] type=audio missing 'data' or 'mimeType'");
-                }
-
-                if (typeStr == "resource" && !item.TryGetProperty("resource", out _))
-                {
-                    result.AddFinding(new ValidationFinding
-                    {
-                        RuleId = ValidationFindingRuleIds.ToolCallContentMissingResource,
-                        Category = "ProtocolCompliance",
-                        Component = result.ToolName,
-                        Severity = ValidationFindingSeverity.High,
-                        Summary = $"tools/call content[{i}] type=resource missing resource object",
-                        Metadata = { ["index"] = i.ToString() }
-                    }, $"❌ MCP Compliance: content[{i}] type=resource missing 'resource' object");
-                }
-            }
-
-            ValidateStructuredContentAgainstOutputSchema(resultObj, result, tool, outputShape);
-
-        }
-        catch (Exception ex)
-        {
-            result.AddFinding(new ValidationFinding
-            {
-                RuleId = ValidationFindingRuleIds.ToolCallResponseValidationFailed,
-                Category = "ProtocolCompliance",
-                Component = result.ToolName,
-                Severity = ValidationFindingSeverity.Medium,
-                Summary = $"Failed to validate tools/call response structure: {ex.Message}",
-                Recommendation = "Return well-formed JSON-RPC responses so tools/call output can be validated consistently."
-            }, $"⚠️ Failed to validate tools/call response structure: {ex.Message}");
-        }
-    }
-
     private void ValidateStructuredContentAgainstOutputSchema(JsonElement resultObj, IndividualToolResult result, ToolInfo tool, ToolStructuredOutputShape outputShape)
     {
         if (outputShape == ToolStructuredOutputShape.NotDefined) return;
@@ -1433,41 +1134,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     sw.Stop();
                     toolResult.ExecutionTimeMs = sw.ElapsedMilliseconds;
 
-                    if (explicitArguments.ContainsKey(tool.Name) || ProtocolEraVersions.IsModern(serverConfig.ProtocolVersion))
-                    {
-                        ValidatePositiveToolResponse(callResponse, tool, toolResult,
-                            BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry)),
-                            serverConfig.ProtocolVersion);
-                    }
-                    else if (AuthenticationChallengeInterpreter.Inspect(callResponse).RequiresAuthentication)
-                    {
-                        toolResult.Status = TestStatus.AuthRequired;
-                        toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add("Auth enforced on tools/call; secure challenge observed, call not validated.");
-                    }
-                    else if (callResponse.StatusCode > 0 && ValidationReliability.ShouldRetryRpcResponse(callResponse))
-                    {
-                        toolResult.Status = TestStatus.Inconclusive;
-                        toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add($"tools/call probe inconclusive due to transient transport pressure ({ValidationReliability.DescribeRetryableResponse(callResponse)})");
-                    }
-                    else if (callResponse.StatusCode <= 0 || callResponse.StatusCode is 400 or 404)
-                    {
-                        toolResult.Status = TestStatus.Inconclusive;
-                        toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add("Tool invocation did not establish the expected response; execution remains unverified.");
-                    }
-                    else if (callResponse.IsSuccess)
-                    {
-                        toolResult.Status = TestStatus.Passed;
-                        toolResult.ExecutionSuccessful = true;
-                    }
-                    else
-                    {
-                        toolResult.Status = TestStatus.Failed;
-                        toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add($"tools/call failed: HTTP {callResponse.StatusCode}");
-                    }
+                    ValidatePositiveToolResponse(callResponse, tool, toolResult,
+                        BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry)),
+                        serverConfig.ProtocolVersion);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1731,8 +1400,18 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             result.Status = TestStatus.AuthRequired;
             return;
         }
-        if (response.StatusCode <= 0 || ValidationReliability.ShouldRetryRpcResponse(response)) return;
-        if (!response.IsSuccess) { result.Status = TestStatus.Failed; return; }
+        if (response.StatusCode <= 0) return;
+        if (ValidationReliability.ShouldRetryRpcResponse(response))
+        {
+            result.Issues.Add($"Tool call probe inconclusive due to transient transport pressure (HTTP {response.StatusCode}); execution remains unverified.");
+            return;
+        }
+        if (!response.IsSuccess)
+        {
+            result.Status = response.StatusCode is 400 or 404 ? TestStatus.Inconclusive : TestStatus.Failed;
+            result.Issues.Add($"Tool invocation returned HTTP {response.StatusCode}; successful execution was not established.");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(response.RawJson) || response.RawJson.Length > ExecutionPolicyDefaults.DefaultMaxResponseBytes ||
             System.Text.Encoding.UTF8.GetByteCount(response.RawJson) > ExecutionPolicyDefaults.DefaultMaxResponseBytes) return;
         try
@@ -1751,25 +1430,18 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     result.Issues.Add("The tool requested client input that was not completed; execution remains unverified.");
                 return;
             }
-            if (payload.TryGetProperty("isError", out var error))
+            var validation = ContentExecutionEvidence.ValidateCompletedResponse(response, protocolVersion,
+                "CallToolResult", _schemaRegistry, _schemaValidator);
+            if (validation is null) return;
+            if (!validation.IsValid)
             {
-                if (error.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return;
-                if (error.GetBoolean()) { result.Status = TestStatus.Failed; return; }
-            }
-            var selectedVersion = SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, protocolVersion);
-            if (!SchemaValidationHelpers.TryValidateResponseDefinition(_schemaRegistry, _schemaValidator, selectedVersion,
-                "CallToolResultResponse", response.RawJson, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
-                out var envelopeValidation, fallbackDefinitionName: "JSONRPCResponse") || envelopeValidation == null) return;
-            if (!envelopeValidation.IsValid)
-            {
-                RecordSchemaFailure(envelopeValidation);
+                RecordSchemaFailure(validation);
                 return;
             }
-            var payloadValidation = SchemaValidationHelpers.ValidateDefinition(_schemaRegistry, _schemaValidator, selectedVersion,
-                "CallToolResult", JsonNode.Parse(payload.GetRawText())!);
-            if (!payloadValidation.IsValid)
+            if (payload.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True)
             {
-                RecordSchemaFailure(payloadValidation);
+                result.Status = TestStatus.Failed;
+                result.Issues.Add("The tool returned an application error; successful execution was not established.");
                 return;
             }
             if (tool.HasOutputSchema && !new SchemaInspectionContext(tool.OutputSchema).CanEvaluateSuppliedArguments()) return;

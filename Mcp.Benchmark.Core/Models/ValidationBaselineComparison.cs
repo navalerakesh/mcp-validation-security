@@ -2,6 +2,10 @@ namespace Mcp.Benchmark.Core.Models;
 
 public sealed class AssuranceBaselineComparison
 {
+    public bool IsComparable { get; init; }
+
+    public string? IncompatibilityReason { get; init; }
+
     public string BaselineValidationId { get; init; } = string.Empty;
 
     public string BaselineDocumentSchemaVersion { get; init; } = string.Empty;
@@ -35,6 +39,8 @@ public sealed class AssuranceBaselineComparison
     public IReadOnlyList<BaselineClaimChange> NewNonSuccessClaims { get; init; } = Array.Empty<BaselineClaimChange>();
 
     public IReadOnlyList<string> ResolvedNonSuccessClaimIds { get; init; } = Array.Empty<string>();
+
+    public IReadOnlyList<string> NotObservedClaimIds { get; init; } = Array.Empty<string>();
 }
 
 public sealed record BaselineClaimChange(

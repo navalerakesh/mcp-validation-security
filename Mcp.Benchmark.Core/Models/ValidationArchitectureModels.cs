@@ -231,6 +231,9 @@ public sealed class ValidationRunDocument
 
     public string? ExecutionPlanSha256 { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AssessmentScopeSha256 { get; set; }
+
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.Safe;
 
     public IReadOnlyList<string> PlannedChecks { get; set; } = Array.Empty<string>();

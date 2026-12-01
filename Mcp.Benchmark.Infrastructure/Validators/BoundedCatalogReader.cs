@@ -8,7 +8,7 @@ namespace Mcp.Benchmark.Infrastructure.Validators;
 
 internal static class BoundedCatalogReader
 {
-    internal static async IAsyncEnumerable<JsonElement> ReadAsync(JsonRpcResponse initialResponse, string collection,
+    internal static async IAsyncEnumerable<JsonElement> ReadAsync(JsonRpcResponse? initialResponse, string collection,
         int maximumItems, CatalogEnumerationEvidence evidence, IList<string> issues,
         Func<string, CancellationToken, Task<JsonRpcResponse>> fetchPage,
         [EnumeratorCancellation] CancellationToken cancellationToken)

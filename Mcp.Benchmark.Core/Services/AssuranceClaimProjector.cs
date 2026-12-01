@@ -1,13 +1,22 @@
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Utilities;
+using System.Globalization;
+using System.Text.Json;
 
 namespace Mcp.Benchmark.Core.Services;
 
 public static class AssuranceClaimProjector
 {
+    // The retained-assessment reader uses this historical ambiguity check. New
+    // projections below use exact v2 identities; changing reader admission needs migration.
     internal static string GetExternalCheckClaimId(string scenarioId, string checkId, int? sourceIndex) => sourceIndex is { } index
-        ? $"official:{Normalize(scenarioId)}:check:{index}"
-        : $"official:{Normalize(scenarioId)}:{Normalize(checkId)}";
+        ? $"official:{LegacyClaimToken(scenarioId)}:check:{index}"
+        : $"official:{LegacyClaimToken(scenarioId)}:{LegacyClaimToken(checkId)}";
+
+    private static string LegacyClaimToken(string? value) => string.IsNullOrWhiteSpace(value)
+        ? "unknown"
+        : new string(value.Trim().ToLowerInvariant().Select(character => char.IsLetterOrDigit(character) ? character : '-').ToArray()).Trim('-');
 
     public static IReadOnlyList<AssuranceClaim> Project(ValidationResult result)
     {
@@ -23,7 +32,7 @@ public static class AssuranceClaimProjector
         ProjectClientCompatibility(result, claims);
         return claims
             .GroupBy(claim => claim.ClaimId, StringComparer.Ordinal)
-            .Select(group => group.First())
+            .Select(MergeObservations)
             .OrderBy(claim => claim.ClaimId, StringComparer.Ordinal)
             .ToArray();
     }
@@ -33,8 +42,8 @@ public static class AssuranceClaimProjector
         foreach (var violation in result.ProtocolCompliance?.Violations ?? [])
         {
             var claimId = string.IsNullOrWhiteSpace(violation.CheckId)
-                ? $"protocol:{Normalize(violation.Category)}:{Normalize(violation.Rule ?? violation.Description)}"
-                : $"protocol:{Normalize(violation.CheckId)}";
+                ? ValidationEvidenceIdBuilder.ForClaim("protocol", violation.Category, violation.Rule, violation.SpecReference)
+                : ValidationEvidenceIdBuilder.ForClaim("protocol", violation.CheckId, violation.Category);
             claims.Add(new AssuranceClaim
             {
                 ClaimId = claimId,
@@ -49,7 +58,9 @@ public static class AssuranceClaimProjector
                 },
                 Outcome = AssuranceClaimOutcome.Violated,
                 Confidence = EvidenceConfidenceLevel.High,
-                EvidenceIds = string.IsNullOrWhiteSpace(violation.CheckId) ? [] : [$"protocol/{violation.CheckId}"],
+                EvidenceIds = string.IsNullOrWhiteSpace(violation.CheckId)
+                    ? [ValidationEvidenceIdBuilder.ForComplianceViolation(violation)]
+                    : [ValidationEvidenceIdBuilder.ForComplianceViolation(violation), $"protocol/{violation.CheckId}"],
                 Summary = violation.Description,
                 Remediation = violation.Recommendation,
                 Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -90,7 +101,7 @@ public static class AssuranceClaimProjector
                 var requirement = ResolveFindingRequirement(finding, authority, dimension);
                 var outcome = ResolveFindingOutcome(finding, authority);
                 var ruleId = string.IsNullOrWhiteSpace(finding.RuleId)
-                    ? $"unidentified:{Normalize(finding.Category)}:{Normalize(finding.Component)}"
+                    ? ValidationEvidenceIdBuilder.ForClaim("unidentified", finding.Category, finding.Component)
                     : finding.RuleId;
                 var metadata = new Dictionary<string, string>(finding.Metadata, StringComparer.Ordinal)
                 {
@@ -99,7 +110,7 @@ public static class AssuranceClaimProjector
                 };
                 claims.Add(new AssuranceClaim
                 {
-                    ClaimId = $"finding:{Normalize(ruleId)}:{Normalize(finding.Component)}",
+                    ClaimId = ValidationEvidenceIdBuilder.ForClaim("finding", ruleId, finding.Component, dimension.ToString(), authority.ToString()),
                     Subject = string.IsNullOrWhiteSpace(finding.Component) ? defaultDimension.ToString() : finding.Component,
                     Dimension = dimension,
                     RequirementLevel = requirement,
@@ -115,7 +126,7 @@ public static class AssuranceClaimProjector
                     Confidence = authority is AssuranceAuthority.OfficialSpecification
                         ? EvidenceConfidenceLevel.High
                         : EvidenceConfidenceLevel.Medium,
-                    EvidenceIds = finding.Metadata.TryGetValue("evidenceId", out var evidenceId) ? [evidenceId] : [],
+                    EvidenceIds = FindingEvidenceIds(finding),
                     Summary = finding.Summary,
                     Remediation = finding.Recommendation,
                     Metadata = metadata
@@ -129,12 +140,12 @@ public static class AssuranceClaimProjector
         foreach (var vulnerability in result.SecurityTesting?.Vulnerabilities ?? [])
         {
             var ruleId = string.IsNullOrWhiteSpace(vulnerability.Id)
-                ? $"security:{Normalize(vulnerability.Category)}:{Normalize(vulnerability.Name)}"
+                ? ValidationEvidenceIdBuilder.ForClaim("security", vulnerability.Category, vulnerability.Name)
                 : vulnerability.Id;
             var deterministic = vulnerability.IsExploitable;
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"vulnerability:{Normalize(ruleId)}:{Normalize(vulnerability.AffectedComponent)}",
+                ClaimId = ValidationEvidenceIdBuilder.ForClaim("vulnerability", ruleId, vulnerability.AffectedComponent),
                 Subject = string.IsNullOrWhiteSpace(vulnerability.AffectedComponent) ? "security" : vulnerability.AffectedComponent,
                 Dimension = AssuranceDimension.Security,
                 RequirementLevel = AssuranceRequirementLevel.SecurityControl,
@@ -142,7 +153,8 @@ public static class AssuranceClaimProjector
                 Source = new AssuranceSourceReference { Revision = ValidationFindingRuleIds.CatalogVersion },
                 Outcome = deterministic ? AssuranceClaimOutcome.Violated : AssuranceClaimOutcome.ReviewRequired,
                 Confidence = deterministic ? EvidenceConfidenceLevel.High : EvidenceConfidenceLevel.Medium,
-                EvidenceIds = vulnerability.ProbeContexts?.Where(context => !string.IsNullOrWhiteSpace(context.ProbeId)).Select(context => context.ProbeId).ToArray() ?? [],
+                EvidenceIds = (vulnerability.ProbeContexts?.Select(context => context.ProbeId) ?? [])
+                    .Append(ValidationEvidenceIdBuilder.ForSecurityVulnerability(vulnerability)).ToArray(),
                 Summary = vulnerability.Description,
                 Remediation = vulnerability.Remediation,
                 Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -167,7 +179,7 @@ public static class AssuranceClaimProjector
             if (attack.Outcome == ValidationOutcome.Succeeded && authority == AssuranceAuthority.Heuristic) continue;
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"attack:{Normalize(attack.AttackVector)}",
+                ClaimId = ValidationEvidenceIdBuilder.ForClaim("attack", attack.AttackVector, authority.ToString()),
                 Subject = attack.AttackVector,
                 Dimension = AssuranceDimension.Security,
                 RequirementLevel = AssuranceRequirementLevel.SecurityControl,
@@ -182,7 +194,8 @@ public static class AssuranceClaimProjector
                     _ => AssuranceClaimOutcome.ReviewRequired
                 },
                 Confidence = authority == AssuranceAuthority.Heuristic ? EvidenceConfidenceLevel.Medium : EvidenceConfidenceLevel.High,
-                EvidenceIds = attack.ProbeContexts?.Where(context => !string.IsNullOrWhiteSpace(context.ProbeId)).Select(context => context.ProbeId).ToArray() ?? [],
+                EvidenceIds = (attack.ProbeContexts?.Select(context => context.ProbeId) ?? [])
+                    .Append(ValidationEvidenceIdBuilder.ForAttackSimulation(attack)).ToArray(),
                 Summary = attack.Description
             });
         }
@@ -205,7 +218,7 @@ public static class AssuranceClaimProjector
             var dimension = DimensionForLayer(coverage.LayerId, coverage.Lane);
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"coverage:{Normalize(coverage.LayerId)}:{Normalize(coverage.Scope)}",
+                ClaimId = ValidationEvidenceIdBuilder.ForClaim("coverage", coverage.LayerId, coverage.Scope, coverage.Lane?.ToString()),
                 Subject = coverage.Scope,
                 Dimension = dimension,
                 RequirementLevel = dimension == AssuranceDimension.ExternalConformance && unscoredExternalScopes.Contains(coverage.Scope)
@@ -233,6 +246,8 @@ public static class AssuranceClaimProjector
 
     private static IEnumerable<string> ConflictEvidenceIds(
         ValidationCoverageDeclaration coverage, IReadOnlyList<ValidationObservation> conflicts) =>
+        // Scenario ownership rejects case aliases as conflicts. Both original observations
+        // explain that debt; this association does not case-fold server/claim identity.
         conflicts.Where(observation =>
             string.Equals(observation.LayerId, coverage.LayerId, StringComparison.OrdinalIgnoreCase) &&
             observation.Metadata is { } metadata &&
@@ -253,7 +268,8 @@ public static class AssuranceClaimProjector
             {
                 claims.Add(new AssuranceClaim
                 {
-                    ClaimId = GetExternalCheckClaimId(scenario.ScenarioId, check.Id, check.SourceIndex),
+                    ClaimId = ValidationEvidenceIdBuilder.ForClaim("official", scenario.ScenarioId, check.Id,
+                        check.SourceIndex?.ToString(CultureInfo.InvariantCulture)),
                     Subject = scenario.ScenarioId,
                     Dimension = AssuranceDimension.ExternalConformance,
                     RequirementLevel = scenario.ScoringDisposition == OfficialConformanceScoringDisposition.Required
@@ -291,7 +307,7 @@ public static class AssuranceClaimProjector
         {
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"official-decision:{Normalize(decision.DecisionId)}",
+                ClaimId = ValidationEvidenceIdBuilder.ForClaim("official-decision", decision.DecisionId),
                 Subject = decision.Component,
                 Dimension = AssuranceDimension.ExternalConformance,
                 RequirementLevel = AssuranceRequirementLevel.Must,
@@ -336,7 +352,7 @@ public static class AssuranceClaimProjector
                 extension.EvidenceSummary.Covered < extension.EvidenceSummary.ApplicableDeclarations;
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"extension:{Normalize(extension.ExtensionId)}:assessment",
+                ClaimId = $"{ValidationEvidenceIdBuilder.ForClaim("extension", extension.ExtensionId)}:assessment",
                 Subject = extension.ExtensionId,
                 Dimension = AssuranceDimension.Extension,
                 RequirementLevel = AssuranceRequirementLevel.Policy,
@@ -356,9 +372,10 @@ public static class AssuranceClaimProjector
                             ? AssuranceClaimOutcome.ReviewRequired
                             : AssuranceClaimOutcome.Satisfied,
                 Confidence = extension.EvidenceSummary.ConfidenceLevel,
-                EvidenceIds = conflicts.Length == 0 ? [] :
-                    extension.Coverage.SelectMany(coverage => ConflictEvidenceIds(coverage, conflicts))
-                        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                EvidenceIds = extension.Coverage.Select(ValidationEvidenceIdBuilder.ForCoverage)
+                    .Concat(extension.Findings.SelectMany(FindingEvidenceIds))
+                    .Concat(extension.Coverage.SelectMany(coverage => ConflictEvidenceIds(coverage, conflicts)))
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                 Summary = hasSpecFailure || hasCoverageFailure || hasCoverageError
                     ? "Extension has recorded assessment failures."
                     : evidenceIncomplete
@@ -371,7 +388,7 @@ public static class AssuranceClaimProjector
             {
                 claims.Add(new AssuranceClaim
                 {
-                    ClaimId = $"extension:{Normalize(extension.ExtensionId)}:{Normalize(finding.RuleId)}:{Normalize(finding.Component)}",
+                    ClaimId = ValidationEvidenceIdBuilder.ForClaim("extension", extension.ExtensionId, finding.RuleId, finding.Component, finding.EffectiveSource.ToString()),
                     Subject = extension.ExtensionId,
                     Dimension = AssuranceDimension.Extension,
                     RequirementLevel = finding.Source == ValidationRuleSource.Spec
@@ -390,8 +407,14 @@ public static class AssuranceClaimProjector
                         ? AssuranceClaimOutcome.Violated
                         : AssuranceClaimOutcome.ReviewRequired,
                     Confidence = finding.Source == ValidationRuleSource.Spec ? EvidenceConfidenceLevel.High : EvidenceConfidenceLevel.Medium,
+                    EvidenceIds = FindingEvidenceIds(finding),
                     Summary = finding.Summary,
-                    Remediation = finding.Recommendation
+                    Remediation = finding.Recommendation,
+                    Metadata = new Dictionary<string, string>(finding.Metadata, StringComparer.Ordinal)
+                    {
+                        ["ruleId"] = finding.RuleId,
+                        ["severity"] = finding.Severity.ToString()
+                    }
                 });
             }
         }
@@ -403,7 +426,7 @@ public static class AssuranceClaimProjector
         {
             claims.Add(new AssuranceClaim
             {
-                ClaimId = $"client:{Normalize(profile.ProfileId)}",
+                ClaimId = ValidationEvidenceIdBuilder.ForClaim("client", profile.ProfileId),
                 Subject = profile.ProfileId,
                 Dimension = AssuranceDimension.ClientCompatibility,
                 RequirementLevel = AssuranceRequirementLevel.Policy,
@@ -490,9 +513,76 @@ public static class AssuranceClaimProjector
         return AssuranceClaimOutcome.ReviewRequired;
     }
 
-    private static string Normalize(string? value)
+    private static string[] FindingEvidenceIds(ValidationFinding finding) =>
+        finding.Metadata.TryGetValue("evidenceId", out var id)
+            ? [ValidationEvidenceIdBuilder.ForFinding(finding), id]
+            : [ValidationEvidenceIdBuilder.ForFinding(finding)];
+
+    private static AssuranceClaim MergeObservations(IGrouping<string, AssuranceClaim> group)
     {
-        if (string.IsNullOrWhiteSpace(value)) return "unknown";
-        return new string(value.Trim().ToLowerInvariant().Select(character => char.IsLetterOrDigit(character) ? character : '-').ToArray()).Trim('-');
+        if (group.Count() == 1) return CanonicalizeObservation(group.First());
+
+        var observations = group.Select(CanonicalizeObservation)
+            .GroupBy(claim => CanonicalJsonDigest.ComputeObject(claim), StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => group.First()).ToArray();
+
+        if (observations.Length == 1) return observations[0];
+
+        // Reduction controls the verdict, not retention: every distinct observation and
+        // all of its references survive, including debt alongside deterministic failure.
+        var representative = observations.OrderByDescending(claim => OutcomePriority(claim.Outcome))
+            .ThenBy(claim => claim.RequirementLevel)
+            .ThenByDescending(claim => claim.Metadata.TryGetValue("severity", out var severity) &&
+                Enum.TryParse<ValidationFindingSeverity>(severity, out var parsed) ? parsed : ValidationFindingSeverity.Info)
+            .ThenBy(claim => CanonicalJsonDigest.ComputeObject(claim), StringComparer.Ordinal).First();
+        var conflicting = observations.Select(claim => (claim.Outcome, claim.Applicability)).Distinct().Count() > 1;
+        var metadata = new Dictionary<string, string>(representative.Metadata, StringComparer.Ordinal)
+        {
+            ["observationCount"] = observations.Length.ToString(CultureInfo.InvariantCulture),
+            ["observationConflict"] = conflicting ? "true" : "false",
+            ["observations"] = JsonSerializer.Serialize(observations)
+        };
+        return new AssuranceClaim
+        {
+            ClaimId = group.Key, Subject = representative.Subject, Dimension = representative.Dimension,
+            RequirementLevel = representative.RequirementLevel, Authority = representative.Authority, Source = representative.Source,
+            Applicability = observations.Any(claim => claim.Applicability == AssuranceApplicability.Applicable)
+                ? AssuranceApplicability.Applicable : AssuranceApplicability.NotApplicable,
+            ApplicabilityReason = representative.ApplicabilityReason,
+            Outcome = conflicting && representative.Outcome is AssuranceClaimOutcome.Satisfied or AssuranceClaimOutcome.NotApplicable
+                ? AssuranceClaimOutcome.ReviewRequired : representative.Outcome,
+            Confidence = representative.Confidence,
+            EvidenceIds = observations.SelectMany(claim => claim.EvidenceIds).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            Summary = representative.Summary, Remediation = representative.Remediation, Metadata = metadata
+        };
     }
+
+    private static AssuranceClaim CanonicalizeObservation(AssuranceClaim claim)
+    {
+        if (claim.Metadata.Count == 0 && (claim.EvidenceIds.Count == 0 ||
+            claim.EvidenceIds.Count == 1 && !string.IsNullOrWhiteSpace(claim.EvidenceIds[0])))
+            return claim;
+
+        return new AssuranceClaim
+        {
+            ClaimId = claim.ClaimId, Subject = claim.Subject, Dimension = claim.Dimension,
+            RequirementLevel = claim.RequirementLevel, Authority = claim.Authority, Source = claim.Source,
+            Applicability = claim.Applicability, ApplicabilityReason = claim.ApplicabilityReason,
+            Outcome = claim.Outcome, Confidence = claim.Confidence, Summary = claim.Summary, Remediation = claim.Remediation,
+            EvidenceIds = claim.EvidenceIds.Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            Metadata = claim.Metadata.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        };
+    }
+
+    private static int OutcomePriority(AssuranceClaimOutcome outcome) => outcome switch
+    {
+        AssuranceClaimOutcome.Violated => 5,
+        AssuranceClaimOutcome.Error => 4,
+        AssuranceClaimOutcome.Incomplete => 3,
+        AssuranceClaimOutcome.ReviewRequired => 2,
+        AssuranceClaimOutcome.Satisfied => 1,
+        _ => 0
+    };
 }

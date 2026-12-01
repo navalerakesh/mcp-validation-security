@@ -3,7 +3,7 @@ namespace Mcp.Benchmark.Core.Constants;
 public static class ArtifactContracts
 {
     public const string SchemaVersion = "1.0.0";
-    public const string ValidationResultSchemaVersion = "3.8.0";
+    public const string ValidationResultSchemaVersion = "3.9.0";
     public const string AuditManifestSchemaVersion = "2.6.0";
     public const string ClientProfileSummarySchemaVersion = "2.1.0";
     public const string OfficialConformanceEvidenceSchemaVersion = "1.0.0";

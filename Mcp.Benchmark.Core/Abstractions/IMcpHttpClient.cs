@@ -98,6 +98,9 @@ public interface IMcpHttpClient
     /// <param name="maxConcurrency">Maximum simultaneous in-flight calls.</param>
     void SetConcurrencyLimit(int maxConcurrency);
 
+    void ConfigureHttpDiscoveryRetries(int retryAttempts, int retryDelayMs) =>
+        throw new NotSupportedException("This transport does not implement configurable HTTP discovery retries.");
+
     /// <summary>
     /// Sets the MCP protocol version that should be advertised to the
     /// server (via the MCP-Protocol-Version header and initialize

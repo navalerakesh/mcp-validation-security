@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Models;
@@ -68,12 +67,17 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
                 return result;
             }
 
-            if (JsonRpcResponseInspector.IsMethodNotFound(response))
+            if (ContentExecutionEvidence.IsMethodNotFound(response, serverConfig.ProtocolVersion, _schemaRegistry, _schemaValidator))
             {
-                result.Status = TestStatus.Passed;
+                var advertised = CapabilitySnapshotUtils.IsCapabilityAdvertised(capabilitySnapshot, McpSpecConstants.Capabilities.Resources);
+                result.Status = advertised ? TestStatus.Failed : TestStatus.Inconclusive;
                 result.ResourcesDiscovered = 0;
-                result.Score = 100;
-                result.Issues.Add("✅ COMPLIANT: No resources were advertised; no resource reads were required");
+                result.Score = 0;
+                result.CatalogEnumeration = new CatalogEnumerationEvidence
+                { PageAttempts = 1, Termination = CatalogEnumerationTermination.TransportFailure };
+                result.Issues.Add(advertised
+                    ? "The advertised resources capability contradicts resources/list returning MethodNotFound."
+                    : "resources/list returned MethodNotFound without capability declarations; resource absence is not established.");
                 return result;
             }
 
@@ -203,7 +207,22 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
                             resourceResult.AccessTimeMs = (DateTime.UtcNow - readStart).TotalMilliseconds;
 
                             resourceResult.Status = ContentExecutionEvidence.Assess(readResponse, serverConfig.ProtocolVersion, "contents");
-                            if (resourceResult.Status == TestStatus.Passed)
+                            var inspectContent = resourceResult.Status == TestStatus.Passed;
+                            if (inspectContent)
+                            {
+                                var validation = ContentExecutionEvidence.ValidateCompletedResponse(readResponse, serverConfig.ProtocolVersion,
+                                    "ReadResourceResult", _schemaRegistry, _schemaValidator);
+                                if (validation?.IsValid != true)
+                                {
+                                    var unavailable = validation is null || SchemaValidationHelpers.HasSchemaProcessingError(validation);
+                                    resourceResult.Status = unavailable ? TestStatus.Inconclusive : TestStatus.Failed;
+                                    inspectContent = !unavailable;
+                                    resourceResult.Issues.Add(unavailable
+                                        ? "The selected resource result schema could not be evaluated; access is not credited."
+                                        : "Completed resources/read content does not satisfy its dated response schema; private content is not retained.");
+                                }
+                            }
+                            if (inspectContent)
                             {
 
                                 // MCP Spec Compliance: Validate resources/read response structure
@@ -408,12 +427,18 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
             }
 
             // Resource Templates Validation (MCP spec: resources/templates/list)
+            result.TemplateCatalogEnumeration = new CatalogEnumerationEvidence { PageAttempts = 1 };
             try
             {
                 var templatesResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ResourcesTemplatesList, null, serverConfig.Authentication, ct);
-                if (templatesResponse.IsSuccess && !string.IsNullOrEmpty(templatesResponse.RawJson))
+                if (templatesResponse is not null &&
+                    ContentExecutionEvidence.IsMethodNotFound(templatesResponse, serverConfig.ProtocolVersion, _schemaRegistry, _schemaValidator))
                 {
-                    result.TemplateCatalogEnumeration = new CatalogEnumerationEvidence();
+                    result.TemplateCatalogEnumeration.Termination = CatalogEnumerationTermination.TransportFailure;
+                    result.Issues.Add("Resource templates: MethodNotFound; no template catalog was observed.");
+                }
+                else
+                {
                     {
                         // Validate each template has uriTemplate and name
                         await foreach (var template in BoundedCatalogReader.ReadAsync(templatesResponse, "resourceTemplates",
@@ -533,27 +558,22 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
                     }
                     result.ResourceTemplatesDiscovered = checked((int)result.TemplateCatalogEnumeration.RawItemsObserved);
                     result.Issues.Add($"Resource templates: {result.ResourceTemplatesDiscovered} entries observed.");
-                    if (!result.TemplateCatalogEnumeration.IsComplete && result.Status == TestStatus.Passed)
-                        result.Status = result.TemplateCatalogEnumeration.Termination == CatalogEnumerationTermination.AuthenticationRequired
-                            ? TestStatus.AuthRequired : TestStatus.Inconclusive;
-                }
-                else if (AuthenticationChallengeInterpreter.Inspect(templatesResponse).RequiresAuthentication)
-                {
-                    result.Issues.Add("🔒 Resource templates: Auth required");
-                }
-                else if (!string.IsNullOrEmpty(templatesResponse.RawJson) && templatesResponse.RawJson.Contains("-32601"))
-                {
-                    result.Issues.Add("ℹ️ Resource templates: Not supported by server (MethodNotFound)");
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                result.TemplateCatalogEnumeration.Termination = CatalogEnumerationTermination.Cancelled;
                 throw;
             }
             catch (Exception ex)
             {
-                Logger.LogWarning(ex, "Resource templates validation failed");
+                result.TemplateCatalogEnumeration.Termination = CatalogEnumerationTermination.TransportFailure;
+                result.Issues.Add("Resource template catalog could not be completed; previously observed evidence is retained.");
+                Logger.LogWarning("Resource templates validation failed with {ExceptionType}", ex.GetType().Name);
             }
+            if (!result.TemplateCatalogEnumeration.IsComplete && result.Status == TestStatus.Passed)
+                result.Status = result.TemplateCatalogEnumeration.Termination == CatalogEnumerationTermination.AuthenticationRequired
+                    ? TestStatus.AuthRequired : TestStatus.Inconclusive;
 
             if (templateSpecFailure)
             {

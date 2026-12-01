@@ -190,8 +190,8 @@ public class FixtureProfileRegressionTests
         return new ResourceValidator(
             new Mock<ILogger<ResourceValidator>>().Object,
             httpClient.Object,
-            new Mock<ISchemaValidator>().Object,
-            new Mock<ISchemaRegistry>().Object,
+            new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(),
             contentSafetyAnalyzer.Object);
     }
 }

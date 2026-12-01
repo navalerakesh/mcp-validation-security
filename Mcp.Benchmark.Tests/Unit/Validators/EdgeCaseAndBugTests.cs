@@ -29,25 +29,24 @@ public class EdgeCaseAndBugTests
             new Mock<ILogger<ToolValidator>>().Object,
             _httpClient.Object,
             new JsonSchemaValidator(),
-            new Mock<ISchemaRegistry>().Object,
+            new EmbeddedSchemaRegistry(),
             new Mock<IAuthenticationService>().Object,
             CreateSafeContentAnalyzer().Object,
             new ToolAiReadinessAnalyzer());
     }
 
-    // ─── BUG #2: Empty content[] accepted as valid ───────────────
     [Fact]
-    public async Task ToolCall_WithEmptyContentArray_ShouldFlagAsMissingContent()
+    public async Task ToolCall_WithEmptyContentArray_ShouldAcceptSchemaValidCompletion()
     {
         SetupToolsList("[{\"name\":\"empty_content\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}]");
         SetupToolCall(200, "{\"jsonrpc\":\"2.0\",\"result\":{\"content\":[],\"isError\":false},\"id\":1}");
 
         var result = await RunToolDiscovery();
 
-        // Empty content[] is semantically invalid — tools should return at least one content item
-        var tool = result.ToolResults.FirstOrDefault(t => t.ToolName == "empty_content");
-        tool.Should().NotBeNull();
-        // Currently passes — this test documents the gap
+        var tool = result.ToolResults.Single(t => t.ToolName == "empty_content");
+        tool.Status.Should().Be(TestStatus.Passed);
+        tool.ExecutionSuccessful.Should().BeTrue();
+        tool.Findings.Should().NotContain(finding => finding.EffectiveSource == ValidationRuleSource.Spec);
     }
 
     // ─── BUG #3: Null type field in content ──────────────────────
@@ -111,9 +110,10 @@ public class EdgeCaseAndBugTests
         await act.Should().NotThrowAsync();
     }
 
-    // ─── BUG #17: Empty contents[] vs missing contents ───────────
-    [Fact]
-    public async Task ResourceRead_WithEmptyContentsArray_ShouldFlag()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResourceRead_ShouldDistinguishEmptyContentsFromMissingContents(bool hasContents)
     {
         // This tests that empty [] is different from missing contents entirely
         var resourceValidator = CreateResourceValidator();
@@ -129,14 +129,18 @@ public class EdgeCaseAndBugTests
             .ReturnsAsync(new JsonRpcResponse
             {
                 StatusCode = 200, IsSuccess = true,
-                RawJson = "{\"jsonrpc\":\"2.0\",\"result\":{\"contents\":[]},\"id\":2}"
+                RawJson = hasContents
+                    ? "{\"jsonrpc\":\"2.0\",\"result\":{\"contents\":[]},\"id\":2}"
+                    : "{\"jsonrpc\":\"2.0\",\"result\":{},\"id\":2}"
             });
 
         var result = await resourceValidator.ValidateResourceDiscoveryAsync(config, new ResourceTestingConfig { TestResourceReading = true }, CancellationToken.None);
 
-        // Empty contents[] should be flagged as a compliance issue
-        result.ResourceResults[0].Issues.Should().Contain(i =>
-            i.Contains("contents") || i.Contains("missing"));
+        var resource = result.ResourceResults.Single();
+        resource.Status.Should().Be(hasContents ? TestStatus.Passed : TestStatus.Failed);
+        resource.AccessSuccessful.Should().Be(hasContents);
+        if (hasContents)
+            resource.Findings.Should().NotContain(finding => finding.EffectiveSource == ValidationRuleSource.Spec);
     }
 
     // ─── BUG #19: Invalid role="system" in prompts ───────────────
@@ -376,7 +380,11 @@ public class EdgeCaseAndBugTests
 
         var result = await RunToolDiscovery();
 
-        result.ToolResults.Should().Contain(t => t.Issues.Any(i => i.Contains("data") || i.Contains("mimeType")));
+        var tool = result.ToolResults.Single();
+        tool.Status.Should().Be(TestStatus.Failed);
+        tool.ExecutionSuccessful.Should().BeFalse();
+        tool.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed &&
+            finding.EffectiveSource == ValidationRuleSource.Spec);
     }
 
     // ─── Concurrent tool failures shouldn't crash ────────────────
@@ -420,7 +428,7 @@ public class EdgeCaseAndBugTests
     {
         var contentSafety = new Mock<IContentSafetyAnalyzer>();
         contentSafety.Setup(x => x.AnalyzeResource(It.IsAny<string>(), It.IsAny<string>())).Returns(new List<ContentSafetyFinding>());
-        return new ResourceValidator(new Mock<ILogger<ResourceValidator>>().Object, _httpClient.Object, new Mock<ISchemaValidator>().Object, new Mock<ISchemaRegistry>().Object, contentSafety.Object);
+        return new ResourceValidator(new Mock<ILogger<ResourceValidator>>().Object, _httpClient.Object, new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), contentSafety.Object);
     }
 
     private PromptValidator CreatePromptValidator()

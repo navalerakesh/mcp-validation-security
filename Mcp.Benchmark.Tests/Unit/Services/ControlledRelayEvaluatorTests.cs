@@ -523,8 +523,10 @@ public sealed class ControlledRelayEvaluatorTests
                 Convert.FromHexString(document.ComputePayloadDigest()), DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) };
             var pack = new ControlledRelayEvidenceImporter().ImportPack(JsonSerializer.Serialize(document,OfficialConformanceContract.CreateJsonOptions()),
                 contract,key.ExportSubjectPublicKeyInfoPem(),run,new string('1',64),clock);
-            var result = new ValidationResult { ValidationId = run, StartTime = clock.UtcDateTime, OverallStatus = ValidationStatus.Passed };
+            var result = new ValidationResult { ValidationId = run, StartTime = clock.UtcDateTime, OverallStatus = ValidationStatus.Passed,
+                ProtocolVersion = "2026-07-28" };
             result.Run.TargetIdentitySha256 = new string('1',64);
+            result.Run.AssessmentScopeSha256 = ValidationComparisonIdentity.ComputeScopeDigest(new());
             var execution = await pack.GetScenarios().Single().ExecuteAsync(new()
             {
                 ValidationResult = result, ValidationConfiguration = new(), ServerConfig = new(),

@@ -58,7 +58,7 @@ public enum ValidationFindingSeverity
 
 public static class ValidationFindingRuleIds
 {
-    public const string CatalogVersion = "2026-11-28.1";
+    public const string CatalogVersion = "2026-12-01.1";
 
     private static readonly IReadOnlyDictionary<string, string> VersionedRules = BuildVersionedRules();
 
@@ -149,6 +149,7 @@ public static class ValidationFindingRuleIds
     public const string SkillsNameCollision = "MCP.SKILLS.CATALOG.NAME_COLLISION";
     public const string SkillsCapabilitySettingsInvalid = "MCP.SKILLS.CAPABILITY.SETTINGS_INVALID";
     public const string SkillsContentIntegrityMismatch = "MCP.SKILLS.CONTENT.INTEGRITY_MISMATCH";
+    public const string SkillsContentReadInvalid = "MCP.SKILLS.CONTENT.READ_INVALID";
     public const string SkillsFrontmatterMismatch = "MCP.SKILLS.CONTENT.FRONTMATTER_MISMATCH";
     public const string SkillsPromptInjectionRisk = "MCP.SKILLS.CONTENT.PROMPT_INJECTION_RISK";
     public const string SkillsSecretRequestRisk = "MCP.SKILLS.CONTENT.SECRET_REQUEST_RISK";

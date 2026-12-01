@@ -86,6 +86,9 @@ public class PerformanceTestingConfig
     public const int MaximumLoadTestDurationSeconds = 3600;
     private int? _loadTestDurationSeconds;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCatalogWork => TestConcurrentRequests || TestResponseTimes || TestThroughput;
+
     /// <summary>
     /// Gets or sets whether to perform concurrent request testing.
     /// </summary>

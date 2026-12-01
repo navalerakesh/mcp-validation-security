@@ -63,7 +63,7 @@ public sealed class AssuranceAssessmentEngineTests
         var result = new ValidationResult();
         result.Assessments.OfficialConformance = assessment;
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
-        claim.ClaimId.Should().Be("official:owned-scenario:check:3");
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("official", "owned.scenario", "original-id", "3"));
         claim.Subject.Should().Be("owned.scenario");
         claim.Dimension.Should().Be(AssuranceDimension.ExternalConformance);
         claim.RequirementLevel.Should().Be(required ? AssuranceRequirementLevel.Must : AssuranceRequirementLevel.May);
@@ -114,7 +114,7 @@ public sealed class AssuranceAssessmentEngineTests
         });
         var result = new ValidationResult();
         result.Assessments.OfficialConformance = assessment;
-        var claim = AssuranceClaimProjector.Project(result).Single(claim => claim.ClaimId == "official-decision:conflict-1");
+        var claim = AssuranceClaimProjector.Project(result).Single(claim => claim.ClaimId == ValidationEvidenceIdBuilder.ForClaim("official-decision", "conflict.1"));
         claim.Subject.Should().Be("owned-scenario");
         claim.Dimension.Should().Be(AssuranceDimension.ExternalConformance);
         claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.Must);
@@ -165,7 +165,7 @@ public sealed class AssuranceAssessmentEngineTests
         });
         var claims = AssuranceClaimProjector.Project(result);
         var assessment = claims.Single(claim => claim.ClaimId.EndsWith(":assessment", StringComparison.Ordinal));
-        assessment.ClaimId.Should().Be("extension:example-test-extension:assessment");
+        assessment.ClaimId.Should().Be($"{ValidationEvidenceIdBuilder.ForClaim("extension", "example.test/extension")}:assessment");
         assessment.Subject.Should().Be("example.test/extension");
         assessment.Dimension.Should().Be(AssuranceDimension.Extension);
         assessment.RequirementLevel.Should().Be(AssuranceRequirementLevel.Policy);
@@ -179,7 +179,8 @@ public sealed class AssuranceAssessmentEngineTests
         {
             var finding = claims.Single(claim => claim != assessment);
             var normative = variant == "spec-failure";
-            finding.ClaimId.Should().Be("extension:example-test-extension:extension-rule:owned-tool");
+            finding.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("extension", "example.test/extension", "extension-rule", "owned-tool",
+                (normative ? ValidationRuleSource.Spec : ValidationRuleSource.Heuristic).ToString()));
             finding.Subject.Should().Be("example.test/extension");
             finding.Dimension.Should().Be(AssuranceDimension.Extension);
             finding.RequirementLevel.Should().Be(normative ? AssuranceRequirementLevel.Must : AssuranceRequirementLevel.SecurityControl);
@@ -206,7 +207,7 @@ public sealed class AssuranceAssessmentEngineTests
             Status = status, Summary = "Interpreted client requirements"
         }] }};
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
-        claim.ClaimId.Should().Be("client:owned-client");
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("client", "owned-client"));
         claim.Subject.Should().Be("owned-client");
         claim.Dimension.Should().Be(AssuranceDimension.ClientCompatibility);
         claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.Policy);
@@ -271,7 +272,7 @@ public sealed class AssuranceAssessmentEngineTests
 
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
 
-        claim.ClaimId.Should().Be("finding:rule-one:owned-tool");
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("finding", "RULE.ONE", "owned-tool", dimension.ToString(), nameof(AssuranceAuthority.OfficialSpecification)));
         claim.Subject.Should().Be("owned-tool");
         claim.Dimension.Should().Be(dimension);
         claim.RequirementLevel.Should().Be(requirement);
@@ -280,7 +281,7 @@ public sealed class AssuranceAssessmentEngineTests
         claim.Confidence.Should().Be(EvidenceConfidenceLevel.High);
         claim.Source.Uri.Should().Be(finding.SpecReference);
         claim.Source.Revision.Should().Be("fixture-revision");
-        claim.EvidenceIds.Should().Equal("observed-evidence");
+        claim.EvidenceIds.Should().BeEquivalentTo(new[] { "observed-evidence", ValidationEvidenceIdBuilder.ForFinding(finding) });
         claim.Summary.Should().Be(finding.Summary);
         claim.Remediation.Should().Be(finding.Recommendation);
         claim.Metadata.Should().BeEquivalentTo(new Dictionary<string, string>(finding.Metadata)
@@ -302,11 +303,13 @@ public sealed class AssuranceAssessmentEngineTests
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
 
         claim.RequirementLevel.Should().Be(expected);
-        claim.ClaimId.Should().Be("finding:unidentified-input-contract-unknown:unknown");
+        var unidentifiedRule = ValidationEvidenceIdBuilder.ForClaim("unidentified", "Input Contract", "");
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("finding", unidentifiedRule, "", nameof(AssuranceDimension.CapabilityContract),
+            nameof(AssuranceAuthority.OfficialSpecification)));
         claim.Subject.Should().Be(nameof(AssuranceDimension.CapabilityContract));
-        claim.Metadata["ruleId"].Should().Be("unidentified:input-contract:unknown");
+        claim.Metadata["ruleId"].Should().Be(unidentifiedRule);
         claim.Source.Revision.Should().Be(ValidationFindingRuleIds.CatalogVersion);
-        claim.EvidenceIds.Should().BeEmpty();
+        claim.EvidenceIds.Should().Equal(ValidationEvidenceIdBuilder.ForFinding(result.ToolValidation.Findings.Single()));
     }
 
     public static IEnumerable<object[]> FindingProjectionCases()
@@ -358,7 +361,8 @@ public sealed class AssuranceAssessmentEngineTests
 
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
 
-        claim.ClaimId.Should().Be(identified ? "protocol:case-one" : "protocol:unknown:observed-failure");
+        claim.ClaimId.Should().Be(identified ? ValidationEvidenceIdBuilder.ForClaim("protocol", "Case.One", "JSON-RPC")
+            : ValidationEvidenceIdBuilder.ForClaim("protocol", "", null, violation.SpecReference));
         claim.Subject.Should().Be(identified ? "JSON-RPC" : "protocol");
         claim.Dimension.Should().Be(AssuranceDimension.CoreProtocol);
         claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.Must);
@@ -367,12 +371,14 @@ public sealed class AssuranceAssessmentEngineTests
         claim.Confidence.Should().Be(EvidenceConfidenceLevel.High);
         claim.Source.Uri.Should().Be(violation.SpecReference);
         claim.Source.Revision.Should().Be(identified ? "2026-07-28" : "unknown");
-        claim.EvidenceIds.Should().Equal(identified ? ["protocol/Case.One"] : Array.Empty<string>());
+        claim.EvidenceIds.Should().BeEquivalentTo(identified
+            ? new[] { "protocol/Case.One", ValidationEvidenceIdBuilder.ForComplianceViolation(violation) }
+            : [ValidationEvidenceIdBuilder.ForComplianceViolation(violation)]);
         claim.Summary.Should().Be(violation.Description);
         claim.Remediation.Should().Be(violation.Recommendation);
         claim.Metadata.Should().BeEquivalentTo(new Dictionary<string, string>
         {
-            ["ruleId"] = identified ? "Case.One" : "protocol:unknown:observed-failure", ["severity"] = "High"
+            ["ruleId"] = identified ? "Case.One" : claim.ClaimId, ["severity"] = "High"
         });
     }
 
@@ -396,7 +402,8 @@ public sealed class AssuranceAssessmentEngineTests
 
         var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
 
-        claim.ClaimId.Should().Be(identified ? "vulnerability:sec-one:owned-tool" : "vulnerability:security-authorization-object-policy:unknown");
+        var ruleId = identified ? "SEC.ONE" : ValidationEvidenceIdBuilder.ForClaim("security", "Authorization", "Object policy");
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("vulnerability", ruleId, identified ? "owned-tool" : ""));
         claim.Subject.Should().Be(identified ? "owned-tool" : "security");
         claim.Dimension.Should().Be(AssuranceDimension.Security);
         claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.SecurityControl);
@@ -406,7 +413,7 @@ public sealed class AssuranceAssessmentEngineTests
         claim.Source.Revision.Should().Be(ValidationFindingRuleIds.CatalogVersion);
         claim.Summary.Should().Be(source.Description);
         claim.Remediation.Should().Be(source.Remediation);
-        claim.Metadata["ruleId"].Should().Be(identified ? "SEC.ONE" : "security:authorization:object-policy");
+        claim.Metadata["ruleId"].Should().Be(ruleId);
         claim.Metadata["severity"].Should().Be(source.Severity.ToString());
         claim.Metadata["exploitable"].Should().Be(exploitable.ToString());
     }
@@ -447,7 +454,9 @@ public sealed class AssuranceAssessmentEngineTests
             return;
         }
         var claim = claims.Should().ContainSingle().Subject;
-        claim.ClaimId.Should().Be("attack:owned-control");
+        var expectedAuthority = authority == ValidationRuleSource.Spec ? AssuranceAuthority.OfficialSpecification :
+            authority == ValidationRuleSource.Heuristic ? AssuranceAuthority.Heuristic : AssuranceAuthority.DeterministicSecurity;
+        claim.ClaimId.Should().Be(ValidationEvidenceIdBuilder.ForClaim("attack", "owned-control", expectedAuthority.ToString()));
         claim.Subject.Should().Be("owned-control");
         claim.Summary.Should().Be("Recorded control observation");
         claim.Dimension.Should().Be(AssuranceDimension.Security);
@@ -457,7 +466,7 @@ public sealed class AssuranceAssessmentEngineTests
         claim.Outcome.Should().Be(expected);
         claim.Confidence.Should().Be(authority == ValidationRuleSource.Heuristic ? EvidenceConfidenceLevel.Medium : EvidenceConfidenceLevel.High);
         claim.Source.Revision.Should().Be(ValidationFindingRuleIds.CatalogVersion);
-        claim.EvidenceIds.Should().Equal("observed-probe");
+        claim.EvidenceIds.Should().BeEquivalentTo(new[] { "observed-probe", ValidationEvidenceIdBuilder.ForAttackSimulation(result.SecurityTesting.AttackSimulations.Single()) });
     }
 
     [Theory]
@@ -854,10 +863,11 @@ public sealed class AssuranceAssessmentEngineTests
         var evaluation = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
 
         evaluation.Assessments.SecurityAssurance.Status.Should().Be(expected);
+        var claimId = ValidationEvidenceIdBuilder.ForClaim("attack", "security-control", nameof(AssuranceAuthority.DeterministicSecurity));
         if (expected == SecurityAssuranceStatus.IssuesFound)
-            evaluation.Assessments.SecurityAssurance.IssueClaimIds.Should().ContainSingle("attack:security-control");
+            evaluation.Assessments.SecurityAssurance.IssueClaimIds.Should().Equal(claimId);
         else
-            evaluation.Assessments.SecurityAssurance.IncompleteClaimIds.Should().ContainSingle("attack:security-control");
+            evaluation.Assessments.SecurityAssurance.IncompleteClaimIds.Should().Equal(claimId);
     }
 
     [Theory]
@@ -923,7 +933,8 @@ public sealed class AssuranceAssessmentEngineTests
         var evaluation = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
 
         evaluation.Assessments.OperationalReadiness.Status.Should().Be(OperationalReadinessStatus.Incomplete);
-        evaluation.Assessments.OperationalReadiness.IncompleteClaimIds.Should().Contain("coverage:performance:repeated-measurements");
+        evaluation.Assessments.OperationalReadiness.IncompleteClaimIds.Should().Contain(
+            ValidationEvidenceIdBuilder.ForClaim("coverage", "performance", "repeated-measurements", nameof(EvaluationLane.Baseline)));
     }
 
     [Fact]

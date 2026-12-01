@@ -174,6 +174,139 @@ public class McpHttpClientInitializeTests
         response.SseEvents[0].Data.Should().Be("{\"jsonrpc\":\"2.0\",\n\"result\":{},\"id\":\"1\"}");
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public async Task RawSsePreview_ShouldReadPastCommentsNotificationsAndUnrelatedIds(string newline)
+    {
+        var frames = new[]
+        {
+            ": keepalive\n\n",
+            "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n",
+            "data: {\"jsonrpc\":\"2.0\",\"id\":\"unrelated\",\"result\":{\"resultType\":\"invalid\"}}\n\n",
+            "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"probe\",\ndata: \"result\":{\"resultType\":\"complete\"}}\n\n"
+        }.Select(frame => frame.Replace("\n", newline, StringComparison.Ordinal)).ToArray();
+        using var http = CreateStreamingHttpClient(new PreviewStream(frames, interrupt: true));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+
+        var response = await client.SendHttpTransportProbeAsync(PreviewRequest());
+
+        response.TimedOut.Should().BeFalse();
+        response.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.Success);
+        response.ProbeContext.RequestId.Should().Be("probe");
+        response.SseEvents.Should().HaveCount(3);
+        using var final = System.Text.Json.JsonDocument.Parse(response.SseEvents[^1].Data);
+        final.RootElement.GetProperty("id").GetString().Should().Be("probe");
+        final.RootElement.GetProperty("result").GetProperty("resultType").GetString().Should().Be("complete");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RawSsePreview_ShouldRetainCompleteEventsWithoutPromotingTruncatedResult(bool interrupt, bool limit)
+    {
+        const string progress = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n";
+        const string partial = "data: {\"jsonrpc\":\"2.0\",\"id\":\"probe\",\"result\":{\"resultType\":\"complete\"}}";
+        using var http = CreateStreamingHttpClient(new PreviewStream([progress, partial], interrupt));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        if (limit)
+            client.ConfigureExecutionPolicy(new ExecutionPolicy
+            {
+                Mode = ExecutionMode.Standard, AllowedHosts = ["127.0.0.1"], AllowPrivateAddresses = true,
+                MaxResponseBytes = System.Text.Encoding.UTF8.GetByteCount(progress + partial) - 5
+            });
+
+        var response = await client.SendHttpTransportProbeAsync(PreviewRequest());
+
+        response.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.NoResponse);
+        response.SseEvents.Should().ContainSingle().Which.Data.Should().Contain("notifications/progress");
+        response.Body.Should().StartWith(progress);
+    }
+
+    [Fact]
+    public async Task RawSsePreview_Timeout_ShouldRetainProgressButNotClaimAResponse()
+    {
+        using var http = CreateStreamingHttpClient(new PreviewStream(
+            ["data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n"], wait: true));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+
+        var response = await client.SendHttpTransportProbeAsync(PreviewRequest());
+
+        response.TimedOut.Should().BeTrue();
+        response.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.Timeout);
+        response.SseEvents.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RawSsePreview_CallerCancellation_ShouldPropagate()
+    {
+        using var http = CreateStreamingHttpClient(new PreviewStream([": keepalive\n\n"], wait: true));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var action = () => client.SendHttpTransportProbeAsync(PreviewRequest(), cancellation.Token);
+
+        await action.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData("{ invalid json }")]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":\"probe\",\"method\":\"tools/call\",\"params\":\"invalid\"}")]
+    public async Task RawProbe_ExactSelection_ShouldPreservePolicyDenialWithoutDispatch(string body)
+    {
+        var dispatches = 0;
+        using var http = new HttpClient(new CapturingHandler(_ =>
+        {
+            dispatches++;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+
+        var response = await client.SendRawJsonAsync("https://127.0.0.1/mcp", body, CancellationToken.None);
+
+        dispatches.Should().Be(0);
+        response.RawJson.Should().BeNull();
+        response.ProbeContext!.ResponseClassification.Should().Be(ProbeResponseClassification.PolicyBlocked);
+    }
+
+    private static HttpTransportProbeRequest PreviewRequest() => new()
+    {
+        Endpoint = "https://127.0.0.1/mcp", Method = "POST",
+        Body = "{\"jsonrpc\":\"2.0\",\"id\":\"probe\",\"method\":\"server/discover\"}"
+    };
+
+    private static HttpClient CreateStreamingHttpClient(Stream stream) => new(new CapturingHandler(_ =>
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+        response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/event-stream");
+        return response;
+    }));
+
+    private sealed class PreviewStream(string[] chunks, bool interrupt = false, bool wait = false)
+        : MemoryStream(System.Text.Encoding.UTF8.GetBytes(string.Concat(chunks)))
+    {
+        private readonly Queue<int> _remainingChunks = new(chunks.Select(System.Text.Encoding.UTF8.GetByteCount));
+        private int _remaining;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_remaining == 0 && !_remainingChunks.TryDequeue(out _remaining))
+            {
+                if (interrupt) throw new IOException("Owned preview interruption.");
+                if (wait) await Task.Delay(Timeout.Infinite, cancellationToken);
+                return 0;
+            }
+            var read = await base.ReadAsync(buffer[..Math.Min(buffer.Length, _remaining)], cancellationToken);
+            _remaining -= read;
+            return read;
+        }
+    }
+
     [Fact]
     public async Task CallAsync_ShouldNotReplayInitializeAfter503()
     {
@@ -211,6 +344,52 @@ public class McpHttpClientInitializeTests
         metrics.RequestsFailed.Should().Be(1);
         metrics.RetryCount.Should().Be(0);
         metrics.RetryDelayMs.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("tools/list", 0, 1)]
+    [InlineData("tools/list", 2, 3)]
+    [InlineData("resources/templates/list", 1, 2)]
+    [InlineData("initialize", 2, 1)]
+    [InlineData("resources/read", 2, 1)]
+    public async Task ConfiguredDiscoveryRetries_ShouldControlAttemptsWithoutReplayingOtherMethods(string method, int retries, int expected)
+    {
+        var dispatches = 0;
+        using var http = new HttpClient(new CapturingHandler(_ =>
+        {
+            dispatches++;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("unavailable") };
+        }));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        client.ConfigureHttpDiscoveryRetries(retries, 0);
+        var response = await client.CallAsync("https://example.test/mcp", method, new { uri = "test://resource" }, CancellationToken.None);
+        response.StatusCode.Should().Be(503);
+        dispatches.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(11, 0)]
+    [InlineData(0, -1)]
+    [InlineData(0, 60001)]
+    public void ConfigureDiscoveryRetries_ShouldRejectInvalidBounds(int retries, int delay)
+    {
+        using var http = new HttpClient(new CapturingHandler(_ => throw new InvalidOperationException("No contact expected.")));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        FluentActions.Invoking(() => client.ConfigureHttpDiscoveryRetries(retries, delay))
+            .Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(1, 25, 25)]
+    [InlineData(2, 25, 50)]
+    [InlineData(5, 25, 200)]
+    [InlineData(10, 60000, 60000)]
+    public void ConfiguredBackoff_ShouldUseInitialDelayAndBoundedExponentialGrowth(int attempt, int initial, int expected)
+    {
+        ValidationReliability.GetRetryDelay(attempt, initialDelayMs: initial).TotalMilliseconds.Should().Be(expected);
+        ValidationReliability.GetRetryDelay(attempt, new Dictionary<string, string> { ["Retry-After"] = "2" }, initial)
+            .TotalSeconds.Should().Be(2);
     }
 
     [Fact]

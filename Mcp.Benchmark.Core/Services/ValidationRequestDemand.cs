@@ -52,7 +52,7 @@ public static class ValidationRequestDemand
             stages.Add(new("protocol", 0, null, "Revision-specific probes and negotiated optional features determine attempts."));
         if (categories.SecurityTesting.TestInputValidation)
             stages.Add(new("security", 0, null, "Authentication and admitted negative controls vary with target capabilities."));
-        if (categories.PerformanceTesting.TestConcurrentRequests || categories.PerformanceTesting.TestResponseTimes || categories.PerformanceTesting.TestThroughput)
+        if (categories.PerformanceTesting.HasCatalogWork)
             stages.Add(new("performance", 0, null, "Duration/concurrency are workload settings, not a known request total."));
         stages.Add(new("retries-and-auxiliary", 0, null, "Retries, recovery, extension reads and auth discovery share the actual outbound limit."));
         stages.Add(new("signed-observer-import", 0, 0, "Import itself is offline; external collection costs are not estimated here."));

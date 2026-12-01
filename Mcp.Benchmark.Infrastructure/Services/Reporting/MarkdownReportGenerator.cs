@@ -775,11 +775,11 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine();
         foreach (var claim in claims)
         {
-            sb.AppendLine($"#### `{EscapeInlineCode(claim.ClaimId)}`");
+            sb.AppendLine($"#### {EscapeMarkdownText(claim.Subject)}");
             sb.AppendLine();
             sb.AppendLine($"{EscapeMarkdownText(claim.Summary)}");
             sb.AppendLine();
-            sb.AppendLine($"- Subject: {EscapeMarkdownText(claim.Subject)}");
+            sb.AppendLine($"- Claim ID: `{EscapeInlineCode(claim.ClaimId)}`");
             sb.AppendLine($"- Outcome: **{claim.Outcome}**; dimension: {claim.Dimension}; requirement: {claim.RequirementLevel}");
             sb.AppendLine($"- Authority: {claim.Authority}; recorded confidence: {claim.Confidence}");
             sb.AppendLine($"- Applicability: {claim.Applicability}; {EscapeMarkdownText(claim.ApplicabilityReason ?? "No reason recorded.")}");

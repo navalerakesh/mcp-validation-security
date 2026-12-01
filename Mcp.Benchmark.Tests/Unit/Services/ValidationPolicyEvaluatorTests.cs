@@ -6,6 +6,133 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public class ValidationPolicyEvaluatorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HistoricalBaselineWithoutComparabilityEvidence_ShouldBlockEvenAdvisoryPolicy(bool regressionOnly)
+    {
+        var result = BoundaryResult([]);
+        result.BaselineComparison = System.Text.Json.JsonSerializer.Deserialize<AssuranceBaselineComparison>(
+            """{"ProfileId":"ci","ProfileRevision":"fixture","IsRegression":false}""")!;
+        var waiver = BoundaryWaiver();
+        waiver.SignalId = "POLICY.BASELINE.INCOMPATIBLE";
+
+        var outcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
+        {
+            Mode = ValidationPolicyModes.Advisory, RegressionOnly = regressionOnly, Suppressions = [waiver]
+        });
+
+        result.BaselineComparison.IsComparable.Should().BeFalse();
+        outcome.Passed.Should().BeFalse();
+        outcome.BlockingSignalCount.Should().Be(1);
+        outcome.SuppressedSignalCount.Should().Be(0);
+        outcome.Reasons.Should().ContainSingle().Which.Should().StartWith("Baseline comparison is incompatible:");
+    }
+
+    [Theory]
+    [InlineData(false, ValidationStatus.Passed, AssuranceExitCodeMapper.Failed)]
+    [InlineData(true, ValidationStatus.Passed, AssuranceExitCodeMapper.Failed)]
+    [InlineData(false, ValidationStatus.Error, AssuranceExitCodeMapper.RuntimeIntegrityFailure)]
+    [InlineData(true, ValidationStatus.Error, AssuranceExitCodeMapper.RuntimeIntegrityFailure)]
+    [InlineData(false, ValidationStatus.Cancelled, AssuranceExitCodeMapper.TimeoutOrCancellation)]
+    [InlineData(true, ValidationStatus.Cancelled, AssuranceExitCodeMapper.TimeoutOrCancellation)]
+    public void IncompatibleBaseline_ShouldBlockEveryPolicyModeWithoutMaskingRunTermination(
+        bool regressionOnly, ValidationStatus status, int exitCode)
+    {
+        var result = BoundaryResult([]);
+        result.OverallStatus = status;
+        result.Run.TerminationOutcome = status == ValidationStatus.Error ? ValidationOutcome.Error :
+            status == ValidationStatus.Cancelled ? ValidationOutcome.Cancelled : ValidationOutcome.Succeeded;
+        result.BaselineComparison = new()
+        {
+            ProfileId = "ci", ProfileRevision = "fixture", IsComparable = false,
+            IncompatibilityReason = "Target identities differ."
+        };
+        var waiver = BoundaryWaiver();
+        waiver.SignalId = "POLICY.BASELINE.INCOMPATIBLE";
+        foreach (var mode in new[] { ValidationPolicyModes.Advisory, ValidationPolicyModes.Balanced, ValidationPolicyModes.Strict })
+        {
+            result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
+            {
+                Mode = mode, RegressionOnly = regressionOnly, Suppressions = [waiver]
+            });
+            result.PolicyOutcome.Passed.Should().BeFalse();
+            result.PolicyOutcome.SuppressedSignalCount.Should().Be(0);
+            result.PolicyOutcome.Reasons.Should().Contain("Baseline comparison is incompatible: Target identities differ.");
+            result.OverallStatus.Should().Be(status);
+            AssuranceExitCodeMapper.Map(result).Should().Be(exitCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(-0.1, 0, 1)]
+    [InlineData(0, -0.1, 1)]
+    [InlineData(-0.1, -0.1, 2)]
+    [InlineData(0.1, 0.1, 0)]
+    public void RegressionPolicy_EvidenceReduction_ShouldEmitExplicitReasons(double coverage, double confidence, int count)
+    {
+        var result = BoundaryResult([]);
+        result.BaselineComparison = new()
+        {
+            ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = count > 0,
+            EvidenceCoverageDelta = coverage, EvidenceConfidenceDelta = confidence
+        };
+        var outcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig { RegressionOnly = true });
+
+        outcome.Passed.Should().Be(count == 0);
+        outcome.BlockingSignalCount.Should().Be(count);
+        if (coverage < 0) outcome.Reasons.Should().Contain("Evidence coverage decreased relative to baseline.");
+        if (confidence < 0) outcome.Reasons.Should().Contain("Evidence confidence decreased relative to baseline.");
+        outcome.Reasons.Should().NotContain("One or more independent assurance assessments degraded relative to baseline.");
+    }
+
+    [Theory]
+    [InlineData(ValidationPolicyModes.Advisory)]
+    [InlineData(ValidationPolicyModes.Balanced)]
+    [InlineData(ValidationPolicyModes.Strict)]
+    public void RegressionPolicy_MissingEvidence_ShouldBeUnsuppressibleWithoutInventingAssessmentDegradation(string mode)
+    {
+        var result = BoundaryResult([]);
+        result.BaselineComparison = new()
+        {
+            ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = true,
+            NotObservedClaimIds = ["claim:Search", "claim:search", "claim:Search"]
+        };
+        var waiver = BoundaryWaiver();
+        waiver.SignalId = "POLICY.BASELINE.EVIDENCE_MISSING";
+
+        var outcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
+        {
+            Mode = mode, RegressionOnly = true, Suppressions = [waiver]
+        });
+
+        outcome.Passed.Should().BeFalse();
+        outcome.BlockingSignalCount.Should().Be(2);
+        outcome.SuppressedSignalCount.Should().Be(0);
+        outcome.AppliedSuppressions.Should().BeEmpty();
+        outcome.Reasons.Should().Equal(
+            "Previously observed non-success claim lacks current evidence: claim:Search.",
+            "Previously observed non-success claim lacks current evidence: claim:search.");
+    }
+
+    [Theory]
+    [InlineData("delete_repo", true)]
+    [InlineData("DELETE_REPO", false)]
+    [InlineData("delete.repo", false)]
+    [InlineData("delete-repo", false)]
+    public void SuppressionComponent_ShouldUseExactServerIdentity(string component, bool suppressed)
+    {
+        var result = CreateResultWithCriticalFinding();
+        result.EndTime = PolicyClock.UtcDateTime;
+        var waiver = BoundaryWaiver();
+        waiver.Component = component;
+
+        var outcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig { Suppressions = [waiver] });
+
+        outcome.Passed.Should().Be(suppressed);
+        outcome.SuppressedSignalCount.Should().Be(suppressed ? 1 : 0);
+    }
+
     [Fact]
     public void SelectedScopeClassifier_ShouldRejectMissingInputs()
     {
@@ -32,7 +159,9 @@ public class ValidationPolicyEvaluatorTests
     {
         ValidationResult Create(bool current) => new()
         {
+            Run = new() { TargetIdentitySha256 = new string('a', 64), AssessmentScopeSha256 = new string('b', 64) },
             OverallStatus = ValidationStatus.Passed, EndTime = PolicyClock.UtcDateTime,
+            ProtocolVersion = "2025-11-25",
             Assurance = new()
             {
                 Profile = Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Comprehensive,
@@ -136,7 +265,7 @@ public class ValidationPolicyEvaluatorTests
             "empty" => "", "space" => " \t", "mismatch" => "different",
             _ => selector switch
             {
-                "signal" => "policy.claim.claim_critical", "rule" => "test.critical", "component" => "DELETE_REPO",
+                "signal" => "policy.claim.claim_critical", "rule" => "test.critical", "component" => "delete_repo",
                 "source" => "deterministicsecurity", _ => "security"
             }
         };
@@ -234,7 +363,7 @@ public class ValidationPolicyEvaluatorTests
         waiver.Component = "validation-run";
         if (failure == "run") result.OverallStatus = ValidationStatus.Cancelled;
         if (failure == "critical") result.CriticalErrors.Add("Fixture collection failed.");
-        if (failure != "baseline") result.BaselineComparison = new() { ProfileId = "ci", ProfileRevision = "fixture" };
+        if (failure != "baseline") result.BaselineComparison = new() { ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true };
         var outcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
         { Mode = ValidationPolicyModes.Advisory, RegressionOnly = regression, Suppressions = [waiver] });
         outcome.Passed.Should().BeFalse();
@@ -258,7 +387,7 @@ public class ValidationPolicyEvaluatorTests
         var result = BoundaryResult([BoundaryClaim("new.claim", state)]);
         result.BaselineComparison = new()
         {
-            ProfileId = "ci", ProfileRevision = "fixture", IsRegression = true,
+            ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = true,
             NewNonSuccessClaims = [new("new.claim", AssuranceDimension.Security, AssuranceAuthority.DeterministicSecurity, state, "fixture")]
         };
         foreach (var mode in new[] { ValidationPolicyModes.Balanced, ValidationPolicyModes.Strict })
@@ -291,7 +420,7 @@ public class ValidationPolicyEvaluatorTests
         all.Summary.Should().Be("Balanced policy requirements satisfied after suppressing 2 signal(s).");
         all.AppliedSuppressions.Select(waiver => waiver.Id).Should().Equal("A-first", "z-last");
         ValidationPolicyEvaluator.Evaluate(BoundaryResult([]), policy).Summary.Should().Be("Balanced policy requirements satisfied.");
-        result.BaselineComparison = new() { ProfileId = "ci", ProfileRevision = "fixture", IsRegression = true };
+        result.BaselineComparison = new() { ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = true };
         var degradation = BoundaryWaiver();
         degradation.SignalId = "POLICY.BASELINE.ASSESSMENT_DEGRADED";
         degradation.Component = "assurance-assessments";
@@ -374,7 +503,7 @@ public class ValidationPolicyEvaluatorTests
         result.Assurance.Claims.Should().OnlyContain(claim => claim.Outcome == AssuranceClaimOutcome.Violated);
         result.BaselineComparison = new AssuranceBaselineComparison
         {
-            ProfileId = "comprehensive", ProfileRevision = result.Assurance.Profile.Revision, IsRegression = true,
+            ProfileId = "comprehensive", ProfileRevision = result.Assurance.Profile.Revision, IsComparable = true, IsRegression = true,
             NewNonSuccessClaims = claims.Select(claim => new BaselineClaimChange(
                 claim.ClaimId, claim.Dimension, claim.Authority, claim.Outcome, claim.Subject)).ToArray()
         };
@@ -879,6 +1008,7 @@ public class ValidationPolicyEvaluatorTests
         result.BaselineComparison = new AssuranceBaselineComparison
         {
             BaselineValidationId = "baseline",
+            IsComparable = true,
             ProfileId = "provider",
             ProfileRevision = "test",
             IsRegression = false
@@ -897,6 +1027,7 @@ public class ValidationPolicyEvaluatorTests
         result.BaselineComparison = new AssuranceBaselineComparison
         {
             BaselineValidationId = "baseline",
+            IsComparable = true,
             ProfileId = "provider",
             ProfileRevision = "test",
             CoreConformanceBefore = CoreConformanceStatus.Conformant,
@@ -920,6 +1051,7 @@ public class ValidationPolicyEvaluatorTests
         result.BaselineComparison = new AssuranceBaselineComparison
         {
             BaselineValidationId = "baseline",
+            IsComparable = true,
             ProfileId = "provider",
             ProfileRevision = "test",
             IsRegression = true,

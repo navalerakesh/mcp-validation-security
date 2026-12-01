@@ -6,6 +6,28 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Fixed
+
+- Preserve extension read availability, authentication, cancellation and admission
+  debt without calling unread content a verified integrity failure.
+- Honor latency-only and throughput-only catalog measurement selection across
+  demand planning, dispatch and coverage; disabled concurrency stays sequential.
+- Require comparable target/protocol/material-scope identities for regression
+  baselines, and distinguish disappeared observations from demonstrated resolution.
+- Preserve exact evidence/claim identities and stronger conflicting observations,
+  complete reconciliation references, and case-sensitive suppression targets.
+- Correlate bounded HTTP SSE probe results, retain local denial as missing
+  evidence, and advertise both required subscription response media types.
+- Validate positive tool/prompt/resource responses against the negotiated schema;
+  JSON-RPC errors are not successful executions and advertised catalog
+  contradictions cannot become unadvertised passes.
+- Preserve first-page resource-template debt and count empty tool discovery
+  consistently in summary totals.
+- Apply configured HTTP discovery retries/backoff without replaying initialization
+  or content/effectful operations; cancellation and shared budgets remain binding.
+- Update the wrapper's SDK-compatible `cross-spawn` dependency to resolve
+  GHSA-ghv9-86vm-4v8m without enabling shell or batch-file target execution.
+
 ## 3.2.0 - 2026-11-30
 
 Release preparation only. Publication requires final qualification and protected release checks.

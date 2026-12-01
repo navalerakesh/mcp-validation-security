@@ -226,12 +226,14 @@ public class TestExecutionConfig
     public int GlobalTimeoutMinutes { get; set; } = 60;
 
     /// <summary>
-    /// Gets or sets the number of retry attempts for flaky tests.
+    /// Gets or sets retries after the first transient HTTP discovery failure (0-10).
+    /// Effectful requests, initialization and STDIO exchanges are never automatically replayed.
     /// </summary>
     public int RetryAttempts { get; set; } = 3;
 
     /// <summary>
-    /// Gets or sets the delay between retry attempts in milliseconds.
+    /// Gets or sets initial HTTP discovery backoff in milliseconds (0-60000).
+    /// Backoff doubles up to eight times this value, capped at 60000 ms; Retry-After takes precedence.
     /// </summary>
     public int RetryDelayMs { get; set; } = 1000;
 

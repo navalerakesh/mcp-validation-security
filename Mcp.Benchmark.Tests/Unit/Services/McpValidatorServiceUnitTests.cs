@@ -245,7 +245,7 @@ public class McpValidatorServiceUnitTests
                 .Element("EvidenceReferences")!.Elements("EvidenceId").Select(item => item.Value)
                 .Should().Contain(conflicts.Select(item => item.Id));
             var markdown = new MarkdownReportGenerator().GenerateReport(clone);
-            var start = markdown.IndexOf($"#### `{claim.ClaimId}`", StringComparison.Ordinal);
+            var start = markdown.IndexOf($"- Claim ID: `{claim.ClaimId}`", StringComparison.Ordinal);
             start.Should().BeGreaterThanOrEqualTo(0);
             var end = markdown.IndexOf("\n#### ", start + 1, StringComparison.Ordinal);
             var section = end < 0 ? markdown[start..] : markdown[start..end];
@@ -523,6 +523,51 @@ public class McpValidatorServiceUnitTests
         _protocolValidatorMock.Verify(validator => validator.ValidateJsonRpcComplianceAsync(
             It.IsAny<McpServerConfig>(), It.Is<ProtocolComplianceConfig>(config => config.AdmittedExecutionMode == mode),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task EmptyToolCatalog_ShouldCountDiscoveryOnceWithoutInventingToolExecutions()
+    {
+        var configuration = CreateFunctionalCategoryConfiguration();
+        configuration.Validation.Categories.ToolTesting.TestToolDiscovery = true;
+        _toolValidatorMock.Setup(validator => validator.ValidateToolDiscoveryAsync(It.IsAny<McpServerConfig>(),
+                It.IsAny<ToolTestingConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ToolTestResult { Status = TestStatus.Passed, ToolsDiscovered = 0, ToolsTestPassed = 1 });
+        var result = await CreateService(new ValidationPackRegistry<IValidationScenarioPack>([])).ValidateServerAsync(configuration);
+        result.Summary.PassedTests.Should().BeLessThanOrEqualTo(result.Summary.TotalTests);
+        result.ToolValidation!.ToolResults.Should().BeEmpty();
+        result.Summary.TotalTests.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public async Task CatalogMeasurementSelection_ShouldAgreeAcrossDemandDispatchAndCoverage(bool concurrent, bool latency, bool throughput)
+    {
+        var configuration = CreateFunctionalCategoryConfiguration();
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        var performance = configuration.Validation.Categories.PerformanceTesting;
+        performance.TestConcurrentRequests = concurrent;
+        performance.TestResponseTimes = latency;
+        performance.TestThroughput = throughput;
+        ValidationRequestDemand.Estimate(configuration).Stages.Any(stage => stage.Stage == "performance")
+            .Should().Be(concurrent || latency || throughput);
+        _performanceValidatorMock.Setup(validator => validator.PerformLoadTestingAsync(
+                It.IsAny<McpServerConfig>(), It.IsAny<PerformanceTestingConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PerformanceTestResult { Status = TestStatus.Inconclusive, Message = "Owned measurement placeholder." });
+        var result = await CreateService(new ValidationPackRegistry<IValidationScenarioPack>([])).ValidateServerAsync(configuration);
+        var enabled = concurrent || latency || throughput;
+        _performanceValidatorMock.Verify(validator => validator.PerformLoadTestingAsync(
+            It.IsAny<McpServerConfig>(), It.IsAny<PerformanceTestingConfig>(), It.IsAny<CancellationToken>()),
+            enabled ? Times.Once() : Times.Never());
+        result.Evidence.Coverage.Single(item => item.LayerId == "performance" && item.Scope == "load-testing")
+            .Status.Should().Be(enabled ? ValidationCoverageStatus.Inconclusive : ValidationCoverageStatus.Skipped);
     }
 
     [Theory]

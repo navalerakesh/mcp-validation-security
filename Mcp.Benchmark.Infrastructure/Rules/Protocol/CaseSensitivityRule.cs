@@ -1,8 +1,10 @@
-using System.Text.Json;
 using Mcp.Benchmark.Core.Abstractions;
+using Mcp.Benchmark.Core.Exceptions;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 using Mcp.Compliance.Spec;
 using Mcp.Benchmark.Infrastructure.Registries;
+using Mcp.Benchmark.Infrastructure.Utilities;
 
 namespace Mcp.Benchmark.Infrastructure.Rules.Protocol;
 
@@ -38,7 +40,19 @@ public sealed class CaseSensitivityRule : IVersionedValidationRule<ProtocolValid
         // "JsonRpc" instead of "jsonrpc"
         var invalidCase = "{\"JsonRpc\": \"2.0\", \"method\": \"ping\", \"id\": 1}";
         var response = await context.Client.SendRawJsonAsync(context.Endpoint, invalidCase, cancellationToken);
-        
+
+        if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
+            throw new OperationAdmissionException("Case-sensitivity probe was not admitted.");
+        if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.Timeout)
+            throw new TimeoutException("Case-sensitivity response was not observed.");
+        if (response.StatusCode <= 0 ||
+            response.ProbeContext?.ResponseClassification is ProbeResponseClassification.TransportFailure or
+                ProbeResponseClassification.NoResponse or ProbeResponseClassification.TransientFailure or ProbeResponseClassification.ParserBoundary ||
+            ValidationReliability.IsAuthenticationStatusCode(response.StatusCode) ||
+            ValidationReliability.IsRetryableHttpStatusCode(response.StatusCode))
+            throw new HttpRequestException("Case-sensitivity enforcement could not be assessed.", null,
+                response.StatusCode > 0 ? (System.Net.HttpStatusCode)response.StatusCode : null);
+
         // Should fail or be treated as invalid request
         // 406 Not Acceptable is a valid rejection
         if (response.StatusCode == 406) 
@@ -46,29 +60,16 @@ public sealed class CaseSensitivityRule : IVersionedValidationRule<ProtocolValid
             return new RuleResult { IsCompliant = true, ScoreImpact = 0 };
         }
 
-        if (!response.IsSuccess) 
+        var classification = JsonRpcResponseInspector.Classify(response);
+        if (classification is { Surface: JsonRpcResponseSurface.JsonRpcErrorEnvelope, ErrorCode: -32600 })
         {
             return new RuleResult { IsCompliant = true, ScoreImpact = 0 };
-        }
-
-        // If 200 OK, check if it's an error response (Invalid Request)
-        try
-        {
-            using var doc = JsonDocument.Parse(response.RawJson!);
-            if (doc.RootElement.TryGetProperty("error", out _))
-            {
-                return new RuleResult { IsCompliant = true, ScoreImpact = 0 };
-            }
-        }
-        catch
-        {
-            // JSON parsing failed, which is technically a pass for "not processing it as valid"
         }
 
         return new RuleResult 
         { 
             IsCompliant = false, 
-            FailureReason = "Server accepted case-insensitive JSON-RPC members",
+            FailureReason = "Server did not reject case-insensitive JSON-RPC members with an invalid-request response",
             Severity = ViolationSeverity.Low,
             ScoreImpact = 5.0
         };

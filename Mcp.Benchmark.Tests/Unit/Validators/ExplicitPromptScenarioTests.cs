@@ -171,7 +171,7 @@ public sealed class ExplicitPromptScenarioTests
     }
 
     [Theory]
-    [InlineData(false, TestStatus.Error)]
+    [InlineData(false, TestStatus.Inconclusive)]
     [InlineData(true, TestStatus.Inconclusive)]
     public async Task CompletedPrompt_WithoutUsableSchema_ShouldNotEarnCreditOrBlameTarget(bool processingFailure, TestStatus expected)
     {
@@ -202,6 +202,7 @@ public sealed class ExplicitPromptScenarioTests
 
         result.Status.Should().Be(expected);
         result.PromptResults.Should().ContainSingle().Which.ExecutionSuccessful.Should().BeFalse();
+        result.PromptResults.Single().Status.Should().Be(expected);
         result.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.PromptGetResultInvalid);
         JsonSerializer.Serialize(result).Should().NotContain("private-schema-canary");
     }

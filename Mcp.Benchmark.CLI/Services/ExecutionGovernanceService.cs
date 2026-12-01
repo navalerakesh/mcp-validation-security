@@ -59,8 +59,10 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
         var executionPolicy = configuration.Execution ??= new ExecutionPolicy();
         var validation = configuration.Validation ??= new ValidationConfig();
         var categories = validation.Categories ??= new ValidationScenarios();
+        configuration.TestExecution ??= new TestExecutionConfig();
         try
         {
+            ValidationReliability.ValidateRetrySettings(configuration.TestExecution.RetryAttempts, configuration.TestExecution.RetryDelayMs);
             InvocationSelection.Capture(categories.ToolTesting.SpecificTools);
             InvocationSelection.Capture(categories.PromptTesting.SpecificPrompts);
             InvocationSelection.Capture(categories.ResourceTesting.SpecificResources);
@@ -512,7 +514,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             checks.Add("security-testing");
         }
 
-        if (categories.PerformanceTesting.TestConcurrentRequests || categories.PerformanceTesting.TestResponseTimes || categories.PerformanceTesting.TestThroughput)
+        if (categories.PerformanceTesting.HasCatalogWork)
         {
             checks.Add("performance-testing");
         }

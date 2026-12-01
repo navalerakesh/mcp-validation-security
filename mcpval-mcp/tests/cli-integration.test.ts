@@ -319,7 +319,8 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     assert.match(JSON.stringify(envelope.contentTrust), /untrusted-target-derived/);
     const result = record(envelope.result);
     assert.equal(result.documentType, "mcpval.assurance-result");
-    assert.equal(result.documentSchemaVersion, "3.8.0");
+    assert.equal(result.documentSchemaVersion, "3.9.0");
+    assert.match(String(record(result.run).assessmentScopeSha256), /^[a-f0-9]{64}$/);
     assert.equal(record(result.run).executionMode, "safe");
     assert.equal(record(result.serverConfig).protocolEra, "legacy");
     const tools = record(record(result.measurements).toolValidation);

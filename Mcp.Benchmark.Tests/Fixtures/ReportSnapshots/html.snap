@@ -347,7 +347,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <div><dt><span>Policy disposition</span></dt><dd>Failed</dd></div>
           <div><dt><span>Certificate</span></dt><dd>Eligibility: Ineligible; issuance is not established by this report</dd></div>
         </dl></div><dl class="assessment-facts decision-context">
-          <div><dt><span>Profile and revision</span></dt><dd>provider / 2026-11-05.1</dd></div>
+          <div><dt><span>Profile and revision</span></dt><dd>provider / 2026-12-01.1</dd></div>
           <div><dt><span>Execution scope</span></dt><dd>Safe</dd></div>
           <div><dt><span>Transport</span></dt><dd>http</dd></div>
           <div><dt><span>Negotiated protocol</span></dt><dd>2025-11-25</dd></div>
@@ -449,7 +449,7 @@ button:disabled { color: var(--muted); cursor: default; }
                   </div>
                   <div class="ledger-body">
                     <p class="ledger-copy">One tool response omitted the outer result object.</p>
-                    <div class="ledger-links"><strong>Evidence:</strong> No evidence reference recorded</div>
+                    <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> tools/call</div>
                     <div class="ledger-links"><strong>Rule:</strong> <code>MCP.TOOL.CALL.RESULT_OBJECT_MISSING</code></div>
                     <div class="summary-grid decision-fact-grid">
@@ -457,6 +457,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">High</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Should</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.TOOL.CALL.RESULT_OBJECT_MISSING</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">Medium</div></div>
                     </div>
@@ -474,7 +475,7 @@ button:disabled { color: var(--muted); cursor: default; }
                   </div>
                   <div class="ledger-body">
                     <p class="ledger-copy">Server ignored the requested MCP protocol version.</p>
-                    <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
+                    <div class="ledger-links"><strong>Evidence:</strong> 2 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> Initialization</div>
                     <div class="ledger-links"><strong>Rule:</strong> <code>MCP.INIT.VERSION_NEGOTIATION</code></div>
                     <div class="ledger-links"><strong>Specification:</strong> <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></div>
@@ -483,7 +484,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">High</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Must</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">protocol/MCP.INIT.VERSION_NEGOTIATION</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1, protocol/MCP.INIT.VERSION_NEGOTIATION</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Remediation</div><div class="summary-card__value">Echo the negotiated protocol version in initialize.result.</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.INIT.VERSION_NEGOTIATION</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">High</div></div>
@@ -502,7 +503,7 @@ button:disabled { color: var(--muted); cursor: default; }
                   </div>
                   <div class="ledger-body">
                     <p class="ledger-copy">Server reflected untrusted prompt content without sanitization.</p>
-                    <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
+                    <div class="ledger-links"><strong>Evidence:</strong> 2 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> prompt:get</div>
                     <div class="ledger-links"><strong>Rule:</strong> <code>MCP.SECURITY.PROMPT_INJECTION</code></div>
                     <div class="summary-grid decision-fact-grid">
@@ -510,11 +511,11 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">High</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">SecurityControl</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">probe-prompt-get-reflection-200</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">probe-prompt-get-reflection-200, security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Remediation</div><div class="summary-card__value">Sanitize and label untrusted content before returning it.</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">exploitable</div><div class="summary-card__value">True</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.SECURITY.PROMPT_INJECTION</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">Critical</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">exploitable</div><div class="summary-card__value">True</div></div>
                     </div>
                   </div>
                 </article>
@@ -530,7 +531,7 @@ button:disabled { color: var(--muted); cursor: default; }
                   </div>
                   <div class="ledger-body">
                     <p class="ledger-copy">Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
-                    <div class="ledger-links"><strong>Evidence:</strong> No evidence reference recorded</div>
+                    <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> delete_repo</div>
                     <div class="ledger-links"><strong>Rule:</strong> <code>MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING</code></div>
                     <div class="summary-grid decision-fact-grid">
@@ -538,6 +539,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">Medium</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Policy</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">High</div></div>
                     </div>
@@ -545,7 +547,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 </article>
                 <article class="ledger-entry ledger-entry--warning">
                   <div class="ledger-rail">
-                    <div class="ledger-title">coverage:prompt-surface:prompts-list</div>
+                    <div class="ledger-title">coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d</div>
                     <div class="ledger-subtle">CoreProtocol</div>
                     <div class="ledger-chip-row">
                       <span class="tone-chip tone-warning">Incomplete</span>
@@ -557,13 +559,13 @@ button:disabled { color: var(--muted); cursor: default; }
                     <p class="ledger-copy">Server does not advertise prompts capability.</p>
                     <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> prompts/list</div>
-                    <div class="ledger-links"><strong>Rule:</strong> <code>coverage:prompt-surface:prompts-list</code></div>
+                    <div class="ledger-links"><strong>Rule:</strong> <code>coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d</code></div>
                     <div class="summary-grid decision-fact-grid">
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Affected Components</div><div class="summary-card__value">prompts/list</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">None</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Policy</div></div>
-                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">coverage:prompt-surface:prompts-list:Skipped</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f</div></div>
                     </div>
                   </div>
                 </article>
@@ -579,7 +581,7 @@ button:disabled { color: var(--muted); cursor: default; }
                   </div>
                   <div class="ledger-body">
                     <p class="ledger-copy">Tool &#39;delete_repo&#39; has parameters without descriptions.</p>
-                    <div class="ledger-links"><strong>Evidence:</strong> No evidence reference recorded</div>
+                    <div class="ledger-links"><strong>Evidence:</strong> 1 evidence reference(s)</div>
                     <div class="ledger-links"><strong>Components:</strong> delete_repo</div>
                     <div class="ledger-links"><strong>Rule:</strong> <code>AI.TOOL.SCHEMA.PARAMETER_DESCRIPTION_MISSING</code></div>
                     <div class="summary-grid decision-fact-grid">
@@ -587,6 +589,7 @@ button:disabled { color: var(--muted); cursor: default; }
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Claim Count</div><div class="summary-card__value">1</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Confidence</div><div class="summary-card__value">Medium</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Requirement</div><div class="summary-card__value">Policy</div></div>
+                <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">Evidence IDs</div><div class="summary-card__value">structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">ruleId</div><div class="summary-card__value">AI.TOOL.SCHEMA.PARAMETER_DESCRIPTION_MISSING</div></div>
                 <div class="summary-card summary-card--decision-fact"><div class="summary-card__label">severity</div><div class="summary-card__value">Medium</div></div>
                     </div>
@@ -674,11 +677,11 @@ button:disabled { color: var(--muted); cursor: default; }
 <p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>Initialization</code> · <strong>Evidence:</strong> [Spec] <code>MCP.INIT.VERSION_NEGOTIATION</code> · <strong>Severity:</strong> High</div>
                     <div class="ledger-links"><strong>Specification:</strong> <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a">Domain evidence: Initialization</a> · <a href="#claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a">Exact claim</a></p>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Domain evidence: Initialization</a> · <a href="#claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Exact claim</a></p>
               </div>
             </li>
-            <li class="action-row" id="action-72954eca884f690bb84c30a97bf4bc1fdae53c60788af83bf4767a5836b2b051" data-action-kind="Review evidence">
+            <li class="action-row" id="action-1ffd692c9e4c654022b3967bd87f1e55950073ed522cd2fc00a889e2bd36134f" data-action-kind="Review evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 1</div>
                 <div class="action-category">Bootstrap &amp; Protocol Version · Review evidence</div>
@@ -687,11 +690,11 @@ button:disabled { color: var(--muted); cursor: default; }
 <h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>One tool response omitted the outer result object.</p>
 <p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>tools/call</code> · <strong>Evidence:</strong> [Spec] <code>MCP.TOOL.CALL.RESULT_OBJECT_MISSING</code> · <strong>Severity:</strong> Medium</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f">Domain evidence: tools/call</a> · <a href="#claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f">Exact claim</a></p>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Domain evidence: tools/call</a> · <a href="#claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Exact claim</a></p>
               </div>
             </li>
-            <li class="action-row" id="action-fd799fcd98789453f8e4b98140897a25ca252c537c92652c38bd2c5eb06bf97b" data-action-kind="Collect evidence">
+            <li class="action-row" id="action-ba1bd7cc1dbcece36785ec7eeab14242aa9bb445cb3c011f07b755f648e35288" data-action-kind="Collect evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 1</div>
                 <div class="action-category">Bootstrap &amp; Protocol Version · Collect evidence</div>
@@ -699,12 +702,12 @@ button:disabled { color: var(--muted); cursor: default; }
               <div class="ledger-body">
 <h3 class="action-title">Collect the missing admitted evidence; absence is not proof of a server defect.</h3><p>Server does not advertise prompts capability.</p>
 <p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
-                    <div class="ledger-links"><strong>Component:</strong> <code>prompts/list</code> · <strong>Evidence:</strong> [Guideline] <code>coverage:prompt-surface:prompts-list</code> · <strong>Severity:</strong> Not recorded</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40">Domain evidence: prompts/list</a> · <a href="#claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40">Exact claim</a></p>
+                    <div class="ledger-links"><strong>Component:</strong> <code>prompts/list</code> · <strong>Evidence:</strong> [Guideline] <code>coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d</code> · <strong>Severity:</strong> Not recorded</div>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Domain evidence: prompts/list</a> · <a href="#claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Exact claim</a></p>
               </div>
             </li>
-            <li class="action-row" id="action-6c37dba3eb02f5f84efbb408a36ed90c7f8a95c7bfb772ff5a7242f4755d703d" data-action-kind="Review evidence">
+            <li class="action-row" id="action-56cfd0b0a0034d827e6affd9510850a4fbc09a94c2fb77fec7cc21c8c8a957aa" data-action-kind="Review evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 3</div>
                 <div class="action-category">Advertised Capabilities · Review evidence</div>
@@ -713,8 +716,8 @@ button:disabled { color: var(--muted); cursor: default; }
 <h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
 <p class="ledger-copy"><strong>Why this matters:</strong> Align the recorded capability contracts and client expectations; preserve the distinction between discovery and execution.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>delete_repo</code> · <strong>Evidence:</strong> [Guideline] <code>MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING</code> · <strong>Severity:</strong> High</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445">Domain evidence: delete_repo</a> · <a href="#claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445">Exact claim</a></p>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Domain evidence: delete_repo</a> · <a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Exact claim</a></p>
               </div>
             </li>
             <li class="action-row" id="action-e038b2cc80f09c7365a5f233855fd9de6e3d1ff0abe4e20e8c51a7769773a1cf" data-action-kind="Remediation">
@@ -726,11 +729,11 @@ button:disabled { color: var(--muted); cursor: default; }
 <h3 class="action-title">Sanitize and label untrusted content before returning it.</h3><p>Server reflected untrusted prompt content without sanitization.</p>
 <p class="ledger-copy"><strong>Why this matters:</strong> Review advisory safety findings and measured operational evidence within their declared scope.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>prompt:get</code> · <strong>Evidence:</strong> [Heuristic] <code>MCP.SECURITY.PROMPT_INJECTION</code> · <strong>Severity:</strong> Critical</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd">Domain evidence: prompt:get</a> · <a href="#claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd">Exact claim</a></p>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Domain evidence: prompt:get</a> · <a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Exact claim</a></p>
               </div>
             </li>
-            <li class="action-row" id="action-cef014a6aef5791c3de8cb53d849d1ce4a2761983ba00dcedd40c1a3b3841861" data-action-kind="Review evidence">
+            <li class="action-row" id="action-6659fbd1368285b47c78dd28e943a417744a79e916da0ee8c7c55f1348993e3b" data-action-kind="Review evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 4</div>
                 <div class="action-category">AI Safety, Security, And Performance · Review evidence</div>
@@ -739,8 +742,8 @@ button:disabled { color: var(--muted); cursor: default; }
 <h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>Tool &#39;delete_repo&#39; has parameters without descriptions.</p>
 <p class="ledger-copy"><strong>Why this matters:</strong> Review advisory safety findings and measured operational evidence within their declared scope.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>delete_repo</code> · <strong>Evidence:</strong> [Heuristic] <code>AI.TOOL.SCHEMA.PARAMETER_DESCRIPTION_MISSING</code> · <strong>Severity:</strong> Medium</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2">Domain evidence: delete_repo</a> · <a href="#claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2">Exact claim</a></p>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f">Domain evidence: delete_repo</a> · <a href="#claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f">Exact claim</a></p>
               </div>
             </li>
           </ol>
@@ -752,28 +755,28 @@ button:disabled { color: var(--muted); cursor: default; }
 <div class="report-controls" hidden><button type="button" id="expand-evidence">Expand evidence sections</button><button type="button" id="collapse-evidence">Collapse evidence sections</button></div>
 <details class="assessment-reference disclosure-group" id="domain-CoreProtocol"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Core Protocol — 7 recorded claims<span class="disclosure-outcomes">4 satisfied &#183; 1 violated &#183; 1 incomplete &#183; 1 review required</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
 <table class="data-table"><caption>Core Protocol evidence index: 7 recorded claims</caption><thead><tr><th scope="col">Component</th><th scope="col">Outcome and authority</th><th scope="col">Exact record</th></tr></thead><tbody>
-<tr id="domain-claim-77367faa3ba63895bb9a0478cc1a37a8f2f315b3677da1d7b148b277571d95e4"><th scope="row">github-copilot-cli,github-copilot-cloud-agent</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-77367faa3ba63895bb9a0478cc1a37a8f2f315b3677da1d7b148b277571d95e4" aria-label="Claim coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent">Exact claim</a></td></tr>
-<tr id="domain-claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40"><th scope="row">prompts/list</th><td>Incomplete<br>ProviderPolicy</td><td><a href="#claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40" aria-label="Claim coverage:prompt-surface:prompts-list">Exact claim</a></td></tr>
-<tr id="domain-claim-d3729d2810e2edbdbb06e41ed0af80dd1c89cc536a73c34dea6797309a59d079"><th scope="row">json-rpc</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-d3729d2810e2edbdbb06e41ed0af80dd1c89cc536a73c34dea6797309a59d079" aria-label="Claim coverage:protocol-core:json-rpc">Exact claim</a></td></tr>
-<tr id="domain-claim-8001d250277130786f2545e366480f98a6313873e8b61c9d3ded5409d2dad5f1"><th scope="row">tool-catalog-smoke</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-8001d250277130786f2545e366480f98a6313873e8b61c9d3ded5409d2dad5f1" aria-label="Claim coverage:tool-surface:tool-catalog-smoke">Exact claim</a></td></tr>
-<tr id="domain-claim-73d46a28d1969b053d8b4c84ba35b6320ebd72b9d5a0c0cd4afa6432d5d6e07c"><th scope="row">tools/list</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-73d46a28d1969b053d8b4c84ba35b6320ebd72b9d5a0c0cd4afa6432d5d6e07c" aria-label="Claim coverage:tool-surface:tools-list">Exact claim</a></td></tr>
-<tr id="domain-claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f"><th scope="row">tools/call</th><td>Review required<br>OfficialSpecification</td><td><a href="#claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f" aria-label="Claim finding:mcp-tool-call-result-object-missing:tools-call">Exact claim</a></td></tr>
-<tr id="domain-claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a"><th scope="row">Initialization</th><td>Violated<br>OfficialSpecification</td><td><a href="#claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a" aria-label="Claim protocol:mcp-init-version-negotiation">Exact claim</a></td></tr>
+<tr id="domain-claim-26e8f08b0035a42971a202da736349096bf90cac13fa5451962c6c1483330f2b"><th scope="row">json-rpc</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-26e8f08b0035a42971a202da736349096bf90cac13fa5451962c6c1483330f2b" aria-label="Claim coverage:v2:2bcc5fb659cc62f53a805f7a3b23a7cae85abd57425667d579f808868de955e2">Exact claim</a></td></tr>
+<tr id="domain-claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c"><th scope="row">prompts/list</th><td>Incomplete<br>ProviderPolicy</td><td><a href="#claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c" aria-label="Claim coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d">Exact claim</a></td></tr>
+<tr id="domain-claim-a70472a7204cc2787a5c8df7ca42a43139fe1d87236276e8c42b8a7e831da659"><th scope="row">tool-catalog-smoke</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-a70472a7204cc2787a5c8df7ca42a43139fe1d87236276e8c42b8a7e831da659" aria-label="Claim coverage:v2:ade3b4520b3973deba8634155a6e0b576ca984db36fb6b0a923fd23d81e276be">Exact claim</a></td></tr>
+<tr id="domain-claim-9a75378113fa6d6a745d2a35149277b0877804e4f034e5bb241fd9236e787fbb"><th scope="row">github-copilot-cli,github-copilot-cloud-agent</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-9a75378113fa6d6a745d2a35149277b0877804e4f034e5bb241fd9236e787fbb" aria-label="Claim coverage:v2:c1e627a6bb80580032dac855fb94ac7f5907790a83b4e6f2d2222292726e6505">Exact claim</a></td></tr>
+<tr id="domain-claim-65646ee28b0fab50d65c433c34438dd28dc4ca81f0db9809b8c955043308707c"><th scope="row">tools/list</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-65646ee28b0fab50d65c433c34438dd28dc4ca81f0db9809b8c955043308707c" aria-label="Claim coverage:v2:e95d4d73393840a7f57871cb0e4d1209b383736cdb0d62faf6c62343c8ce803a">Exact claim</a></td></tr>
+<tr id="domain-claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7"><th scope="row">tools/call</th><td>Review required<br>OfficialSpecification</td><td><a href="#claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7" aria-label="Claim finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61">Exact claim</a></td></tr>
+<tr id="domain-claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547"><th scope="row">Initialization</th><td>Violated<br>OfficialSpecification</td><td><a href="#claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547" aria-label="Claim protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752">Exact claim</a></td></tr>
 </tbody></table></details>
 <details class="assessment-reference disclosure-group" id="domain-CapabilityContract"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Capability Contract — 2 recorded claims<span class="disclosure-outcomes">2 review required</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
 <table class="data-table"><caption>Capability Contract evidence index: 2 recorded claims</caption><thead><tr><th scope="col">Component</th><th scope="col">Outcome and authority</th><th scope="col">Exact record</th></tr></thead><tbody>
-<tr id="domain-claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2"><th scope="row">delete_repo</th><td>Review required<br>Heuristic</td><td><a href="#claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2" aria-label="Claim finding:ai-tool-schema-parameter-description-missing:delete-repo">Exact claim</a></td></tr>
-<tr id="domain-claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445"><th scope="row">delete_repo</th><td>Review required<br>ProviderPolicy</td><td><a href="#claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445" aria-label="Claim finding:mcp-guideline-tool-destructive-hint-missing:delete-repo">Exact claim</a></td></tr>
+<tr id="domain-claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f"><th scope="row">delete_repo</th><td>Review required<br>Heuristic</td><td><a href="#claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f" aria-label="Claim finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274">Exact claim</a></td></tr>
+<tr id="domain-claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e"><th scope="row">delete_repo</th><td>Review required<br>ProviderPolicy</td><td><a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e" aria-label="Claim finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014">Exact claim</a></td></tr>
 </tbody></table></details>
 <details class="assessment-reference disclosure-group" id="domain-Security"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Security — 2 recorded claims<span class="disclosure-outcomes">1 satisfied &#183; 1 violated</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
 <table class="data-table"><caption>Security evidence index: 2 recorded claims</caption><thead><tr><th scope="col">Component</th><th scope="col">Outcome and authority</th><th scope="col">Exact record</th></tr></thead><tbody>
-<tr id="domain-claim-44e61bfd9be12c70606bb0dd25efe36495eafcaf1fbe7cf9523f41b39e80f5a1"><th scope="row">security-authentication-challenge</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-44e61bfd9be12c70606bb0dd25efe36495eafcaf1fbe7cf9523f41b39e80f5a1" aria-label="Claim coverage:security-boundaries:security-authentication-challenge">Exact claim</a></td></tr>
-<tr id="domain-claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd"><th scope="row">prompt:get</th><td>Violated<br>DeterministicSecurity</td><td><a href="#claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd" aria-label="Claim vulnerability:mcp-security-prompt-injection:prompt-get">Exact claim</a></td></tr>
+<tr id="domain-claim-0be749c9b8febcfb610635aae96834d884a9842884042f792a20ba104da3cd6e"><th scope="row">security-authentication-challenge</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-0be749c9b8febcfb610635aae96834d884a9842884042f792a20ba104da3cd6e" aria-label="Claim coverage:v2:5dc96d243dc18c791201e2e002a517b9a9573074bf055f0a5529698c91987a0f">Exact claim</a></td></tr>
+<tr id="domain-claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c"><th scope="row">prompt:get</th><td>Violated<br>DeterministicSecurity</td><td><a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c" aria-label="Claim vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201">Exact claim</a></td></tr>
 </tbody></table></details>
 <details class="assessment-reference disclosure-group" id="domain-Operations"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Operations — 2 recorded claims<span class="disclosure-outcomes">2 satisfied</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
 <table class="data-table"><caption>Operations evidence index: 2 recorded claims</caption><thead><tr><th scope="col">Component</th><th scope="col">Outcome and authority</th><th scope="col">Exact record</th></tr></thead><tbody>
-<tr id="domain-claim-c5b934f31c1e821dde9a515acb288ec2be556ab62ed06793e60d3c16808576ae"><th scope="row">error-handling</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-c5b934f31c1e821dde9a515acb288ec2be556ab62ed06793e60d3c16808576ae" aria-label="Claim coverage:error-handling:error-handling">Exact claim</a></td></tr>
-<tr id="domain-claim-e973727e1443ce592b51b0042be4df0280f72b033103bc95c23126facea88896"><th scope="row">error-handling-matrix</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-e973727e1443ce592b51b0042be4df0280f72b033103bc95c23126facea88896" aria-label="Claim coverage:error-handling:error-handling-matrix">Exact claim</a></td></tr>
+<tr id="domain-claim-780427667bd0fa7f1478d927f22233e20f5f4a0f75901e61e250ea625a3bba5e"><th scope="row">error-handling-matrix</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-780427667bd0fa7f1478d927f22233e20f5f4a0f75901e61e250ea625a3bba5e" aria-label="Claim coverage:v2:7b2eb451838a15d0752af36162293316132d513b7f572cef45afb4dc485165c2">Exact claim</a></td></tr>
+<tr id="domain-claim-1ece60a81645c669d8dedad31d10b295c218e08c94f3209fb108ab7e905e5cfb"><th scope="row">error-handling</th><td>Satisfied<br>ProviderPolicy</td><td><a href="#claim-1ece60a81645c669d8dedad31d10b295c218e08c94f3209fb108ab7e905e5cfb" aria-label="Claim coverage:v2:a18e4ddfb5de9c1ec350f620c9ffc7cb5cfdedb83449187819b214b6acda64e8">Exact claim</a></td></tr>
 </tbody></table></details>
 
             <div class="scope-rail" aria-label="Configured scope">
@@ -1368,8 +1371,8 @@ button:disabled { color: var(--muted); cursor: default; }
             </div>
 
       <p>Short run reference: <code>e2a02c699e24</code>. Canonical JSON and the audit manifest remain the machine record; HTML does not rerun validation.</p>
-      <p>Profile revision: <code>2026-11-05.1</code>. Source revisions, authority and evidence references appear with each claim.</p>
-      <dl class="assessment-facts"><div><dt>Result schema</dt><dd>3.8.0</dd></div><div><dt>Assurance contract</dt><dd>2.0.0</dd></div>
+      <p>Profile revision: <code>2026-12-01.1</code>. Source revisions, authority and evidence references appear with each claim.</p>
+      <dl class="assessment-facts"><div><dt>Result schema</dt><dd>3.9.0</dd></div><div><dt>Assurance contract</dt><dd>2.0.0</dd></div>
 </dl>
       </details></section>
 <section class="assessment-section" id="report-glossary"><details class="report-section" open><summary class="section-summary"><span class="disclosure-chevron" aria-hidden="true"></span><h2 class="disclosure-label" id="report-glossary-title">Terms and abbreviations</h2><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
@@ -1409,140 +1412,140 @@ button:disabled { color: var(--muted); cursor: default; }
           <button type="button" id="claim-filter-reset">Reset filters</button><span id="claim-filter-status" role="status" aria-live="polite" aria-atomic="true"></span>
         </div><p id="claim-filter-empty" hidden>No claims match the current filters.</p>
         <p class="print-claims-scope">Print scope: all 13 recorded claims.</p>
-        <article class="assessment-claim" id="claim-77367faa3ba63895bb9a0478cc1a37a8f2f315b3677da1d7b148b277571d95e4" data-claim-id="coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent" data-claim-outcome="Satisfied">
-          <h3>github-copilot-cli,github-copilot-cloud-agent</h3><p><code>coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent</code></p>
+        <article class="assessment-claim" id="claim-26e8f08b0035a42971a202da736349096bf90cac13fa5451962c6c1483330f2b" data-claim-id="coverage:v2:2bcc5fb659cc62f53a805f7a3b23a7cae85abd57425667d579f808868de955e2" data-claim-outcome="Satisfied">
+          <h3>json-rpc</h3><p><code>coverage:v2:2bcc5fb659cc62f53a805f7a3b23a7cae85abd57425667d579f808868de955e2</code></p>
           <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> Policy</p>
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent:Covered</code> (canonical reference; see the JSON evidence record)</li>
+<li><code>coverage:v2:76dde70ddde758e5c08fdc20087d5324e4570d248fae73a2240b5310018b5a4d</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-c5b934f31c1e821dde9a515acb288ec2be556ab62ed06793e60d3c16808576ae" data-claim-id="coverage:error-handling:error-handling" data-claim-outcome="Satisfied">
-          <h3>error-handling</h3><p><code>coverage:error-handling:error-handling</code></p>
-          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> OperationalObjective</p>
-          <p>Coverage outcome: Succeeded.</p>
-          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
-          <p><strong>Recorded correction:</strong> Not recorded.</p>
-          <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:error-handling:error-handling:Covered</code> (canonical reference; see the JSON evidence record)</li>
-          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
-        </article>
-        <article class="assessment-claim" id="claim-e973727e1443ce592b51b0042be4df0280f72b033103bc95c23126facea88896" data-claim-id="coverage:error-handling:error-handling-matrix" data-claim-outcome="Satisfied">
-          <h3>error-handling-matrix</h3><p><code>coverage:error-handling:error-handling-matrix</code></p>
-          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> OperationalObjective</p>
-          <p>Coverage outcome: Succeeded.</p>
-          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
-          <p><strong>Recorded correction:</strong> Not recorded.</p>
-          <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:error-handling:error-handling-matrix:Covered</code> (canonical reference; see the JSON evidence record)</li>
-          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
-        </article>
-        <article class="assessment-claim" id="claim-a1307e0820b0c1f9c2e88b2e987b7de1a9646701f6b4ce573713f467240ccd40" data-claim-id="coverage:prompt-surface:prompts-list" data-claim-outcome="Incomplete">
-          <h3>prompts/list</h3><p><code>coverage:prompt-surface:prompts-list</code></p>
-          <p><strong>Outcome:</strong> Incomplete · <strong>Requirement:</strong> Policy</p>
-          <p>Server does not advertise prompts capability.</p>
-          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
-          <p><strong>Recorded correction:</strong> Not recorded.</p>
-          <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:prompt-surface:prompts-list:Skipped</code> (canonical reference; see the JSON evidence record)</li>
-          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
-        </article>
-        <article class="assessment-claim" id="claim-d3729d2810e2edbdbb06e41ed0af80dd1c89cc536a73c34dea6797309a59d079" data-claim-id="coverage:protocol-core:json-rpc" data-claim-outcome="Satisfied">
-          <h3>json-rpc</h3><p><code>coverage:protocol-core:json-rpc</code></p>
-          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> Policy</p>
-          <p>Coverage outcome: Succeeded.</p>
-          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
-          <p><strong>Recorded correction:</strong> Not recorded.</p>
-          <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:protocol-core:json-rpc:Covered</code> (canonical reference; see the JSON evidence record)</li>
-          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
-        </article>
-        <article class="assessment-claim" id="claim-44e61bfd9be12c70606bb0dd25efe36495eafcaf1fbe7cf9523f41b39e80f5a1" data-claim-id="coverage:security-boundaries:security-authentication-challenge" data-claim-outcome="Satisfied">
-          <h3>security-authentication-challenge</h3><p><code>coverage:security-boundaries:security-authentication-challenge</code></p>
+        <article class="assessment-claim" id="claim-0be749c9b8febcfb610635aae96834d884a9842884042f792a20ba104da3cd6e" data-claim-id="coverage:v2:5dc96d243dc18c791201e2e002a517b9a9573074bf055f0a5529698c91987a0f" data-claim-outcome="Satisfied">
+          <h3>security-authentication-challenge</h3><p><code>coverage:v2:5dc96d243dc18c791201e2e002a517b9a9573074bf055f0a5529698c91987a0f</code></p>
           <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> SecurityControl</p>
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:security-boundaries:security-authentication-challenge:Covered</code> (canonical reference; see the JSON evidence record)</li>
+<li><code>coverage:v2:dc297ca88e0ac9e5e50fe105ba2c23e42f318091a645369f9ac3d9670fe0ea3a</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-8001d250277130786f2545e366480f98a6313873e8b61c9d3ded5409d2dad5f1" data-claim-id="coverage:tool-surface:tool-catalog-smoke" data-claim-outcome="Satisfied">
-          <h3>tool-catalog-smoke</h3><p><code>coverage:tool-surface:tool-catalog-smoke</code></p>
+        <article class="assessment-claim" id="claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c" data-claim-id="coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d" data-claim-outcome="Incomplete">
+          <h3>prompts/list</h3><p><code>coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d</code></p>
+          <p><strong>Outcome:</strong> Incomplete · <strong>Requirement:</strong> Policy</p>
+          <p>Server does not advertise prompts capability.</p>
+          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
+          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Recorded correction:</strong> Not recorded.</p>
+          <p><strong>Evidence references:</strong></p><ul>
+<li><code>coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f</code> (canonical reference; see the JSON evidence record)</li>
+          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
+        </article>
+        <article class="assessment-claim" id="claim-780427667bd0fa7f1478d927f22233e20f5f4a0f75901e61e250ea625a3bba5e" data-claim-id="coverage:v2:7b2eb451838a15d0752af36162293316132d513b7f572cef45afb4dc485165c2" data-claim-outcome="Satisfied">
+          <h3>error-handling-matrix</h3><p><code>coverage:v2:7b2eb451838a15d0752af36162293316132d513b7f572cef45afb4dc485165c2</code></p>
+          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> OperationalObjective</p>
+          <p>Coverage outcome: Succeeded.</p>
+          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
+          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Recorded correction:</strong> Not recorded.</p>
+          <p><strong>Evidence references:</strong></p><ul>
+<li><code>coverage:v2:1c6ae1560e6d15e704a6d74575a0188e7afd518e0a8674ed524ffde5b24c3ef0</code> (canonical reference; see the JSON evidence record)</li>
+          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
+        </article>
+        <article class="assessment-claim" id="claim-1ece60a81645c669d8dedad31d10b295c218e08c94f3209fb108ab7e905e5cfb" data-claim-id="coverage:v2:a18e4ddfb5de9c1ec350f620c9ffc7cb5cfdedb83449187819b214b6acda64e8" data-claim-outcome="Satisfied">
+          <h3>error-handling</h3><p><code>coverage:v2:a18e4ddfb5de9c1ec350f620c9ffc7cb5cfdedb83449187819b214b6acda64e8</code></p>
+          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> OperationalObjective</p>
+          <p>Coverage outcome: Succeeded.</p>
+          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
+          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Recorded correction:</strong> Not recorded.</p>
+          <p><strong>Evidence references:</strong></p><ul>
+<li><code>coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba258e99</code> (canonical reference; see the JSON evidence record)</li>
+          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
+        </article>
+        <article class="assessment-claim" id="claim-a70472a7204cc2787a5c8df7ca42a43139fe1d87236276e8c42b8a7e831da659" data-claim-id="coverage:v2:ade3b4520b3973deba8634155a6e0b576ca984db36fb6b0a923fd23d81e276be" data-claim-outcome="Satisfied">
+          <h3>tool-catalog-smoke</h3><p><code>coverage:v2:ade3b4520b3973deba8634155a6e0b576ca984db36fb6b0a923fd23d81e276be</code></p>
           <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> Policy</p>
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:tool-surface:tool-catalog-smoke:Covered</code> (canonical reference; see the JSON evidence record)</li>
+<li><code>coverage:v2:e60ff12eafdb2ab82cf838b3a9ca1a13d28573cc4d76fb10bf1f3f537060061c</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-73d46a28d1969b053d8b4c84ba35b6320ebd72b9d5a0c0cd4afa6432d5d6e07c" data-claim-id="coverage:tool-surface:tools-list" data-claim-outcome="Satisfied">
-          <h3>tools/list</h3><p><code>coverage:tool-surface:tools-list</code></p>
+        <article class="assessment-claim" id="claim-9a75378113fa6d6a745d2a35149277b0877804e4f034e5bb241fd9236e787fbb" data-claim-id="coverage:v2:c1e627a6bb80580032dac855fb94ac7f5907790a83b4e6f2d2222292726e6505" data-claim-outcome="Satisfied">
+          <h3>github-copilot-cli,github-copilot-cloud-agent</h3><p><code>coverage:v2:c1e627a6bb80580032dac855fb94ac7f5907790a83b4e6f2d2222292726e6505</code></p>
           <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> Policy</p>
           <p>Coverage outcome: Succeeded.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
-          <p><strong>Source revision:</strong> 2026-11-05.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li><code>coverage:tool-surface:tools-list:Covered</code> (canonical reference; see the JSON evidence record)</li>
+<li><code>coverage:v2:2b1b2bc7338880c84ef2c3125054398b4f3aad16e3dd731297ddeb4f1b5e6ceb</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-d1880d01df8e0d8df9f55056f5c65e627a8af173065b0a1c01d658982382edb2" data-claim-id="finding:ai-tool-schema-parameter-description-missing:delete-repo" data-claim-outcome="ReviewRequired">
-          <h3>delete_repo</h3><p><code>finding:ai-tool-schema-parameter-description-missing:delete-repo</code></p>
+        <article class="assessment-claim" id="claim-65646ee28b0fab50d65c433c34438dd28dc4ca81f0db9809b8c955043308707c" data-claim-id="coverage:v2:e95d4d73393840a7f57871cb0e4d1209b383736cdb0d62faf6c62343c8ce803a" data-claim-outcome="Satisfied">
+          <h3>tools/list</h3><p><code>coverage:v2:e95d4d73393840a7f57871cb0e4d1209b383736cdb0d62faf6c62343c8ce803a</code></p>
+          <p><strong>Outcome:</strong> Satisfied · <strong>Requirement:</strong> Policy</p>
+          <p>Coverage outcome: Succeeded.</p>
+          <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
+          <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> None</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
+          <p><strong>Recorded correction:</strong> Not recorded.</p>
+          <p><strong>Evidence references:</strong></p><ul>
+<li><code>coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3be3a07</code> (canonical reference; see the JSON evidence record)</li>
+          </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
+        </article>
+        <article class="assessment-claim" id="claim-b3dba565eddded330ae91ac3c94af10c8102548f683f8185e9cb4694ec51687f" data-claim-id="finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274" data-claim-outcome="ReviewRequired">
+          <h3>delete_repo</h3><p><code>finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274</code></p>
           <p><strong>Outcome:</strong> Review required · <strong>Requirement:</strong> Policy</p>
           <p>Tool &#39;delete_repo&#39; has parameters without descriptions.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> Heuristic · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li>None recorded.</li>
+<li><code>structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-28f425f687d900d512f71682c70a8a50e3819148038f3768d4d0a8e59cca9445" data-claim-id="finding:mcp-guideline-tool-destructive-hint-missing:delete-repo" data-claim-outcome="ReviewRequired">
-          <h3>delete_repo</h3><p><code>finding:mcp-guideline-tool-destructive-hint-missing:delete-repo</code></p>
+        <article class="assessment-claim" id="claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e" data-claim-id="finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014" data-claim-outcome="ReviewRequired">
+          <h3>delete_repo</h3><p><code>finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014</code></p>
           <p><strong>Outcome:</strong> Review required · <strong>Requirement:</strong> Policy</p>
           <p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> ProviderPolicy · <strong>Recorded confidence:</strong> Medium</p>
-          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li>None recorded.</li>
+<li><code>structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-45503e4309bf98666de62ad574dc1e6612d4e7dd3c65a8376807df9a31b2a02f" data-claim-id="finding:mcp-tool-call-result-object-missing:tools-call" data-claim-outcome="ReviewRequired">
-          <h3>tools/call</h3><p><code>finding:mcp-tool-call-result-object-missing:tools-call</code></p>
+        <article class="assessment-claim" id="claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7" data-claim-id="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" data-claim-outcome="ReviewRequired">
+          <h3>tools/call</h3><p><code>finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61</code></p>
           <p><strong>Outcome:</strong> Review required · <strong>Requirement:</strong> Should</p>
           <p>One tool response omitted the outer result object.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> OfficialSpecification · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Not recorded.</p>
           <p><strong>Evidence references:</strong></p><ul>
-<li>None recorded.</li>
+<li><code>structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-25cb889136930b586b664b99a680a233e5f2cadfcf2e9bfd77d90213ccb0e41a" data-claim-id="protocol:mcp-init-version-negotiation" data-claim-outcome="Violated">
-          <h3>Initialization</h3><p><code>protocol:mcp-init-version-negotiation</code></p>
+        <article class="assessment-claim" id="claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547" data-claim-id="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" data-claim-outcome="Violated">
+          <h3>Initialization</h3><p><code>protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752</code></p>
           <p><strong>Outcome:</strong> Violated · <strong>Requirement:</strong> Must</p>
           <p>Server ignored the requested MCP protocol version.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
@@ -1550,19 +1553,21 @@ button:disabled { color: var(--muted); cursor: default; }
           <p><strong>Source revision:</strong> 2025-11-25 · <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></p>
           <p><strong>Recorded correction:</strong> Echo the negotiated protocol version in initialize.result.</p>
           <p><strong>Evidence references:</strong></p><ul>
+<li><code>protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1</code> (canonical reference; see the JSON evidence record)</li>
 <li><code>protocol/MCP.INIT.VERSION_NEGOTIATION</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
-        <article class="assessment-claim" id="claim-63830049494082045a8dc42beb26f764691723620b9c4f3ba831f69a01a727dd" data-claim-id="vulnerability:mcp-security-prompt-injection:prompt-get" data-claim-outcome="Violated">
-          <h3>prompt:get</h3><p><code>vulnerability:mcp-security-prompt-injection:prompt-get</code></p>
+        <article class="assessment-claim" id="claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c" data-claim-id="vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201" data-claim-outcome="Violated">
+          <h3>prompt:get</h3><p><code>vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201</code></p>
           <p><strong>Outcome:</strong> Violated · <strong>Requirement:</strong> SecurityControl</p>
           <p>Server reflected untrusted prompt content without sanitization.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> DeterministicSecurity · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-11-28.1 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-01.1 · —</p>
           <p><strong>Recorded correction:</strong> Sanitize and label untrusted content before returning it.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>probe-prompt-get-reflection-200</code> (canonical reference; see the JSON evidence record)</li>
+<li><code>security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f</code> (canonical reference; see the JSON evidence record)</li>
           </ul><p><a href="#method-and-provenance">Run method and provenance</a></p></details>
         </article>
       </details></details></section>

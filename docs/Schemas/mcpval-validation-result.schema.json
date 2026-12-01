@@ -15,7 +15,7 @@
   ],
   "properties": {
     "documentType": { "const": "mcpval.assurance-result" },
-    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.5.0", "3.6.0", "3.7.0", "3.8.0"] },
+    "documentSchemaVersion": { "enum": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.5.0", "3.6.0", "3.7.0", "3.8.0", "3.9.0"] },
     "startTime": { "type": "string", "format": "date-time", "pattern": "(Z|[+-][0-9]{2}:[0-9]{2})$" },
     "endTime": { "type": ["string", "null"], "format": "date-time", "pattern": "(Z|[+-][0-9]{2}:[0-9]{2})$" },
     "producer": {
@@ -41,6 +41,7 @@
         "sourceDocumentSchemaVersion": { "type": "string", "pattern": "^[23]\\.[0-9]+\\.[0-9]+$" },
         "targetIdentitySha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
         "executionPlanSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "assessmentScopeSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
         "executionMode": { "enum": ["safe", "standard", "elevated"] },
         "plannedChecks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "operationalMetrics": {
@@ -174,7 +175,7 @@
     "baselineComparison": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/baselineComparison" }] }
   },
   "allOf": [{
-    "if": { "properties": { "documentSchemaVersion": { "enum": ["2.3.0", "3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.5.0", "3.6.0", "3.7.0", "3.8.0"] } }, "required": ["documentSchemaVersion"] },
+    "if": { "properties": { "documentSchemaVersion": { "enum": ["2.3.0", "3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.5.0", "3.6.0", "3.7.0", "3.8.0", "3.9.0"] } }, "required": ["documentSchemaVersion"] },
     "then": { "required": ["startTime"] }
   }],
   "$defs": {
@@ -839,7 +840,10 @@
             "additionalProperties": false
           }
         },
-        "resolvedNonSuccessClaimIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+        "isComparable": { "type": "boolean" },
+        "incompatibilityReason": { "type": ["string", "null"] },
+        "resolvedNonSuccessClaimIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "notObservedClaimIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       },
       "additionalProperties": false
     },

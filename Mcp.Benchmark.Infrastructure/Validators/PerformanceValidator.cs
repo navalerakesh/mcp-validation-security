@@ -41,7 +41,14 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         config.ValidateSupportedWorkload();
         return await ExecuteValidationAsync<PerformanceTestResult>(serverConfig, "Load Testing", async (result, ct) =>
         {
-            var targetConcurrency = Math.Clamp(config.MaxConcurrentConnections, 1, 512);
+            if (!config.HasCatalogWork)
+            {
+                result.Status = TestStatus.Skipped;
+                result.MeasurementDisposition = PerformanceMeasurementDisposition.NotEvaluated;
+                result.Message = "Catalog measurements are disabled by configuration; no requests were sent.";
+                return result;
+            }
+            var targetConcurrency = config.TestConcurrentRequests ? Math.Clamp(config.MaxConcurrentConnections, 1, 512) : 1;
             var requestedDuration = config.LoadTestDurationSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
             var concurrentConnections = requestedDuration.HasValue
                 ? targetConcurrency

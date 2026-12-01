@@ -1283,8 +1283,8 @@ public class FixtureServerProcessIntegrationTests
         return new ResourceValidator(
             new Mock<ILogger<ResourceValidator>>().Object,
             client,
-            new Mock<ISchemaValidator>().Object,
-            new Mock<ISchemaRegistry>().Object,
+            new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(),
             contentSafetyAnalyzer.Object);
     }
 }

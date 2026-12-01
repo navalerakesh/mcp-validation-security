@@ -16,7 +16,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
     {
         Key = new ValidationDescriptorKey("scenario-pack/skills-preview"),
         Kind = ValidationPackKind.ScenarioPack,
-        Revision = new ValidationRevision("2026-11-28.1"),
+        Revision = new ValidationRevision("2026-12-01.1"),
         DisplayName = "MCP Skills Security Preview",
         Stability = ValidationStability.Preview,
         DocumentationUrl = McpExtensionCatalog.Skills.SpecificationUrl,
@@ -41,7 +41,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("skills-passive-catalog"),
-            Revision = new ValidationRevision("2026-11-28.1"),
+            Revision = new ValidationRevision("2026-12-01.1"),
             DisplayName = "Skills Passive Catalog Security",
             LayerKey = "extension/skills",
             Stability = ValidationStability.Preview,
@@ -159,7 +159,7 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("skills-authorized-content"),
-            Revision = new ValidationRevision("2026-11-28.1"),
+            Revision = new ValidationRevision("2026-12-01.1"),
             DisplayName = "Skills Authorized Content Security",
             LayerKey = "extension/skills",
             Stability = ValidationStability.Preview,
@@ -218,45 +218,26 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
             var analyses = new List<SkillContentAnalysis>();
             var selection = Mcp.Benchmark.Core.Services.InvocationSelection.Capture(
                 context.ValidationConfiguration.Validation.Categories.ResourceTesting.SpecificResources);
-            var blockedReads = 0;
+            var reads = new ExtensionResourceReadEvidence(Descriptor.LayerKey, Descriptor.Key.Value,
+                ValidationFindingRuleIds.SkillsContentReadInvalid, McpExtensionCatalog.Skills.SpecificationUrl);
             foreach (var entry in entries)
             {
                 if (!selection.Includes(entry.Uri))
                 {
-                    blockedReads++;
+                    reads.Excluded(entry.Uri);
                     continue;
                 }
-                try
+                var response = await reads.ReadAsync(httpClient, context.ServerConfig, entry.Uri, cancellationToken);
+                if (response != null)
                 {
-                    var response = await httpClient.CallAsync(
-                        context.ServerConfig.Endpoint!,
-                        McpSpecConstants.ResourceMethods.Read,
-                        new { uri = entry.Uri },
-                        context.ServerConfig.Authentication,
-                        cancellationToken);
-                    if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
-                    {
-                        blockedReads++;
-                        continue;
-                    }
-                    if (!response.IsSuccess || string.IsNullOrWhiteSpace(response.RawJson))
-                    {
-                        analyses.Add(FailedRead(entry.Uri));
-                        continue;
-                    }
-                    analyses.Add(SkillContentAnalyzer.Analyze(entry, entry.Resources[entry.Uri], response.RawJson));
-                }
-                catch (Mcp.Benchmark.Core.Exceptions.OperationAdmissionException)
-                {
-                    blockedReads++;
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    analyses.Add(FailedRead(entry.Uri));
+                    var analysis = SkillContentAnalyzer.Analyze(entry, entry.Resources[entry.Uri], response.RawJson!);
+                    analyses.Add(analysis);
+                    if (!analysis.AnalysisComplete)
+                        reads.ParserBoundary(entry.Uri, analysis.ContentSha256 != null);
                 }
             }
 
-            var findings = analyses.SelectMany(analysis => analysis.Findings).ToList();
+            var findings = analyses.SelectMany(analysis => analysis.Findings).Concat(reads.Findings).ToList();
             var failed = findings.Any(finding => finding.Severity >= ValidationFindingSeverity.High);
             return new ValidationScenarioExecutionResult
             {
@@ -264,22 +245,14 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
                 {
                     ScenarioId = Descriptor.Key.Value,
                     DisplayName = Descriptor.DisplayName,
-                    Status = failed ? TestStatus.Failed : blockedReads > 0 ? TestStatus.Inconclusive : TestStatus.Passed,
-                    Summary = $"Verified and analyzed {analyses.Count} SKILL.md document(s) without executing instructions or scripts; {blockedReads} read(s) excluded by operation selection.",
+                    Status = reads.Status(failed),
+                    Summary = $"Obtained {analyses.Count(analysis => analysis.ContentSha256 != null)} SKILL.md document(s) for verification without executing instructions or scripts; {reads.Gaps.Count} read/analysis evidence gap(s).",
                     Findings = findings
                 },
                 Coverage =
                 [
-                    new ValidationCoverageDeclaration
-                    {
-                        LayerId = Descriptor.LayerKey,
-                        Scope = Descriptor.Key.Value,
-                        Status = blockedReads > 0 && !failed ? ValidationCoverageStatus.Inconclusive : ValidationCoverageStatus.Covered,
-                        ObservedOutcome = failed ? ValidationOutcome.Failed : blockedReads > 0 ? ValidationOutcome.Inconclusive : ValidationOutcome.Succeeded,
-                        Lane = EvaluationLane.ExtensionReadiness,
-                        Origin = EvidenceOrigin.DeterministicObservation,
-                        Confidence = blockedReads > 0 && !failed ? EvidenceConfidenceLevel.None : EvidenceConfidenceLevel.High
-                    }
+                    reads.Aggregate(failed),
+                    .. reads.Gaps
                 ],
                 Observations = analyses.Select(analysis => new ValidationObservation
                 {
@@ -293,28 +266,12 @@ public sealed class McpSkillsPreviewScenarioPack(IMcpHttpClient httpClient) : IV
                     Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["contentSha256"] = analysis.ContentSha256 ?? string.Empty,
-                        ["verifiedAgainstManifest"] = (!analysis.Findings.Any(finding =>
+                        ["verifiedAgainstManifest"] = (analysis.ContentSha256 != null && !analysis.Findings.Any(finding =>
                             finding.RuleId is ValidationFindingRuleIds.SkillsContentIntegrityMismatch or ValidationFindingRuleIds.SkillsFrontmatterMismatch)).ToString()
                     }
-                }).ToList()
+                }).Concat(reads.Observations).ToList()
             };
         }
-
-        private static SkillContentAnalysis FailedRead(string uri) => new(
-            uri,
-            null,
-            [new ValidationFinding
-            {
-                RuleId = ValidationFindingRuleIds.SkillsContentIntegrityMismatch,
-                Category = "MCPSkills",
-                Component = uri,
-                Severity = ValidationFindingSeverity.High,
-                Source = ValidationRuleSource.Spec,
-                Summary = "Manifest-listed SKILL.md content could not be read.",
-                Recommendation = "Serve every listed skill resource through resources/read and refresh stale manifests.",
-                SpecReference = McpExtensionCatalog.Skills.SpecificationUrl,
-                ExcludedFromAggregate = true
-            }]);
 
         private ValidationScenarioExecutionResult NoEvidence(
             TestStatus status,

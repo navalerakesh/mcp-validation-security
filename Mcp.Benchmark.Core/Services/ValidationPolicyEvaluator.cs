@@ -25,7 +25,20 @@ public static class ValidationPolicyEvaluator
         var signals = policy.RegressionOnly
             ? BuildRegressionSignals(result)
             : BuildAssuranceSignals(result);
-        var appliedSuppressions = new Dictionary<string, AppliedPolicySuppression>(StringComparer.OrdinalIgnoreCase);
+        if (result.BaselineComparison is { IsComparable: false } incompatible)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineUnavailable,
+                "POLICY.BASELINE.INCOMPATIBLE",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "validation-run",
+                SeverityBand.Critical,
+                $"Baseline comparison is incompatible: {incompatible.IncompatibilityReason}",
+                false));
+        }
+        var appliedSuppressions = new Dictionary<string, AppliedPolicySuppression>(StringComparer.Ordinal);
         var unsuppressedSignals = new List<PolicySignal>();
         var suppressedSignalCount = 0;
 
@@ -75,7 +88,7 @@ public static class ValidationPolicyEvaluator
             BlockingSignalCount = blockingSignals.Count,
             Reasons = blockingSignals.Select(signal => signal.Description).Distinct(StringComparer.Ordinal).ToList(),
             SuppressedSignalCount = suppressedSignalCount,
-            AppliedSuppressions = appliedSuppressions.Values.OrderBy(value => value.Id, StringComparer.OrdinalIgnoreCase).ToList(),
+            AppliedSuppressions = appliedSuppressions.Values.OrderBy(value => value.Id, StringComparer.Ordinal).ToList(),
             IgnoredSuppressions = ignoredSuppressions
         };
     }
@@ -112,6 +125,22 @@ public static class ValidationPolicyEvaluator
             return signals;
         }
 
+        if (!result.BaselineComparison.IsComparable) return signals;
+
+        foreach (var claimId in result.BaselineComparison.NotObservedClaimIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineEvidenceMissing,
+                "POLICY.BASELINE.EVIDENCE_MISSING",
+                claimId,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "validation-run",
+                SeverityBand.Critical,
+                $"Previously observed non-success claim lacks current evidence: {claimId}.",
+                false));
+        }
+
         foreach (var change in result.BaselineComparison.NewNonSuccessClaims)
         {
             var currentClaims = result.Assurance.Claims.Where(claim => claim.ClaimId == change.ClaimId).ToArray();
@@ -128,7 +157,9 @@ public static class ValidationPolicyEvaluator
                 true));
         }
 
-        if (result.BaselineComparison.IsRegression && result.BaselineComparison.NewNonSuccessClaims.Count == 0 ||
+        if (result.BaselineComparison.IsRegression && result.BaselineComparison.NewNonSuccessClaims.Count == 0 &&
+            result.BaselineComparison.NotObservedClaimIds.Count == 0 &&
+            result.BaselineComparison.EvidenceCoverageDelta >= 0 && result.BaselineComparison.EvidenceConfidenceDelta >= 0 ||
             ValidationBaselineEvaluator.HasAssessmentDegradation(result.BaselineComparison) &&
             !signals.Any(signal => signal.Kind == PolicySignalKind.BaselineRegression))
         {
@@ -141,6 +172,34 @@ public static class ValidationPolicyEvaluator
             "assurance-assessments",
                 SeverityBand.Critical,
             "One or more independent assurance assessments degraded relative to baseline.",
+                true));
+        }
+
+        if (result.BaselineComparison.EvidenceCoverageDelta < 0)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineRegression,
+                "POLICY.BASELINE.COVERAGE_REDUCED",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "assurance-evidence",
+                SeverityBand.Critical,
+                "Evidence coverage decreased relative to baseline.",
+                true));
+        }
+
+        if (result.BaselineComparison.EvidenceConfidenceDelta < 0)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineRegression,
+                "POLICY.BASELINE.CONFIDENCE_REDUCED",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "assurance-evidence",
+                SeverityBand.Critical,
+                "Evidence confidence decreased relative to baseline.",
                 true));
         }
 
@@ -360,7 +419,7 @@ public static class ValidationPolicyEvaluator
         }
 
         if (!string.IsNullOrWhiteSpace(suppression.Component) &&
-            !string.Equals(suppression.Component, signal.Component, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(suppression.Component, signal.Component, StringComparison.Ordinal))
         {
             return false;
         }
@@ -383,7 +442,7 @@ public static class ValidationPolicyEvaluator
     private static bool Blocks(string mode, PolicySignal signal)
     {
         if (signal.Kind == PolicySignalKind.OutsideSelectedScope) return false;
-        if (signal.Kind is PolicySignalKind.ExecutionIntegrity or PolicySignalKind.CriticalError or PolicySignalKind.BaselineUnavailable)
+        if (signal.Kind is PolicySignalKind.ExecutionIntegrity or PolicySignalKind.CriticalError or PolicySignalKind.BaselineUnavailable or PolicySignalKind.BaselineEvidenceMissing)
         {
             return true;
         }
@@ -477,6 +536,7 @@ public static class ValidationPolicyEvaluator
         StructuredFinding,
         BaselineRegression,
         BaselineUnavailable,
+        BaselineEvidenceMissing,
         OutsideSelectedScope
     }
 

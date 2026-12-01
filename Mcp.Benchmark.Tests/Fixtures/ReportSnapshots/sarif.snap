@@ -11,8 +11,8 @@
           "informationUri": "https://github.com/navalerakesh/mcp-validation-security",
           "rules": [
             {
-              "id": "coverage:prompt-surface:prompts-list",
-              "name": "coverage:prompt-surface:prompts-list",
+              "id": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
+              "name": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
               "shortDescription": {
                 "text": "Server does not advertise prompts capability."
               },
@@ -33,8 +33,8 @@
               }
             },
             {
-              "id": "finding:ai-tool-schema-parameter-description-missing:delete-repo",
-              "name": "finding:ai-tool-schema-parameter-description-missing:delete-repo",
+              "id": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274",
+              "name": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274",
               "shortDescription": {
                 "text": "Tool \u0027delete_repo\u0027 has parameters without descriptions."
               },
@@ -55,8 +55,8 @@
               }
             },
             {
-              "id": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo",
-              "name": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo",
+              "id": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
+              "name": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
               "shortDescription": {
                 "text": "Tool \u0027delete_repo\u0027 does not declare annotations.destructiveHint."
               },
@@ -77,8 +77,8 @@
               }
             },
             {
-              "id": "finding:mcp-tool-call-result-object-missing:tools-call",
-              "name": "finding:mcp-tool-call-result-object-missing:tools-call",
+              "id": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
+              "name": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
               "shortDescription": {
                 "text": "One tool response omitted the outer result object."
               },
@@ -99,8 +99,8 @@
               }
             },
             {
-              "id": "protocol:mcp-init-version-negotiation",
-              "name": "protocol:mcp-init-version-negotiation",
+              "id": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
+              "name": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
               "shortDescription": {
                 "text": "Server ignored the requested MCP protocol version."
               },
@@ -123,8 +123,8 @@
               }
             },
             {
-              "id": "vulnerability:mcp-security-prompt-injection:prompt-get",
-              "name": "vulnerability:mcp-security-prompt-injection:prompt-get",
+              "id": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201",
+              "name": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201",
               "shortDescription": {
                 "text": "Server reflected untrusted prompt content without sanitization."
               },
@@ -187,14 +187,14 @@
       ],
       "results": [
         {
-          "ruleId": "coverage:prompt-surface:prompts-list",
+          "ruleId": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
           "level": "none",
           "kind": "open",
           "message": {
             "text": "Server does not advertise prompts capability."
           },
           "partialFingerprints": {
-            "logicalIdentity": "coverage:prompt-surface:prompts-list"
+            "logicalIdentity": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d"
           },
           "locations": [
             {
@@ -207,29 +207,29 @@
             }
           ],
           "properties": {
-            "claimId": "coverage:prompt-surface:prompts-list",
+            "claimId": "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
             "dimension": "CoreProtocol",
             "authority": "ProviderPolicy",
             "requirementLevel": "Policy",
             "outcome": "Incomplete",
             "confidence": "None",
-            "sourceRevision": "2026-11-05.1",
+            "sourceRevision": "2026-12-01.1",
             "sourceSha256": null,
             "evidenceIds": [
-              "coverage:prompt-surface:prompts-list:Skipped"
+              "coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f"
             ],
             "claimMetadata": {}
           }
         },
         {
-          "ruleId": "finding:ai-tool-schema-parameter-description-missing:delete-repo",
+          "ruleId": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274",
           "level": "none",
           "kind": "review",
           "message": {
             "text": "Tool \u0027delete_repo\u0027 has parameters without descriptions."
           },
           "partialFingerprints": {
-            "logicalIdentity": "finding:ai-tool-schema-parameter-description-missing:delete-repo"
+            "logicalIdentity": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274"
           },
           "locations": [
             {
@@ -242,15 +242,17 @@
             }
           ],
           "properties": {
-            "claimId": "finding:ai-tool-schema-parameter-description-missing:delete-repo",
+            "claimId": "finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274",
             "dimension": "CapabilityContract",
             "authority": "Heuristic",
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-11-28.1",
+            "sourceRevision": "2026-12-01.1",
             "sourceSha256": null,
-            "evidenceIds": [],
+            "evidenceIds": [
+              "structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67"
+            ],
             "claimMetadata": {
               "ruleId": "AI.TOOL.SCHEMA.PARAMETER_DESCRIPTION_MISSING",
               "severity": "Medium"
@@ -258,14 +260,14 @@
           }
         },
         {
-          "ruleId": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo",
+          "ruleId": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
           "level": "none",
           "kind": "review",
           "message": {
             "text": "Tool \u0027delete_repo\u0027 does not declare annotations.destructiveHint."
           },
           "partialFingerprints": {
-            "logicalIdentity": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo"
+            "logicalIdentity": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014"
           },
           "locations": [
             {
@@ -278,15 +280,17 @@
             }
           ],
           "properties": {
-            "claimId": "finding:mcp-guideline-tool-destructive-hint-missing:delete-repo",
+            "claimId": "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
             "dimension": "CapabilityContract",
             "authority": "ProviderPolicy",
             "requirementLevel": "Policy",
             "outcome": "ReviewRequired",
             "confidence": "Medium",
-            "sourceRevision": "2026-11-28.1",
+            "sourceRevision": "2026-12-01.1",
             "sourceSha256": null,
-            "evidenceIds": [],
+            "evidenceIds": [
+              "structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696"
+            ],
             "claimMetadata": {
               "ruleId": "MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING",
               "severity": "High"
@@ -294,14 +298,14 @@
           }
         },
         {
-          "ruleId": "finding:mcp-tool-call-result-object-missing:tools-call",
+          "ruleId": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
           "level": "none",
           "kind": "review",
           "message": {
             "text": "One tool response omitted the outer result object."
           },
           "partialFingerprints": {
-            "logicalIdentity": "finding:mcp-tool-call-result-object-missing:tools-call"
+            "logicalIdentity": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61"
           },
           "locations": [
             {
@@ -314,15 +318,17 @@
             }
           ],
           "properties": {
-            "claimId": "finding:mcp-tool-call-result-object-missing:tools-call",
+            "claimId": "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
             "dimension": "CoreProtocol",
             "authority": "OfficialSpecification",
             "requirementLevel": "Should",
             "outcome": "ReviewRequired",
             "confidence": "High",
-            "sourceRevision": "2026-11-28.1",
+            "sourceRevision": "2026-12-01.1",
             "sourceSha256": null,
-            "evidenceIds": [],
+            "evidenceIds": [
+              "structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6"
+            ],
             "claimMetadata": {
               "ruleId": "MCP.TOOL.CALL.RESULT_OBJECT_MISSING",
               "severity": "Medium"
@@ -330,14 +336,14 @@
           }
         },
         {
-          "ruleId": "protocol:mcp-init-version-negotiation",
+          "ruleId": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
           "level": "error",
           "kind": "fail",
           "message": {
             "text": "Server ignored the requested MCP protocol version."
           },
           "partialFingerprints": {
-            "logicalIdentity": "protocol:mcp-init-version-negotiation"
+            "logicalIdentity": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752"
           },
           "locations": [
             {
@@ -350,7 +356,7 @@
             }
           ],
           "properties": {
-            "claimId": "protocol:mcp-init-version-negotiation",
+            "claimId": "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
             "dimension": "CoreProtocol",
             "authority": "OfficialSpecification",
             "requirementLevel": "Must",
@@ -359,6 +365,7 @@
             "sourceRevision": "2025-11-25",
             "sourceSha256": null,
             "evidenceIds": [
+              "protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1",
               "protocol/MCP.INIT.VERSION_NEGOTIATION"
             ],
             "claimMetadata": {
@@ -368,14 +375,14 @@
           }
         },
         {
-          "ruleId": "vulnerability:mcp-security-prompt-injection:prompt-get",
+          "ruleId": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201",
           "level": "error",
           "kind": "fail",
           "message": {
             "text": "Server reflected untrusted prompt content without sanitization."
           },
           "partialFingerprints": {
-            "logicalIdentity": "vulnerability:mcp-security-prompt-injection:prompt-get"
+            "logicalIdentity": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201"
           },
           "locations": [
             {
@@ -388,21 +395,22 @@
             }
           ],
           "properties": {
-            "claimId": "vulnerability:mcp-security-prompt-injection:prompt-get",
+            "claimId": "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201",
             "dimension": "Security",
             "authority": "DeterministicSecurity",
             "requirementLevel": "SecurityControl",
             "outcome": "Violated",
             "confidence": "High",
-            "sourceRevision": "2026-11-28.1",
+            "sourceRevision": "2026-12-01.1",
             "sourceSha256": null,
             "evidenceIds": [
-              "probe-prompt-get-reflection-200"
+              "probe-prompt-get-reflection-200",
+              "security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f"
             ],
             "claimMetadata": {
+              "exploitable": "True",
               "ruleId": "MCP.SECURITY.PROMPT_INJECTION",
-              "severity": "Critical",
-              "exploitable": "True"
+              "severity": "Critical"
             }
           }
         }

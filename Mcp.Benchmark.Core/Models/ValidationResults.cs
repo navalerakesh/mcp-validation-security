@@ -314,6 +314,7 @@ public class ValidationResult
                 SourceDocumentSchemaVersion = Run.SourceDocumentSchemaVersion,
                 TargetIdentitySha256 = Run.TargetIdentitySha256,
                 ExecutionPlanSha256 = Run.ExecutionPlanSha256,
+                AssessmentScopeSha256 = Run.AssessmentScopeSha256,
                 ExecutionMode = Run.ExecutionMode,
                 PlannedChecks = Run.PlannedChecks.ToArray(),
                 ApplicabilityContext = Run.ApplicabilityContext,
@@ -364,11 +365,15 @@ public class ValidationResult
     private static T DeepCloneRequired<T>(T value) where T : class =>
         DeepClone(value) ?? throw new InvalidOperationException($"Unable to clone {typeof(T).Name}.");
 
-    private static ValidationAssessmentDocument SanitizeAssessments(ValidationAssessmentDocument source)
+    private static ValidationAssessmentDocument SanitizeAssessments(ValidationAssessmentDocument source) =>
+        SanitizeAssessmentEvidence(source);
+
+    // Identity projection and persistence must see the same redacted assessment material.
+    internal static T SanitizeAssessmentEvidence<T>(T source) where T : class
     {
         var node = JsonSerializer.SerializeToNode(source) ?? new JsonObject();
         SanitizeCanonicalNode(node, propertyName: null);
-        return node.Deserialize<ValidationAssessmentDocument>() ?? new ValidationAssessmentDocument();
+        return node.Deserialize<T>() ?? throw new InvalidOperationException($"Unable to sanitize {typeof(T).Name}.");
     }
 
     private static ValidationEvidenceDocument SanitizeEvidence(ValidationEvidenceDocument source)

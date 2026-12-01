@@ -52,6 +52,30 @@ public sealed class SkillContentAnalyzerTests
         analysis.Findings.Should().OnlyContain(finding => finding.ExcludedFromAggregate);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Analyze_LocalParserLimits_ShouldNotBecomeManifestOrSpecificationFailures(bool documentLimit)
+    {
+        var content = documentLimit ? new string('x', 1024 * 1024 + 1) :
+            "---\nname: " + new string('x', 65 * 1024) + "\n---\nBody";
+        var (entry, manifest) = CreateEntry(content);
+        var analysis = SkillContentAnalyzer.Analyze(entry, manifest, Response(content));
+        analysis.AnalysisComplete.Should().BeFalse();
+        analysis.Findings.Should().BeEmpty();
+        if (documentLimit) analysis.ContentSha256.Should().BeNull();
+        else analysis.ContentSha256.Should().NotBeNull("byte-level integrity remains observed even when YAML analysis is bounded");
+    }
+
+    [Fact]
+    public void Analyze_MalformedResponse_ShouldNotClaimContentDigestMismatch()
+    {
+        var (entry, manifest) = CreateEntry("content");
+        var analysis = SkillContentAnalyzer.Analyze(entry, manifest, "{");
+        analysis.ContentSha256.Should().BeNull();
+        analysis.Findings.Should().ContainSingle().Which.RuleId.Should().Be(ValidationFindingRuleIds.SkillsContentReadInvalid);
+    }
+
     private static (SkillCatalogEntry Entry, SkillResourceManifestEntry Manifest) CreateEntry(string content)
     {
         const string uri = "skill://pdf-processing/SKILL.md";

@@ -30,7 +30,14 @@ public class ResourceValidatorIntegrationTests
 
         _schemaRegistryMock
             .Setup(registry => registry.GetSchema(It.IsAny<ProtocolVersion>(), It.IsAny<string>(), It.IsAny<string>()))
-            .Throws(new FileNotFoundException("Schema not found"));
+            .Returns((ProtocolVersion version, string area, string name) => new EmbeddedSchemaRegistry().GetSchema(version, area, name));
+        _schemaValidatorMock
+            .Setup(validator => validator.Validate(It.IsAny<System.Text.Json.Nodes.JsonNode?>(), It.IsAny<System.Text.Json.Nodes.JsonNode>()))
+            .Returns((System.Text.Json.Nodes.JsonNode? instance, System.Text.Json.Nodes.JsonNode schema) => new JsonSchemaValidator().Validate(instance, schema));
+        _httpClientMock.Setup(client => client.CallAsync(It.IsAny<string>(), ValidationConstants.Methods.ResourcesTemplatesList,
+            It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"templates","result":{"resourceTemplates":[]}}""" });
 
         _validator = new ResourceValidator(logger.Object, _httpClientMock.Object, _schemaValidatorMock.Object, _schemaRegistryMock.Object, contentSafety.Object);
     }

@@ -108,7 +108,8 @@ public class ValidationReportRendererTests
 
         foreach (var claim in result.Assurance.Claims)
         {
-            report.Should().Contain($"#### `{claim.ClaimId}`");
+            report.Should().Contain($"#### {claim.Subject}");
+            report.Should().Contain($"- Claim ID: `{claim.ClaimId}`");
             report.Should().Contain($"Evidence reference: `{claim.EvidenceIds[0]}`");
         }
         report.Should().Contain("| **Recommended Exit** | 124 |");

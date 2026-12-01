@@ -14,6 +14,37 @@ namespace Mcp.Benchmark.Tests.Integration;
 
 public class PerformanceValidatorIntegrationTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SequentialMeasurementFlags_ShouldDispatchOnlyWhenSelectedWithoutConcurrencyEscalation(bool latency, bool throughput)
+    {
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+                It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 10 });
+        var result = await _validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new PerformanceTestingConfig
+            {
+                TestConcurrentRequests = false, TestResponseTimes = latency, TestThroughput = throughput,
+                MaxConcurrentConnections = 32
+            });
+        if (!latency && !throughput)
+        {
+            result.Status.Should().Be(TestStatus.Skipped);
+            result.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.NotEvaluated);
+            _httpClient.VerifyNoOtherCalls();
+        }
+        else
+        {
+            result.LoadTesting.TotalRequests.Should().BeGreaterThan(0);
+            result.LoadTesting.MaxConcurrentConnections.Should().Be(1);
+            result.LoadTesting.PeakInFlightRequests.Should().BeLessThanOrEqualTo(1);
+        }
+    }
+
     [Fact]
     public async Task CustomPerformanceScenarios_ShouldBeRejectedBeforeDirectValidatorDispatchForEveryServerProfile()
     {

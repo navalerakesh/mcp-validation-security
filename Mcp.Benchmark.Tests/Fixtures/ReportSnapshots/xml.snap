@@ -33,133 +33,139 @@
       <Reason>Repeated-run consistency of at least 99.0% is required.</Reason>
     </EligibilityReasons>
     <Claims>
-      <Claim id="coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
-        <Subject>github-copilot-cli,github-copilot-cloud-agent</Subject>
-        <Summary>Coverage outcome: Succeeded.</Summary>
-        <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
-          <Uri />
-          <Sha256 />
-        </Source>
-        <EvidenceReferences>
-          <EvidenceId>coverage:client-profiles:github-copilot-cli-github-copilot-cloud-agent:Covered</EvidenceId>
-        </EvidenceReferences>
-      </Claim>
-      <Claim id="coverage:error-handling:error-handling" dimension="Operations" authority="ProviderPolicy" requirementLevel="OperationalObjective" outcome="Satisfied" confidence="None" applicability="Applicable">
-        <Subject>error-handling</Subject>
-        <Summary>Coverage outcome: Succeeded.</Summary>
-        <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
-          <Uri />
-          <Sha256 />
-        </Source>
-        <EvidenceReferences>
-          <EvidenceId>coverage:error-handling:error-handling:Covered</EvidenceId>
-        </EvidenceReferences>
-      </Claim>
-      <Claim id="coverage:error-handling:error-handling-matrix" dimension="Operations" authority="ProviderPolicy" requirementLevel="OperationalObjective" outcome="Satisfied" confidence="None" applicability="Applicable">
-        <Subject>error-handling-matrix</Subject>
-        <Summary>Coverage outcome: Succeeded.</Summary>
-        <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
-          <Uri />
-          <Sha256 />
-        </Source>
-        <EvidenceReferences>
-          <EvidenceId>coverage:error-handling:error-handling-matrix:Covered</EvidenceId>
-        </EvidenceReferences>
-      </Claim>
-      <Claim id="coverage:prompt-surface:prompts-list" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Incomplete" confidence="None" applicability="Applicable">
-        <Subject>prompts/list</Subject>
-        <Summary>Server does not advertise prompts capability.</Summary>
-        <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
-          <Uri />
-          <Sha256 />
-        </Source>
-        <EvidenceReferences>
-          <EvidenceId>coverage:prompt-surface:prompts-list:Skipped</EvidenceId>
-        </EvidenceReferences>
-      </Claim>
-      <Claim id="coverage:protocol-core:json-rpc" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
+      <Claim id="coverage:v2:2bcc5fb659cc62f53a805f7a3b23a7cae85abd57425667d579f808868de955e2" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
         <Subject>json-rpc</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
         <EvidenceReferences>
-          <EvidenceId>coverage:protocol-core:json-rpc:Covered</EvidenceId>
+          <EvidenceId>coverage:v2:76dde70ddde758e5c08fdc20087d5324e4570d248fae73a2240b5310018b5a4d</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="coverage:security-boundaries:security-authentication-challenge" dimension="Security" authority="ProviderPolicy" requirementLevel="SecurityControl" outcome="Satisfied" confidence="None" applicability="Applicable">
+      <Claim id="coverage:v2:5dc96d243dc18c791201e2e002a517b9a9573074bf055f0a5529698c91987a0f" dimension="Security" authority="ProviderPolicy" requirementLevel="SecurityControl" outcome="Satisfied" confidence="None" applicability="Applicable">
         <Subject>security-authentication-challenge</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
         <EvidenceReferences>
-          <EvidenceId>coverage:security-boundaries:security-authentication-challenge:Covered</EvidenceId>
+          <EvidenceId>coverage:v2:dc297ca88e0ac9e5e50fe105ba2c23e42f318091a645369f9ac3d9670fe0ea3a</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="coverage:tool-surface:tool-catalog-smoke" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
+      <Claim id="coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Incomplete" confidence="None" applicability="Applicable">
+        <Subject>prompts/list</Subject>
+        <Summary>Server does not advertise prompts capability.</Summary>
+        <ApplicabilityReason />
+        <Source revision="2026-12-01.1">
+          <Uri />
+          <Sha256 />
+        </Source>
+        <EvidenceReferences>
+          <EvidenceId>coverage:v2:c195f7736c6ab674e693aea58137a5dd7098cf118601476f0b904ad14749e52f</EvidenceId>
+        </EvidenceReferences>
+      </Claim>
+      <Claim id="coverage:v2:7b2eb451838a15d0752af36162293316132d513b7f572cef45afb4dc485165c2" dimension="Operations" authority="ProviderPolicy" requirementLevel="OperationalObjective" outcome="Satisfied" confidence="None" applicability="Applicable">
+        <Subject>error-handling-matrix</Subject>
+        <Summary>Coverage outcome: Succeeded.</Summary>
+        <ApplicabilityReason />
+        <Source revision="2026-12-01.1">
+          <Uri />
+          <Sha256 />
+        </Source>
+        <EvidenceReferences>
+          <EvidenceId>coverage:v2:1c6ae1560e6d15e704a6d74575a0188e7afd518e0a8674ed524ffde5b24c3ef0</EvidenceId>
+        </EvidenceReferences>
+      </Claim>
+      <Claim id="coverage:v2:a18e4ddfb5de9c1ec350f620c9ffc7cb5cfdedb83449187819b214b6acda64e8" dimension="Operations" authority="ProviderPolicy" requirementLevel="OperationalObjective" outcome="Satisfied" confidence="None" applicability="Applicable">
+        <Subject>error-handling</Subject>
+        <Summary>Coverage outcome: Succeeded.</Summary>
+        <ApplicabilityReason />
+        <Source revision="2026-12-01.1">
+          <Uri />
+          <Sha256 />
+        </Source>
+        <EvidenceReferences>
+          <EvidenceId>coverage:v2:16225284006ec94a5b411511d7a63941f7aa50b51cc8d9867d233f10ba258e99</EvidenceId>
+        </EvidenceReferences>
+      </Claim>
+      <Claim id="coverage:v2:ade3b4520b3973deba8634155a6e0b576ca984db36fb6b0a923fd23d81e276be" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
         <Subject>tool-catalog-smoke</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
         <EvidenceReferences>
-          <EvidenceId>coverage:tool-surface:tool-catalog-smoke:Covered</EvidenceId>
+          <EvidenceId>coverage:v2:e60ff12eafdb2ab82cf838b3a9ca1a13d28573cc4d76fb10bf1f3f537060061c</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="coverage:tool-surface:tools-list" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
+      <Claim id="coverage:v2:c1e627a6bb80580032dac855fb94ac7f5907790a83b4e6f2d2222292726e6505" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
+        <Subject>github-copilot-cli,github-copilot-cloud-agent</Subject>
+        <Summary>Coverage outcome: Succeeded.</Summary>
+        <ApplicabilityReason />
+        <Source revision="2026-12-01.1">
+          <Uri />
+          <Sha256 />
+        </Source>
+        <EvidenceReferences>
+          <EvidenceId>coverage:v2:2b1b2bc7338880c84ef2c3125054398b4f3aad16e3dd731297ddeb4f1b5e6ceb</EvidenceId>
+        </EvidenceReferences>
+      </Claim>
+      <Claim id="coverage:v2:e95d4d73393840a7f57871cb0e4d1209b383736cdb0d62faf6c62343c8ce803a" dimension="CoreProtocol" authority="ProviderPolicy" requirementLevel="Policy" outcome="Satisfied" confidence="None" applicability="Applicable">
         <Subject>tools/list</Subject>
         <Summary>Coverage outcome: Succeeded.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-05.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
         <EvidenceReferences>
-          <EvidenceId>coverage:tool-surface:tools-list:Covered</EvidenceId>
+          <EvidenceId>coverage:v2:ce5185837ab2db47612cbaf10dd85bb920143f8cacc2059527cb1cdfd3be3a07</EvidenceId>
         </EvidenceReferences>
       </Claim>
-      <Claim id="finding:ai-tool-schema-parameter-description-missing:delete-repo" dimension="CapabilityContract" authority="Heuristic" requirementLevel="Policy" outcome="ReviewRequired" confidence="Medium" applicability="Applicable">
+      <Claim id="finding:v2:284d9dc8321b1e92cc76daf3759c9c6ab5ea86701f0463b449562254bbafc274" dimension="CapabilityContract" authority="Heuristic" requirementLevel="Policy" outcome="ReviewRequired" confidence="Medium" applicability="Applicable">
         <Subject>delete_repo</Subject>
         <Summary>Tool 'delete_repo' has parameters without descriptions.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-28.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
-        <EvidenceReferences />
+        <EvidenceReferences>
+          <EvidenceId>structured-finding:v2:0ef2c8a570f076f9d2936fb53976ee01b5b9ae5bd7898020246e681220532d67</EvidenceId>
+        </EvidenceReferences>
       </Claim>
-      <Claim id="finding:mcp-guideline-tool-destructive-hint-missing:delete-repo" dimension="CapabilityContract" authority="ProviderPolicy" requirementLevel="Policy" outcome="ReviewRequired" confidence="Medium" applicability="Applicable">
+      <Claim id="finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014" dimension="CapabilityContract" authority="ProviderPolicy" requirementLevel="Policy" outcome="ReviewRequired" confidence="Medium" applicability="Applicable">
         <Subject>delete_repo</Subject>
         <Summary>Tool 'delete_repo' does not declare annotations.destructiveHint.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-28.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
-        <EvidenceReferences />
+        <EvidenceReferences>
+          <EvidenceId>structured-finding:v2:e7c91208d10a31ba73128858a62412f3af74fbfbdd79e45ca2c81a419579a696</EvidenceId>
+        </EvidenceReferences>
       </Claim>
-      <Claim id="finding:mcp-tool-call-result-object-missing:tools-call" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Should" outcome="ReviewRequired" confidence="High" applicability="Applicable">
+      <Claim id="finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Should" outcome="ReviewRequired" confidence="High" applicability="Applicable">
         <Subject>tools/call</Subject>
         <Summary>One tool response omitted the outer result object.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-28.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
-        <EvidenceReferences />
+        <EvidenceReferences>
+          <EvidenceId>structured-finding:v2:68b183dafb5f115d75334960d61bd43722afdf3a6fdf6baceffb699c2599b1d6</EvidenceId>
+        </EvidenceReferences>
       </Claim>
-      <Claim id="protocol:mcp-init-version-negotiation" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Must" outcome="Violated" confidence="High" applicability="Applicable">
+      <Claim id="protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752" dimension="CoreProtocol" authority="OfficialSpecification" requirementLevel="Must" outcome="Violated" confidence="High" applicability="Applicable">
         <Subject>Initialization</Subject>
         <Summary>Server ignored the requested MCP protocol version.</Summary>
         <ApplicabilityReason />
@@ -168,20 +174,22 @@
           <Sha256 />
         </Source>
         <EvidenceReferences>
+          <EvidenceId>protocol-violation:v2:662bc79d574ec6ed0abf90e4ced899916b65389583e7650ffe51df6304cd3ba1</EvidenceId>
           <EvidenceId>protocol/MCP.INIT.VERSION_NEGOTIATION</EvidenceId>
         </EvidenceReferences>
         <Remediation>Echo the negotiated protocol version in initialize.result.</Remediation>
       </Claim>
-      <Claim id="vulnerability:mcp-security-prompt-injection:prompt-get" dimension="Security" authority="DeterministicSecurity" requirementLevel="SecurityControl" outcome="Violated" confidence="High" applicability="Applicable">
+      <Claim id="vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201" dimension="Security" authority="DeterministicSecurity" requirementLevel="SecurityControl" outcome="Violated" confidence="High" applicability="Applicable">
         <Subject>prompt:get</Subject>
         <Summary>Server reflected untrusted prompt content without sanitization.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-11-28.1">
+        <Source revision="2026-12-01.1">
           <Uri />
           <Sha256 />
         </Source>
         <EvidenceReferences>
           <EvidenceId>probe-prompt-get-reflection-200</EvidenceId>
+          <EvidenceId>security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f</EvidenceId>
         </EvidenceReferences>
         <Remediation>Sanitize and label untrusted content before returning it.</Remediation>
       </Claim>
