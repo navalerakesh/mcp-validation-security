@@ -321,6 +321,104 @@ public sealed class AssuranceClaimProjectorIdentityTests
         claim.Metadata["observationConflict"].Should().Be("true");
     }
 
+    [Theory]
+    [InlineData("tool-auth", AssuranceDimension.Security)]
+    [InlineData("resource", AssuranceDimension.CapabilityContract)]
+    [InlineData("resource-item", AssuranceDimension.CapabilityContract)]
+    [InlineData("prompt", AssuranceDimension.CapabilityContract)]
+    [InlineData("prompt-item", AssuranceDimension.CapabilityContract)]
+    [InlineData("error-handling", AssuranceDimension.Operations)]
+    public void CategoryFindings_ShouldReachClaimsWithTheirEvidenceAndDimension(string placement, AssuranceDimension dimension)
+    {
+        var finding = Finding("owned-component");
+        var result = new ValidationResult();
+        switch (placement)
+        {
+            case "tool-auth": result.ToolValidation = new() { AuthenticationSecurity = new() { StructuredFindings = [finding] } }; break;
+            case "resource": result.ResourceTesting = new() { Findings = [finding] }; break;
+            case "resource-item": result.ResourceTesting = new() { ResourceResults = [new() { Findings = [finding] }] }; break;
+            case "prompt": result.PromptTesting = new() { Findings = [finding] }; break;
+            case "prompt-item": result.PromptTesting = new() { PromptResults = [new() { Findings = [finding] }] }; break;
+            case "error-handling": result.ErrorHandling = new() { Findings = [finding] }; break;
+            default: throw new ArgumentOutOfRangeException(nameof(placement));
+        }
+        var claim = AssuranceClaimProjector.Project(result).Should().ContainSingle().Subject;
+        claim.Dimension.Should().Be(dimension);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+        claim.EvidenceIds.Should().Contain(ValidationEvidenceIdBuilder.ForFinding(finding));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("2026-01-26", true)]
+    [InlineData("2025-11-25", false)]
+    public void ExtensionFinding_ShouldBindDigestOnlyToTheMatchingSourceRevision(string? revision, bool sameSource)
+    {
+        var finding = Finding("owned-extension");
+        finding.RequirementRevision = revision;
+        var result = new ValidationResult();
+        result.Assessments.Extensions.Add(new()
+        {
+            ExtensionId = "owned.extension", SpecificationRevision = "2026-01-26",
+            SpecificationSha256 = new string('a', 64), Findings = [finding]
+        });
+        var claims = AssuranceClaimProjector.Project(result);
+        var claim = claims.Single(item => !item.ClaimId.EndsWith(":assessment", StringComparison.Ordinal));
+        claim.Source.Revision.Should().Be(revision ?? "2026-01-26");
+        claim.Source.Sha256.Should().Be(sameSource ? new string('a', 64) : null);
+        claim.Metadata["ruleId"].Should().Be(finding.RuleId);
+        claim.Metadata["severity"].Should().Be(finding.Severity.ToString());
+        claims.Single(item => item.ClaimId.EndsWith(":assessment", StringComparison.Ordinal))
+            .EvidenceIds.Should().Contain(ValidationEvidenceIdBuilder.ForFinding(finding));
+    }
+
+    [Theory]
+    [InlineData("Policy", AssuranceRequirementLevel.Policy)]
+    [InlineData("operationalobjective", AssuranceRequirementLevel.OperationalObjective)]
+    [InlineData("Must", AssuranceRequirementLevel.SecurityControl)]
+    [InlineData("Should", AssuranceRequirementLevel.SecurityControl)]
+    [InlineData("999", AssuranceRequirementLevel.SecurityControl)]
+    public void HistoricalPolicyMetadata_ShouldNotConferNormativeAuthority(string level, AssuranceRequirementLevel expected)
+    {
+        var finding = Finding("owned-control");
+        finding.Source = ValidationRuleSource.Guideline;
+        finding.Category = "Security";
+        finding.Metadata["requirementLevel"] = level;
+        var claim = AssuranceClaimProjector.Project(Result(finding)).Single();
+        claim.Authority.Should().Be(AssuranceAuthority.ProviderPolicy);
+        claim.RequirementLevel.Should().Be(expected);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.ReviewRequired);
+    }
+
+    [Theory]
+    [InlineData(true, AssuranceDimension.Security)]
+    [InlineData(false, AssuranceDimension.CapabilityContract)]
+    public void ImpactAreas_ShouldOverridePlacementWithoutRequiringEveryAreaToMatch(bool security, AssuranceDimension expected)
+    {
+        var finding = Finding("owned-control");
+        finding.ImpactAreas = security
+            ? [ImpactArea.CapabilityContract, ImpactArea.AuthenticationBoundary]
+            : [ImpactArea.CapabilityContract];
+        var result = new ValidationResult { ProtocolCompliance = new() { Findings = [finding] } };
+        AssuranceClaimProjector.Project(result).Single().Dimension.Should().Be(expected);
+    }
+
+    [Fact]
+    public void AgreeingDistinctObservations_ShouldRetainEvidenceWithoutReportingAConflict()
+    {
+        var first = Finding("owned-component");
+        var second = Finding("owned-component");
+        first.Metadata["evidenceId"] = "first-observation";
+        second.Metadata["evidenceId"] = "second-observation";
+        first.Severity = ValidationFindingSeverity.Low;
+        var claim = AssuranceClaimProjector.Project(Result(first, second)).Single();
+        claim.Metadata["observationConflict"].Should().Be("false");
+        claim.Metadata["observationCount"].Should().Be("2");
+        claim.Metadata["severity"].Should().Be(ValidationFindingSeverity.High.ToString());
+        claim.EvidenceIds.Should().Contain(["first-observation", "second-observation"]);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+    }
+
     private static ValidationFinding Finding(string component) => new()
     {
         RuleId = "RULE.Contract", Component = component, Category = "Tool", Source = ValidationRuleSource.Spec,

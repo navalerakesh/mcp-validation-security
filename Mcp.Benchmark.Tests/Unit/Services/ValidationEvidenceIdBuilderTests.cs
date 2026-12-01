@@ -160,4 +160,46 @@ public sealed class ValidationEvidenceIdBuilderTests
         finding.ImpactAreas = [ImpactArea.UnsafeAutonomy, ImpactArea.DataExposure, ImpactArea.DataExposure];
         ValidationEvidenceIdBuilder.ForFinding(finding).Should().Be(original);
     }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void PartialAttribution_ShouldChangeEvidenceIdentityWithoutChangingClaimIdentity(
+        bool requirement, bool revision, bool outcome)
+    {
+        var finding = new ValidationFinding { RuleId = "owned-rule", Component = "owned-component" };
+        var result = new ValidationResult { ToolValidation = new() { Findings = [finding] } };
+        var originalEvidence = ValidationEvidenceIdBuilder.ForFinding(finding);
+        var originalClaim = AssuranceClaimProjector.Project(result).Single().ClaimId;
+        if (requirement) finding.Requirement = ProtocolRuleRequirement.Must;
+        if (revision) finding.RequirementRevision = "2025-11-25";
+        if (outcome) finding.ObservedOutcome = ValidationOutcome.Unavailable;
+
+        var attributed = ValidationEvidenceIdBuilder.ForFinding(finding);
+        attributed.Should().NotBe(originalEvidence);
+        attributed.Should().StartWith("structured-finding:v2:");
+        AssuranceClaimProjector.Project(result).Single().ClaimId.Should().Be(originalClaim);
+        ValidationEvidenceIdBuilder.ForFinding(result.CloneWithoutSecrets().ToolValidation!.Findings.Single())
+            .Should().Be(attributed);
+    }
+
+    [Fact]
+    public void CoverageIdentity_ShouldBindRetainedProbeFactsButNotTransientPayload()
+    {
+        ValidationCoverageDeclaration Coverage(string method, string raw) => new()
+        {
+            LayerId = "tool-surface", Scope = "owned-tool", Status = ValidationCoverageStatus.Covered,
+            ObservedOutcome = ValidationOutcome.Succeeded,
+            ProbeContext = new() { ProbeId = "owned-probe", Method = method, Metadata = new() { ["rawContent"] = raw } }
+        };
+        var first = Coverage("tools/call", "first-private-fixture");
+        ValidationEvidenceIdBuilder.ForCoverage(first)
+            .Should().Be(ValidationEvidenceIdBuilder.ForCoverage(Coverage("tools/call", "second-private-fixture")));
+        ValidationEvidenceIdBuilder.ForCoverage(first)
+            .Should().NotBe(ValidationEvidenceIdBuilder.ForCoverage(Coverage("tools/list", "first-private-fixture")));
+    }
 }

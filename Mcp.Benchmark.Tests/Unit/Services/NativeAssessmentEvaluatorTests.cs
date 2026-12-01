@@ -112,6 +112,8 @@ public sealed class NativeAssessmentEvaluatorTests
     [InlineData("missing-catalog")]
     [InlineData("failed-scope")]
     [InlineData("no-reference")]
+    [InlineData("impostor-protocol")]
+    [InlineData("mismatched-catalog-layer")]
     public void RetainedNativeSuccess_ShouldRequireEveryContractInvariant(string fault)
     {
         var result = CompleteResult();
@@ -127,6 +129,13 @@ public sealed class NativeAssessmentEvaluatorTests
             case "missing-catalog": node["RequiredScopes"]!.AsArray().RemoveAt(1); break;
             case "failed-scope": node["RequiredScopes"]![4]!["Outcome"] = (int)ValidationOutcome.Failed; break;
             case "no-reference": node["RequiredScopes"]![4]!["EvidenceIds"]!.AsArray().Clear(); break;
+            case "impostor-protocol":
+                var impostor = node["RequiredScopes"]![0]!.DeepClone();
+                impostor["LayerId"] = "different-layer";
+                node["RequiredScopes"]!.AsArray().Add(impostor);
+                node["RequiredScopes"]![0]!["Outcome"] = (int)ValidationOutcome.NotApplicable;
+                break;
+            case "mismatched-catalog-layer": node["RequiredScopes"]![1]!["LayerId"] = "different-layer"; break;
             default: throw new ArgumentOutOfRangeException(nameof(fault));
         }
         var changed = node.Deserialize<NativeAssessment>()!;
@@ -217,14 +226,186 @@ public sealed class NativeAssessmentEvaluatorTests
         assessment.MissingScopes.Should().Contain(item => item.Scope == "load-testing");
     }
 
-    [Fact]
-    public void DisabledMandatoryScope_ShouldNotBecomeAnOptionalExclusion()
+    [Theory]
+    [InlineData("json-rpc")]
+    [InlineData("tools/list")]
+    [InlineData("resources/list")]
+    [InlineData("prompts/list")]
+    public void DisabledMandatoryScope_ShouldNotBecomeAnOptionalExclusion(string scope)
     {
         var result = CompleteResult();
-        result.ValidationConfig.Validation.Categories.ToolTesting.TestToolDiscovery = false;
+        var categories = result.ValidationConfig.Validation.Categories;
+        switch (scope)
+        {
+            case "json-rpc": categories.ProtocolCompliance.TestJsonRpcCompliance = false; break;
+            case "tools/list": categories.ToolTesting.TestToolDiscovery = false; break;
+            case "resources/list": categories.ResourceTesting.TestResourceDiscovery = false; break;
+            case "prompts/list": categories.PromptTesting.TestPromptDiscovery = false; break;
+            default: throw new ArgumentOutOfRangeException(nameof(scope));
+        }
         var assessment = NativeAssessmentEvaluator.Evaluate(result);
         assessment.Status.Should().Be(NativeAssessmentStatus.Incomplete);
-        assessment.MissingScopes.Should().Contain(item => item.Scope == "tools/list");
+        assessment.MissingScopes.Should().ContainSingle(item => item.Scope == scope)
+            .Which.Reason.Should().Contain("disabled");
+        assessment.RequiredScopes.Should().ContainSingle(item => item.Scope == scope);
+        assessment.ExcludedScopes.Should().NotContain(item => item.Scope == scope);
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.Safe, false, false, false)]
+    [InlineData(ExecutionMode.Safe, true, false, true)]
+    [InlineData(ExecutionMode.Safe, true, true, false)]
+    [InlineData(ExecutionMode.Safe, false, true, false)]
+    [InlineData(ExecutionMode.Standard, false, false, true)]
+    [InlineData(ExecutionMode.Elevated, false, false, true)]
+    [InlineData((ExecutionMode)999, false, false, false)]
+    [InlineData(null, false, false, false)]
+    public void NativePreflight_ShouldDistinguishPlanningFromExecutionAdmission(
+        ExecutionMode? mode, bool planningOnly, bool describeRequirements, bool admitted)
+    {
+        var configuration = CompleteResult().ValidationConfig;
+        if (mode.HasValue) configuration.Execution!.Mode = mode.Value;
+        else configuration.Execution = null;
+        var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false,
+            planningOnly, describeRequirements);
+        if (admitted) errors.Should().BeEmpty();
+        else errors.Should().ContainSingle().Which.Should().Contain("Native assessment requires explicit");
+    }
+
+    [Theory]
+    [InlineData("complete", "completed without observed failures")]
+    [InlineData("admission", "requires explicit Standard or Elevated")]
+    [InlineData("failure", "found issues")]
+    [InlineData("missing", "missing, conflicting, or incomplete")]
+    public void DecisionReason_ShouldExplainTheActualBlockingCondition(string condition, string reason)
+    {
+        var result = CompleteResult();
+        if (condition == "admission") result.Run.ExecutionMode = ExecutionMode.Safe;
+        if (condition == "failure")
+            result.Evidence.Coverage[0] = ValidationCoverageFactory.FromOutcome("protocol-core", "json-rpc", ValidationOutcome.Failed);
+        if (condition == "missing") result.Evidence.Coverage.Clear();
+        NativeAssessmentEvaluator.Evaluate(result).Reason.Should().Contain(reason);
+    }
+
+    [Theory]
+    [InlineData(true, "bootstrap-evidence", "version-bound")]
+    [InlineData(false, "scenario-inventory", "inventory was not recorded")]
+    public void MissingPrerequisite_ShouldAppearInBothRequiredAndMissingScope(bool bootstrap, string scope, string reason)
+    {
+        var result = CompleteResult();
+        if (bootstrap) result.InitializationHandshake = null;
+        else result.Run.NativeScopeInventory = null;
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        var missing = assessment.MissingScopes.Should().ContainSingle(item => item.Scope == scope).Subject;
+        missing.LayerId.Should().Be("native-assessment");
+        missing.Reason.Should().Contain(reason);
+        missing.Outcome.Should().Be(ValidationOutcome.Unavailable);
+        assessment.RequiredScopes.Should().Contain(missing);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConfiguredChecksAndExclusions_ShouldDescribeTheEffectiveSelection(bool discovery)
+    {
+        var result = CompleteResult();
+        var tools = result.ValidationConfig.Validation.Categories.ToolTesting;
+        tools.TestToolDiscovery = discovery;
+        tools.TestToolExecution = false;
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        var expected = discovery
+            ? new[] { nameof(tools.TestParameterValidation), nameof(tools.TestToolDiscovery) }
+            : new[] { nameof(tools.TestParameterValidation) };
+        assessment.RequiredScopes.Single(item => item.Scope == "tools/list").ConfiguredChecks.Should().Equal(expected);
+        assessment.ObservedScopes.Single(item => item.Scope == "tools/list").ConfiguredChecks.Should().Equal(expected);
+        var excluded = assessment.ExcludedScopes.Single(item => item.Scope == "tools/list/configuration/TestToolExecution");
+        excluded.Outcome.Should().Be(ValidationOutcome.Skipped);
+        excluded.Reason.Should().Contain(discovery ? "Optional check" : "mandatory category remains required");
+        assessment.ExcludedScopes.Should().NotContain(item => item.Scope == "tools/list/configuration/TestToolDiscovery");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingAndConflictingCoverage_ShouldExplainDifferentRecoveryActions(bool duplicate)
+    {
+        var result = CompleteResult();
+        if (duplicate) result.Evidence.Coverage.Add(result.Evidence.Coverage[0]);
+        else result.Evidence.Coverage.RemoveAt(0);
+        var scope = NativeAssessmentEvaluator.Evaluate(result).MissingScopes.Single(item => item.Scope == "json-rpc");
+        scope.Outcome.Should().Be(ValidationOutcome.Inconclusive);
+        scope.Reason.Should().Contain(duplicate ? "Duplicate coverage identity" : "no baseline evidence");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CatalogNotApplicable_ShouldRequireAuthoritativeCapabilityAbsence(bool advertised)
+    {
+        var result = CompleteResult();
+        result.ToolValidation!.Status = TestStatus.Skipped;
+        result.Evidence.Coverage[1] = ValidationCoverageFactory.FromOutcome("tool-surface", "tools/list", ValidationOutcome.NotApplicable);
+        if (!advertised) result.CapabilitySnapshot = new()
+        {
+            IsSuccessful = true,
+            Payload = new() { CapabilityDeclarationsAvailable = true, AdvertisedCapabilities = [] }
+        };
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        var scope = assessment.RequiredScopes.Single(item => item.Scope == "tools/list");
+        scope.Outcome.Should().Be(advertised ? ValidationOutcome.Inconclusive : ValidationOutcome.NotApplicable);
+        scope.Reason.Should().Contain(advertised ? "without recorded authoritative capability absence" : "explicitly omit");
+    }
+
+    [Theory]
+    [InlineData("tool-surface", "tools")]
+    [InlineData("resource-surface", "resources")]
+    [InlineData("prompt-surface", "prompts")]
+    public void ScenarioApplicability_ShouldUseItsOwnCatalogCapability(string layer, string capability)
+    {
+        var result = CompleteResult();
+        result.CapabilitySnapshot = new()
+        {
+            IsSuccessful = true,
+            Payload = new() { CapabilityDeclarationsAvailable = true, AdvertisedCapabilities = [capability] }
+        };
+        result.Evidence.Coverage.Add(new()
+        {
+            LayerId = layer, Scope = "owned-scenario", Status = ValidationCoverageStatus.Skipped,
+            ObservedOutcome = ValidationOutcome.Skipped, Blocker = ValidationEvidenceBlocker.None
+        });
+        var present = NativeAssessmentEvaluator.Evaluate(result).RequiredScopes.Single(item => item.Scope == "owned-scenario");
+        present.Outcome.Should().Be(ValidationOutcome.Skipped);
+        result.CapabilitySnapshot = new()
+        {
+            IsSuccessful = true,
+            Payload = new() { CapabilityDeclarationsAvailable = true, AdvertisedCapabilities = [] }
+        };
+        var absent = NativeAssessmentEvaluator.Evaluate(result).RequiredScopes.Single(item => item.Scope == "owned-scenario");
+        absent.Outcome.Should().Be(ValidationOutcome.NotApplicable);
+        absent.Reason.Should().Contain("explicitly omit");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CatalogDebt_ShouldDistinguishUnavailableMetadataFromIncompleteEnumeration(bool unavailable)
+    {
+        var result = CompleteResult();
+        if (unavailable) result.ToolValidation!.CatalogEnumeration = null;
+        else result.ToolValidation!.CatalogEnumeration!.IsComplete = false;
+        var scope = NativeAssessmentEvaluator.Evaluate(result).MissingScopes.Single(item => item.Scope == "tools/list");
+        scope.Outcome.Should().Be(unavailable ? ValidationOutcome.Unavailable : ValidationOutcome.Inconclusive);
+        scope.Reason.Should().Contain("Complete catalog enumeration evidence was not recorded");
+    }
+
+    [Fact]
+    public void CapturedPerformanceWithZeroRequests_ShouldRemainUnavailable()
+    {
+        var result = CompleteResult();
+        result.PerformanceTesting!.LoadTesting.TotalRequests = 0;
+        var scope = NativeAssessmentEvaluator.Evaluate(result).MissingScopes.Single(item => item.Scope == "load-testing");
+        scope.Outcome.Should().Be(ValidationOutcome.Unavailable);
+        scope.Reason.Should().Contain("unmeasured category pass");
     }
 
     [Theory]
@@ -340,6 +521,77 @@ public sealed class NativeAssessmentEvaluatorTests
         result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, ValidationPolicyModes.Strict);
         result.Assurance.Assessments.NativeAssessment!.Status.Should().Be(NativeAssessmentStatus.Satisfied);
         result.PolicyOutcome.Passed.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(ValidationCoverageStatus.Covered)]
+    [InlineData((ValidationCoverageStatus)999)]
+    public void InvalidCoverage_ShouldRetainExplicitDebtInsteadOfAnOptimisticReason(ValidationCoverageStatus status)
+    {
+        var result = CompleteResult();
+        result.Evidence.Coverage[0] = new()
+        {
+            LayerId = "protocol-core", Scope = "json-rpc", Status = status, Reason = "Optimistic producer text"
+        };
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        foreach (var scope in assessment.RequiredScopes.Concat(assessment.ObservedScopes).Where(item => item.Scope == "json-rpc"))
+        {
+            scope.Outcome.Should().Be(ValidationOutcome.Inconclusive);
+            scope.Reason.Should().Contain("invalid or missing observed outcome").And.NotContain("Optimistic");
+        }
+        assessment.MissingScopes.Should().ContainSingle(item => item.Scope == "json-rpc");
+    }
+
+    [Theory]
+    [InlineData(ValidationCoverageStatus.Skipped, ValidationEvidenceBlocker.ConfigDisabled, true)]
+    [InlineData(ValidationCoverageStatus.Skipped, ValidationEvidenceBlocker.None, false)]
+    [InlineData(ValidationCoverageStatus.Unavailable, ValidationEvidenceBlocker.ConfigDisabled, false)]
+    public void ScenarioExclusion_ShouldRequireBothSkippedAndConfigurationDisabled(
+        ValidationCoverageStatus status, ValidationEvidenceBlocker blocker, bool excluded)
+    {
+        var result = CompleteResult();
+        result.Evidence.Coverage.Add(new() { LayerId = "owned-layer", Scope = "owned-scenario", Status = status, Blocker = blocker });
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.ExcludedScopes.Any(item => item.Scope == "owned-scenario").Should().Be(excluded);
+        assessment.RequiredScopes.Any(item => item.Scope == "owned-scenario").Should().Be(!excluded);
+        assessment.MissingScopes.Any(item => item.Scope == "owned-scenario").Should().Be(!excluded);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("invalid-method")]
+    [InlineData("malformed-json")]
+    [InlineData("connection")]
+    [InlineData("timeout")]
+    [InlineData("degradation")]
+    [InlineData("custom")]
+    public void ErrorHandlingScope_ShouldBeRequiredWhenAnyErrorWorkIsSelected(string selection)
+    {
+        var result = CompleteResult();
+        result.ValidationConfig.Validation.Categories.ErrorHandling = new()
+        {
+            TestInvalidMethods = selection == "invalid-method",
+            TestMalformedJson = selection == "malformed-json",
+            TestConnectionInterruption = selection == "connection",
+            TestTimeoutHandling = selection == "timeout",
+            TestGracefulDegradation = selection == "degradation",
+            CustomErrorScenarios = selection == "custom" ? [new() { Name = "owned-error" }] : []
+        };
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.RequiredScopes.Any(item => item.Scope == "error-handling").Should().Be(selection != "none");
+        assessment.ExcludedScopes.Any(item => item.Scope == "error-handling").Should().Be(selection == "none");
+        assessment.MissingScopes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DisabledOptionalSecurity_ShouldBeExcludedWithoutPassCredit()
+    {
+        var result = CompleteResult();
+        result.ValidationConfig.Validation.Categories.SecurityTesting.TestInputValidation = false;
+        var assessment = NativeAssessmentEvaluator.Evaluate(result);
+        assessment.RequiredScopes.Should().NotContain(item => item.Scope == "security-assessment");
+        assessment.ExcludedScopes.Single(item => item.Scope == "security-assessment").Outcome.Should().Be(ValidationOutcome.Skipped);
+        assessment.MissingScopes.Should().BeEmpty();
     }
 
     internal static ValidationResult CompleteResult()

@@ -87,6 +87,34 @@ public class ValidationPolicyEvaluatorTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EvidenceRegressionWaiver_ShouldApplyOnlyToItsExactMetricAndEvidenceScope(bool coverage)
+    {
+        var result = BoundaryResult([]);
+        result.BaselineComparison = new()
+        {
+            ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = true,
+            EvidenceCoverageDelta = -0.1, EvidenceConfidenceDelta = -0.1
+        };
+        var waiver = BoundaryWaiver();
+        waiver.SignalId = coverage ? "POLICY.BASELINE.COVERAGE_REDUCED" : "POLICY.BASELINE.CONFIDENCE_REDUCED";
+        waiver.Category = "Baseline";
+        waiver.Component = "assurance-evidence";
+        var policy = new ValidationPolicyConfig { RegressionOnly = true, Suppressions = [waiver] };
+        var outcome = ValidationPolicyEvaluator.Evaluate(result, policy);
+        outcome.SuppressedSignalCount.Should().Be(1);
+        outcome.BlockingSignalCount.Should().Be(1);
+        outcome.AppliedSuppressions.Should().ContainSingle().Which.MatchedSignals.Should()
+            .Equal(coverage ? "Evidence coverage decreased relative to baseline." : "Evidence confidence decreased relative to baseline.");
+        outcome.Reasons.Should().Equal(coverage
+            ? "Evidence confidence decreased relative to baseline." : "Evidence coverage decreased relative to baseline.");
+
+        waiver.Component = "different-scope";
+        ValidationPolicyEvaluator.Evaluate(result, policy).SuppressedSignalCount.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(ValidationPolicyModes.Advisory)]
     [InlineData(ValidationPolicyModes.Balanced)]
     [InlineData(ValidationPolicyModes.Strict)]

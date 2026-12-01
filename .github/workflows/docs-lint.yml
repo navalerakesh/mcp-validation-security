@@ -55,12 +55,14 @@ jobs:
         uses: lycheeverse/lychee-action@8646ba30535128ac92d33dfc9133794bfdd9b411 # v2
         with:
           fail: true
+          # Check GitHub file content rather than its intermittently unavailable HTML viewer.
           args: >-
             --verbose
             --no-progress
             --max-retries 2
             --max-concurrency 1
             --accept 200,429
+            --remap '^https://github\.com/([^/]+)/([^/]+)/blob/(.*) https://raw.githubusercontent.com/$1/$2/$3'
             --root-dir .
             --exclude-path node_modules
             --exclude-path PublicReports

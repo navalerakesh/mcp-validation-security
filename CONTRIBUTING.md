@@ -50,6 +50,12 @@ even when the gate fails. Inspect survived/uncovered cases before changing
 behavioral tests; ordinary test counts do not replace mutation qualification.
 A build failing before mutation may have no mutation artifact.
 
+## Documentation links
+
+CI checks GitHub `blob` links against their raw file content to avoid transient
+HTML-viewer failures. Missing files and revisions still fail the link gate;
+this verifies source availability, not availability of GitHub's HTML viewer.
+
 ## Report changes
 
 Read the [report quality and layout contract](docs/Design/ReportQualityStandard.md). From the repository root:
