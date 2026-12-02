@@ -17,7 +17,7 @@ Before production publication, verify:
 - dependency review, Dependabot security updates, private vulnerability reporting, secret scanning, and push protection are enabled;
 - the repository has zero open secret-scanning alerts; non-provider-pattern scanning and validity checks remain unavailable or disabled;
 - the target release version is greater than every immutable version already reserved or published;
-- the release-candidate pull request and main-push release workflow have successful current CodeQL results.
+- the release-candidate pull request and explicitly admitted publication workflow have successful current CodeQL results.
 
 The current index contains no forbidden path or sensitive-content match. The 156-path legacy history is locked to a reviewed 181-object digest baseline; any inventory drift fails CI. Full history removal remains tracked in `docs/OpenSourceHistoryRemediation.md`.
 
@@ -35,6 +35,11 @@ Protect `main` with a branch ruleset that:
 Self-review is owner review, not independent review. The public record must retain the exact diff and successful checks.
 
 ## Release Tags
+
+Main-branch pushes qualify changes without publication. Publication requires a
+separately authorized manual run on `main` with `publish: true`; its default is
+false. This input supplements, and never replaces, the protected environments
+and qualification prerequisites described here.
 
 Protect immutable full-version tags matching `v[0-9]+.[0-9]+.[0-9]+*`:
 

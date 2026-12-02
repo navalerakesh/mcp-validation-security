@@ -99,12 +99,16 @@ if grep -Fq "github.event_name == 'push'" <<< "$install_smoke_job"; then
   echo "Cross-platform package install smoke must run on pull requests." >&2
   exit 1
 fi
-main_push_guard="if: github.ref == 'refs/heads/main' && github.event_name == 'push'"
-assert_main_push_guard() {
+release_admission_guard="if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true"
+grep -Fq 'scripts/tests/release-admission.test.mjs' .github/workflows/ci.yml || {
+  echo "Build qualification must execute the release admission contract tests." >&2
+  exit 1
+}
+assert_release_admission_guard() {
   local job_name="$1"
   local job_block="$2"
-  grep -Fq "$main_push_guard" <<< "$job_block" || {
-    echo "$job_name must be restricted to push events on refs/heads/main." >&2
+  grep -Fq "$release_admission_guard" <<< "$job_block" || {
+    echo "$job_name requires explicit manual publication admission on refs/heads/main." >&2
     exit 1
   }
 }
@@ -116,12 +120,12 @@ nuget_publish_job=$(sed -n '/^  nuget-publish:/,/^  npm-publish:/p' .github/work
 npm_publish_job=$(sed -n '/^  npm-publish:/,/^  docker-publish:/p' .github/workflows/ci.yml)
 docker_publish_job=$(sed -n '/^  docker-publish:/,$p' .github/workflows/ci.yml)
 
-assert_main_push_guard "Release reservation" "$release_reservation_job"
-assert_main_push_guard "GitHub Release publication" "$publish_job"
-assert_main_push_guard "Package attestation" "$package_attest_job"
-assert_main_push_guard "NuGet publication" "$nuget_publish_job"
-assert_main_push_guard "npm publication" "$npm_publish_job"
-assert_main_push_guard "GHCR publication" "$docker_publish_job"
+assert_release_admission_guard "Release reservation" "$release_reservation_job"
+assert_release_admission_guard "GitHub Release publication" "$publish_job"
+assert_release_admission_guard "Package attestation" "$package_attest_job"
+assert_release_admission_guard "NuGet publication" "$nuget_publish_job"
+assert_release_admission_guard "npm publication" "$npm_publish_job"
+assert_release_admission_guard "GHCR publication" "$docker_publish_job"
 
 for prerequisite in package standalone-artifact-smoke docker-package package-install-smoke nuget-package npm-package; do
   grep -Fq "$prerequisite" <<< "$release_reservation_job" || {

@@ -62,6 +62,13 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 - Use the actual canonical `policyDecision` field in wrapper summaries, with
   installed-CLI integration coverage rather than fixture-only property guesses.
 
+### Changed
+
+- Separate merge qualification from publication. Main pushes and default manual
+  runs do not publish; release processing requires explicit `publish: true`
+  manual admission on `main`, with all existing qualification, immutable-tag,
+  protected-environment and retry protections retained.
+
 ## 3.2.0 - 2026-11-30
 
 Release preparation only. Publication requires final qualification and protected release checks.

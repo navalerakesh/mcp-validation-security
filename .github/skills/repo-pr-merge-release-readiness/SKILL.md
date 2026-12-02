@@ -172,12 +172,12 @@ Run this phase when CLI arguments, assurance profiles, exits, canonical results,
    - the user explicitly requested merge.
 6. Record the merge commit SHA and verify the default branch contains it.
 
-## Phase 8: Release Kickoff And Publication Verification
+## Phase 8: Explicit Release Admission And Publication Verification
 
-A merge is not a release success.
+A merge is qualification-only, not publication authorization or release success.
 
-1. Verify the default-branch push started `.github/workflows/ci.yml` (`Build & Release`) for the merge commit.
-2. Confirm its computed version equals `Directory.Build.props` and is greater than the latest immutable release.
+1. Verify the default-branch push started `.github/workflows/ci.yml` (`Build & Release`) for the merge commit. Its publication jobs must remain skipped.
+2. Only with separate explicit publication authorization, confirm the approved version in `Directory.Build.props` is greater than every immutable reserved or published version, and request a manual run on `main` with `publish: true`. Manual runs default to qualification-only. Confirm the run's source SHA and version before proceeding.
 3. Monitor all required jobs, especially:
    - build/test/security analysis;
    - package, standalone, container, and install smoke;
@@ -203,7 +203,8 @@ Report each phase with one of:
 - `READY TO COMMIT`: local review and build gate passed;
 - `PR READY`: branch pushed and PR created with local receipt;
 - `MERGE READY`: all protected checks/reviews passed;
-- `MERGED / RELEASE RUNNING`: merge observed and release workflow started;
+- `MERGED / QUALIFICATION RUNNING`: merge observed; no publication admitted;
+- `RELEASE RUNNING`: explicitly authorized manual publication run admitted on `main`;
 - `RELEASED`: immutable tag, GitHub release, NuGet, npm, and required distribution channels verified.
 
 Include exact commands, exits, test/audit/package counts, commit/PR/run/tag identifiers, skipped or remote-only gates, and residual risk. Never replace evidence with a confidence adjective.
