@@ -115,7 +115,10 @@ public class McpCompliantAuthValidator
             // Check for critical network errors
             if (int.TryParse(initializeNoAuth.StatusCode, out int statusCode) && statusCode < 0)
             {
-                 result.Status = TestStatus.Error;
+                 result.Status = initializeNoAuth.ProbeContext?.ResponseClassification is
+                     ProbeResponseClassification.PolicyBlocked or ProbeResponseClassification.TransportFailure or
+                     ProbeResponseClassification.TransientFailure or ProbeResponseClassification.Timeout or ProbeResponseClassification.NoResponse
+                     ? TestStatus.Inconclusive : TestStatus.Error;
                  result.Duration = DateTime.UtcNow - startTime;
                  return result;
             }

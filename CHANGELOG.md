@@ -20,6 +20,11 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Preserve unavailable first-page resource/prompt enumeration and known blocked
+  authentication probes as incomplete rather than target failures or framework
+  errors. Error/recovery probes require an observed boundary: authentication,
+  transient failure and local budget denial cannot prove error-handling failure,
+  and an unobserved injected interruption cannot earn recovery credit.
 - Send both required MCP response media types on raw JSON-RPC and interruption
   probes instead of a wildcard-only Accept header. HTTP rejection of a
   notification remains incomplete evidence, not a forbidden notification reply;

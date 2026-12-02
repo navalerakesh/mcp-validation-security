@@ -218,7 +218,7 @@ public class PromptValidatorIntegrationTests
     }
 
     [Fact]
-    public async Task ValidatePromptDiscovery_WithServerError_ShouldFail()
+    public async Task ValidatePromptDiscovery_WithServerError_ShouldRetainUnavailableCatalog()
     {
         var config = new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http" };
         _httpClient.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()))
@@ -226,7 +226,10 @@ public class PromptValidatorIntegrationTests
 
         var result = await _validator.ValidatePromptDiscoveryAsync(config, new PromptTestingConfig(), CancellationToken.None);
 
-        result.Status.Should().Be(TestStatus.Failed);
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.Score.Should().Be(0);
+        result.CatalogEnumeration!.IsComplete.Should().BeFalse();
+        result.CatalogEnumeration.Termination.Should().Be(CatalogEnumerationTermination.TransportFailure);
     }
 
     [Fact]

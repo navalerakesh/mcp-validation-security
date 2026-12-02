@@ -407,6 +407,10 @@ recorded evidence; it cannot execute missing operations.
 ## Independent pilot and acceptance handoff
 
 These are acceptance tasks, not claims that an independent pilot has passed.
+Formal human accessibility/comprehension studies are deferred for the next
+scoped release and do not block it. Automated keyboard, contrast, reflow,
+artifact parity and screen/print checks remain required; no human or full-WCAG
+acceptance claim follows from those checks.
 Use pinned candidate CLI/wrapper artifacts, not an unversioned package download.
 Record package digests, operating system/runtime, target/protocol, private-config
 digest, commands, exits and returned artifact paths. Keep credentials and private

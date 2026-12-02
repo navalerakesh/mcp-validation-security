@@ -12,6 +12,24 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class ResourceValidatorUnitTests
 {
     [Theory]
+    [InlineData(503)]
+    [InlineData(-1)]
+    public async Task UnavailableFirstResourcePage_ShouldRetainEnumerationDebt(int status)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(http => http.CallAsync(It.IsAny<string>(), "resources/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = false, StatusCode = status, Error = "private-unavailable-canary" });
+        var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
+            new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), Mock.Of<IContentSafetyAnalyzer>());
+        var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://owned.invalid/mcp" }, new());
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.CatalogEnumeration.Should().NotBeNull();
+        result.CatalogEnumeration!.IsComplete.Should().BeFalse();
+        result.CatalogEnumeration.Termination.Should().Be(CatalogEnumerationTermination.TransportFailure);
+        result.Issues.Should().NotContain(issue => issue.Contains("NON-COMPLIANT") || issue.Contains("private-unavailable-canary"));
+    }
+
+    [Theory]
     [InlineData(false, "auth", TestStatus.AuthRequired, CatalogEnumerationTermination.AuthenticationRequired)]
     [InlineData(true, "auth", TestStatus.AuthRequired, CatalogEnumerationTermination.AuthenticationRequired)]
     [InlineData(false, "unavailable", TestStatus.Inconclusive, CatalogEnumerationTermination.TransportFailure)]

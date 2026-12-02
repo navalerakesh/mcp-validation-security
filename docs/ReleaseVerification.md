@@ -67,13 +67,14 @@ package manager. The explicit local-only feed and empty cache prevent an
 already-cached published package with the same version from substituting for
 the candidate. Verify archive hashes against the candidate receipt before
 installing. The version argument above describes the current unversioned
-candidate rehearsal, not a future published 4.0.0 upgrade.
+candidate rehearsal, not a future published 3.3.0 upgrade.
 
 Configure the MCP host to launch the installed candidate wrapper, with
 `MCPVAL_CLI_PATH` set to the absolute candidate executable. Installing the npm
 package does not install the CLI. Keep the two package sources paired.
-After a future approved major release, update both together; a 3.x wrapper
-must not be assumed compatible with a 4.x CLI.
+Upgrade both for new capabilities. An older same-major wrapper can continue
+using commands its manifest admits, but does not acquire new tool inputs merely
+because the CLI supports them. Cross-major compatibility is not implied.
 
 ### Choose the route and decision
 
@@ -132,11 +133,37 @@ its selected outcome and exact required assertion claims.
 
 ### Version recommendation and channel reconciliation
 
-**Recommendation: 4.0.0 for the combined public diff, pending approval.**
-The assertion and blocker-ID fields alone are additive. The combined release
-also changes accepted configuration, claim/suppression identity, baseline
-comparability and effective enforcement; a major migration makes these changes
-explicit instead of presenting them as an invisible patch.
+**Target: 3.3.0, pending version approval and final release qualification.**
+Release size alone does not require a major version. The installed comparison
+against published 3.2.0 preserves all five commands and 101 parser-facing option
+contracts, including aliases, arity, defaults and secrecy. All 191 existing
+configuration properties remain with their types, enum values and required
+fields; the candidate exports 194 properties.
+
+The new native profile and result assertions are opt-in. The result schema's
+3.9.0 additions retain the historical 3.8.0 reader. Published-wrapper health,
+Safe inventory and retained-resource reads also passed with the candidate CLI;
+new wrapper capabilities still require its matching update. These observations
+support a minor release, not a claim that every consumer or setting was tested.
+
+There are intentional corrective behavior changes, not a zero-migration promise.
+Eleven schema admission constraints now bound retry/timeout values or reject
+formerly inert workload/execution settings. Corrected verdicts, exact claim
+identities and suppression matching can change CI outcomes. The published
+baseline comparator already required matching profile revisions; new results
+also require recorded target/protocol/material-scope identity. Never reproduce
+false passes or invent missing identity merely to make an old baseline compare.
+The migration table below is required release guidance. Any subsequently
+demonstrated removal of a supported public contract must be repaired or trigger
+a new version decision before publication.
+
+Unavailable catalog pages and unobserved error/recovery probes now retain
+incomplete evidence rather than inventing target failures. For example, an
+owned persistent-503 or authentication-required native assessment under an
+exhausted request budget returns incomplete exit `2`, not a framework error or
+an error-handling violation. This changes incorrect prior conclusions, not
+the meaning of the existing exit codes. A connection reset that prevents
+bootstrap remains target-unavailable exit `75`.
 
 | Consumer | Concrete migration |
 | --- | --- |
@@ -150,6 +177,12 @@ explicit instead of presenting them as an invisible patch.
 Observed on 2026-12-02: GitHub's latest release is v3.1.0, while NuGet and npm
 publish 3.2.0. The NuGet 3.2.0 archive identifies source `164bda7`; these are not
 the candidate bytes. Preserve existing packages, tags, signatures and digests.
+The immutable v3.2.0 tag and npm's published SLSA provenance also identify
+`164bda7`; the npm provenance subject digest matches the downloaded archive.
+Its referenced Actions run `46465673406` returned HTTP 404 during this review.
+That missing history does not establish which publication job failed or why
+GitHub has no corresponding release. Preserve the registry provenance and
+digest ledger; do not reconstruct an unavailable workflow receipt.
 
 Before publication:
 
@@ -169,13 +202,20 @@ Before publication:
 
 **Release gate: NO-GO** until the versioned candidate, hosted checks, required
 approvals and channel reconciliation are complete. This is separate from the
-local journey's passing controls. Independent authenticated HTTPS, screen-reader
-and comprehension pilots use the [acceptance handoff](AssessmentIntegration.md#independent-pilot-and-acceptance-handoff);
-they remain pending until an external participant actually performs them.
+local journey's passing controls. Independently operated HTTPS/authorization
+evidence remains necessary for claims about those deployments, not something
+inferred from owned fixture tests.
 
-### Independent sessions to schedule
+### Independent and deferred sessions
 
-These are pending acceptance protocols, not completed tests:
+The following are acceptance protocols, not completed tests. Formal human
+screen-reader and comprehension studies are deferred and are **not blockers
+for the next scoped CLI/local-MCP release**. Automated accessibility, keyboard,
+reflow, visual inspection, report parity and supported print checks remain
+required. Do not claim full WCAG conformance, native screen-reader acceptance
+or independently validated usability. The existing
+[acceptance handoff](AssessmentIntegration.md#independent-pilot-and-acceptance-handoff)
+remains available for subsequent qualification.
 
 1. **Authenticated HTTPS and agent pilot.** A target owner approves the exact
    HTTPS endpoint, read-only operation/arguments, protocol, request/time limits

@@ -21,6 +21,14 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Unreleased observed-surface scenario revision `2026-12-02.1` records corrected
+unavailable-evidence interpretation for resource/prompt enumeration,
+authentication and error-handling probes. A rejected first page does not
+establish a malformed catalog. Known local budget denial, transient failure
+and authentication requirements do not establish an error-handling violation;
+an unobserved injected interruption does not prove recovery. Earlier artifacts
+retain their original outcomes; re-rendering does not repair historical evidence.
+
 The unreleased `3.9.0` contract also permits optional
 `measurements.toolValidation.toolResults[].resultAssertion`, using the existing
 coverage shape. The `operator-result-assertions` scenario pack projects the

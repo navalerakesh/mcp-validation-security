@@ -83,8 +83,10 @@ public class ResourceValidator : BaseValidator<ResourceValidator>, IResourceVali
 
             if (!response.IsSuccess)
             {
-                result.Status = TestStatus.Failed;
-                result.Issues.Add($"❌ NON-COMPLIANT: resources/list failed: {response.Error}");
+                result.Status = TestStatus.Inconclusive;
+                result.CatalogEnumeration = new CatalogEnumerationEvidence
+                { PageAttempts = 1, Termination = CatalogEnumerationTermination.TransportFailure };
+                result.Issues.Add($"Resource catalog enumeration did not obtain a successful response ({ValidationReliability.DescribeRetryableResponse(response, "no target response")}); resource contracts remain unverified.");
                 return result;
             }
 

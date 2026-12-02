@@ -992,6 +992,24 @@ public class McpCompliantAuthValidatorComprehensiveTests
         result.Status.Should().Be(TestStatus.Error);
     }
 
+    [Theory]
+    [InlineData(ProbeResponseClassification.PolicyBlocked)]
+    [InlineData(ProbeResponseClassification.TransportFailure)]
+    [InlineData(ProbeResponseClassification.Timeout)]
+    public async Task ValidateAuth_WithKnownUnobservedProbe_ShouldRemainIncomplete(ProbeResponseClassification classification)
+    {
+        SetupAuthResponse((_, _, _, _, _) => new JsonRpcResponse
+        {
+            StatusCode = -1, IsSuccess = false,
+            ProbeContext = new() { ResponseClassification = classification }
+        });
+        var result = await _validator.ValidateAuthenticationComplianceAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http" }, CancellationToken.None);
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.ComplianceScore.Should().Be(0);
+        result.TestScenarios.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task ValidateAuth_With401OnAllEndpoints_ShouldReturnResults()
     {
