@@ -89,6 +89,9 @@ public static class ValidationFindingRuleIds
     public const string PerformancePublicRemoteTimeoutAdvisory = "MCP.GUIDELINE.PERFORMANCE.PUBLIC_REMOTE_TIMEOUT_ADVISORY";
     public const string PerformancePublicRemoteRampUp = "MCP.GUIDELINE.PERFORMANCE.PUBLIC_REMOTE_RAMP_UP";
     public const string PerformancePressureSignalsObserved = "MCP.GUIDELINE.PERFORMANCE.PRESSURE_SIGNALS_OBSERVED";
+    public const string PerformanceResponseTimeThreshold = "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD";
+    public const string PerformanceCatalogOperationFailed = "MCP.POLICY.PERFORMANCE.CATALOG_OPERATION_FAILED";
+    public const string PerformanceMeasurementIntegrity = "MCP.POLICY.PERFORMANCE.MEASUREMENT_INTEGRITY";
     public const string ProtocolActiveProbesNotRun = "MCP.GUIDELINE.COVERAGE.PROTOCOL_ACTIVE_PROBES_NOT_RUN";
 
     public const string AuthWwwAuthenticateMissing = "MCP.AUTH.WWW_AUTHENTICATE_MISSING";

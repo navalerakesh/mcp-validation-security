@@ -894,7 +894,9 @@
                   "description": "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries."
                 },
                 "ResponseTimeThresholdMs": {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements."
                 },
                 "CustomScenarios": {
                   "type": "array",

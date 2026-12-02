@@ -132,7 +132,8 @@ public class PerformanceTestingConfig
     }
 
     /// <summary>
-    /// Gets or sets the acceptable response time threshold in milliseconds.
+    /// Gets or sets the positive average catalog-response latency limit in milliseconds.
+    /// Equality satisfies the limit. Applied only when response-time measurement is enabled and complete.
     /// </summary>
     public int ResponseTimeThresholdMs { get; set; } = 1000;
 
@@ -144,6 +145,8 @@ public class PerformanceTestingConfig
 
     public void ValidateSupportedWorkload()
     {
+        if (ResponseTimeThresholdMs <= 0)
+            throw new NotSupportedException("PerformanceTesting.ResponseTimeThresholdMs must be a positive millisecond limit.");
         if (CustomScenarios is not { Count: 0 })
             throw new NotSupportedException("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
     }

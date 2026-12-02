@@ -15,6 +15,15 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Count completed catalog operations rather than HTTP success during performance
+  measurement; preserve bounded RPC-error evidence without retaining error text.
+- Enforce the configured positive average-response-time threshold with inclusive
+  equality and a scoped operator-policy finding. Keep target attainment and
+  report wording consistent; descriptive scores do not override the decision.
+- Preserve partial performance observations on local validator faults without
+  inventing target failures or passing incomplete measurements.
+- Admit the already-documented `native` profile in the GitHub Action's argument
+  validation; active execution still requires CLI policy admission.
 - Preserve extension read availability, authentication, cancellation and admission
   debt without calling unread content a verified integrity failure.
 - Honor latency-only and throughput-only catalog measurement selection across

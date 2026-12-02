@@ -127,8 +127,7 @@ internal static class JsonRpcResponseInspector
                 return false;
             }
 
-            errorCode = codeElement.GetInt32();
-            return true;
+            return codeElement.TryGetInt32(out errorCode);
         }
         catch (JsonException)
         {

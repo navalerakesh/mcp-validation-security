@@ -10,6 +10,36 @@ The target-side performance category measures `tools/list`, not business-tool ex
 
 Duration mode does not restart calibration rounds. Its recorded mode, requested interval, actual duration and outcomes must be interpreted together. A successful small catalog burst is not a workload SLA, target capacity, or proof of business-result correctness. These target measurements are separate from the validator-overhead benchmarks below.
 
+### Unreleased catalog correctness corrections
+
+`ResponseTimeThresholdMs` is a positive operator-selected limit on average
+recorded catalog-response latency. It is enforced only when `TestResponseTimes`
+is enabled and the measured interval/count completed with all timing samples.
+Equality passes (`average <= threshold`). A breach is an operator-policy
+finding, not an MCP MUST violation. The default 1000 ms now takes effect;
+earlier builds ignored this setting and used a fixed 2000 ms comparison.
+The existing descriptive performance score is not this policy decision.
+
+`SuccessfulRequests` counts completed successful catalog operations, not just
+HTTP 200 responses. Correlated RPC errors remain observed failures, with bounded
+error-code/count evidence and no raw error text. HTTP transport semantics for
+other probes are unchanged. Timings retain the existing population of recorded
+responses, including non-success responses; successful throughput uses only
+completed successful catalog operations.
+
+`TotalRequests` retains worker-attempt accounting, excluding known pre-dispatch
+policy denials. On an interrupted run it need not equal successes plus failures:
+local exceptions and unobserved completions do not become target failures.
+Unexpected local faults retain prior observations with an error/unavailable
+measurement and a sanitized integrity finding. Transport interruptions retain
+inconclusive evidence. Neither earns passing measurement credit.
+
+`MeetsPerformanceTargets` is true only for a complete selected latency objective
+that is met with successful catalog observations and no catalog-result failures.
+False can also mean unselected or incomplete; consumers must inspect the
+measurement disposition and findings. Recorded historical artifacts are not
+recomputed or upgraded to these corrected semantics.
+
 ## 2026-08-19 local short run
 
 Environment: .NET 8.0.25, macOS 26.5.2, Apple M3 Ultra ARM64, BenchmarkDotNet 0.15.8, ShortRun (3 warmups, 3 iterations).

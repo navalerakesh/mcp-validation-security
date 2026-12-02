@@ -15,6 +15,9 @@ if (holdArgument >= 0 && heldMethod !== "tools/list") throw new Error("Only tool
 const notificationArgument = process.argv.indexOf("--notifications-before-response");
 const notificationCount = notificationArgument < 0 ? 0 : Number(process.argv[notificationArgument + 1]);
 if (!Number.isInteger(notificationCount) || notificationCount < 0 || notificationCount > 65) throw new Error("Invalid fixture notification count.");
+const delayArgument = process.argv.indexOf("--catalog-delay-ms");
+const catalogDelay = delayArgument < 0 ? 0 : Number(process.argv[delayArgument + 1]);
+if (!Number.isInteger(catalogDelay) || catalogDelay < 0 || catalogDelay > 100) throw new Error("Invalid fixture catalog delay.");
 startFixtureServer("compliant", method => {
 	if (method === "notifications/initialized" && process.argv.includes("--close-notification-stdout")) {
 		closeSync(1);
@@ -24,6 +27,11 @@ startFixtureServer("compliant", method => {
 	}
 	auditMethod(method);
 }, method => method !== heldMethod, response => {
+	if (Array.isArray(response.result?.tools)) {
+		if (catalogDelay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, catalogDelay);
+		if (process.argv.includes("--catalog-rpc-error"))
+			return { jsonrpc: "2.0", id: response.id, error: { code: -32601, message: "Owned catalog failure" } };
+	}
 	for (let index = 0; index < notificationCount; index++) {
 		process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "owned fixture notification" } })}\n`);
 	}

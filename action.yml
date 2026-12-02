@@ -313,8 +313,8 @@ runs:
 
         cmd=(mcpval validate --policy "$INPUT_POLICY")
 
-        if [[ "$INPUT_ASSURANCE" != "inventory" && "$INPUT_ASSURANCE" != "ci" && "$INPUT_ASSURANCE" != "comprehensive" && "$INPUT_ASSURANCE" != "provider" ]]; then
-          echo "'assurance' must be 'inventory', 'ci', 'comprehensive', or 'provider'." >&2
+        if [[ "$INPUT_ASSURANCE" != "inventory" && "$INPUT_ASSURANCE" != "ci" && "$INPUT_ASSURANCE" != "comprehensive" && "$INPUT_ASSURANCE" != "provider" && "$INPUT_ASSURANCE" != "native" ]]; then
+          echo "'assurance' must be 'inventory', 'ci', 'comprehensive', 'provider', or 'native'." >&2
           exit 1
         fi
         cmd+=(--assurance "$INPUT_ASSURANCE")

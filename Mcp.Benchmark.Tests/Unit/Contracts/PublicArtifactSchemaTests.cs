@@ -10,6 +10,19 @@ namespace Mcp.Benchmark.Tests.Unit.Contracts;
 
 public sealed class PublicArtifactSchemaTests
 {
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(int.MaxValue, true)]
+    public void PerformanceThresholdSchema_ShouldRequireAPositiveLimit(int threshold, bool valid)
+    {
+        var configuration = JsonSerializer.SerializeToNode(new McpValidatorConfiguration())!;
+        configuration["validation"]!["categories"]!["performance"]!["ResponseTimeThresholdMs"] = threshold;
+        if (valid) AssertConforms("mcpval-configuration-v1.schema.json", configuration);
+        else AssertDoesNotConform("mcpval-configuration-v1.schema.json", configuration);
+    }
+
     [Fact]
     public void PerformanceScenarioSchema_ShouldRejectUnimplementedWorkloadRequests()
     {

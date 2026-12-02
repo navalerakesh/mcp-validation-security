@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Models;
@@ -125,7 +126,7 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                 probeRoundCount++;
                 observedRateLimitedRequests += round.RateLimitedRequests;
                 observedTransientFailures += round.TransientFailures;
-                if (requestedDuration.HasValue || round.Interruption != null)
+                if (requestedDuration.HasValue || round.Interruption != null || round.CatalogFailures > 0)
                     break;
 
                 if (!ValidationReliability.ShouldRetryPerformanceCalibration(
@@ -266,20 +267,52 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
             }
 
             result.ResourceUsage = new ResourceUsageMetrics();
+            var completeLatency = config.TestResponseTimes && finalRound.Interruption == null &&
+                finalRound.TotalRequests > 0 && finalRound.ResponseTimes.Count == finalRound.TotalRequests;
+            var metricAssessment = PerformanceMetricsCalculator.AssessLoadMetrics(
+                avgResponseTime, result.LoadTesting.ErrorRate, p99, completeLatency ? config.ResponseTimeThresholdMs : null);
             result.Throughput = new ThroughputMetrics
             {
                 RequestsPerSecond = requestsPerSecond,
                 BytesPerSecond = 0, // Not measured at transport layer
                 TransactionsPerMinute = requestsPerSecond * 60,
                 PeakThroughput = requestsPerSecond,
-                MeetsPerformanceTargets = avgResponseTime < 2000
+                MeetsPerformanceTargets = metricAssessment.ResponseTimeTargetMet == true &&
+                    finalRound.SuccessfulRequests > 0 && finalRound.CatalogFailures == 0
             };
+
+            if (finalRound.CatalogFailures > 0)
+            {
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.PerformanceCatalogOperationFailed,
+                    Category = "Performance", Component = ValidationConstants.Methods.ToolsList,
+                    Source = ValidationRuleSource.Guideline, Severity = ValidationFindingSeverity.High,
+                    ObservedOutcome = ValidationOutcome.Failed,
+                    Summary = "Observed catalog replies did not complete successfully during load measurement.",
+                    Recommendation = "Inspect the catalog RPC failures separately from HTTP transport success; no business-workload claim is made.",
+                    Metadata = new()
+                    {
+                        ["requirementLevel"] = nameof(AssuranceRequirementLevel.OperationalObjective),
+                        ["failedCatalogReplies"] = finalRound.CatalogFailures.ToString(CultureInfo.InvariantCulture),
+                        ["rpcErrorCount"] = finalRound.RpcErrors.ToString(CultureInfo.InvariantCulture),
+                        ["rpcErrorCodes"] = string.Join(",", finalRound.RpcErrorCodes.Select(code => code.ToString(CultureInfo.InvariantCulture))),
+                        ["rpcErrorCodeLimit"] = "16"
+                    }
+                });
+            }
 
             if (finalRound.Interruption != null)
             {
-                result.Status = cancellationToken.IsCancellationRequested ? TestStatus.Cancelled : TestStatus.Inconclusive;
-                result.MeasurementDisposition = ct.IsCancellationRequested
+                result.Status = finalRound.FrameworkFailure ? TestStatus.Error :
+                    cancellationToken.IsCancellationRequested ? TestStatus.Cancelled :
+                    finalRound.Interruption == "authentication-required" ? TestStatus.AuthRequired : TestStatus.Inconclusive;
+                result.MeasurementDisposition = finalRound.FrameworkFailure ? PerformanceMeasurementDisposition.Unavailable
+                    : ct.IsCancellationRequested
                     ? (cancellationToken.IsCancellationRequested ? PerformanceMeasurementDisposition.Cancelled : PerformanceMeasurementDisposition.TimedOut)
+                    : finalRound.Interruption is "transport-unavailable" or "catalog-incomplete"
+                        ? PerformanceMeasurementDisposition.Unavailable
+                    : finalRound.Interruption == "authentication-required" ? PerformanceMeasurementDisposition.AuthRequired
                     : finalRound.Interruption == "duration-ended-with-inflight-requests"
                         ? PerformanceMeasurementDisposition.TimedOut
                         : finalRound.Interruption == "no-requests-observed"
@@ -287,10 +320,45 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                 result.Score = 0;
                 result.Throughput.MeetsPerformanceTargets = false;
                 result.Message = $"Load measurement incomplete ({finalRound.Interruption}); completed request evidence was retained.";
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.PerformanceMeasurementIntegrity,
+                    Category = "Performance", Component = ValidationConstants.Methods.ToolsList,
+                    Source = ValidationRuleSource.Guideline, Severity = ValidationFindingSeverity.High,
+                    ObservedOutcome = finalRound.FrameworkFailure ? ValidationOutcome.Error : ValidationOutcome.Inconclusive,
+                    Summary = result.Message,
+                    Recommendation = "Resolve the recorded measurement interruption before assessing the target's performance.",
+                    Metadata = new() { ["termination"] = finalRound.Interruption }
+                });
+                if (finalRound.FrameworkFailure)
+                    result.CriticalErrors.Add("Local validator failure interrupted catalog measurement; target failures were not inferred from the exception.");
                 return result;
             }
 
-            if (ShouldTreatAsRateLimitedProfile(serverConfig, finalRound.SuccessfulRequests, finalRound.FailedRequests, finalRound.RateLimitedRequests))
+            if (metricAssessment.ResponseTimeTargetMet == false)
+            {
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.PerformanceResponseTimeThreshold,
+                    Category = "Performance", Component = ValidationConstants.Methods.ToolsList,
+                    Source = ValidationRuleSource.Guideline, Severity = ValidationFindingSeverity.High,
+                    ObservedOutcome = ValidationOutcome.Failed,
+                    Summary = metricAssessment.ResponseTimeBreach!,
+                    Recommendation = "Review the measured catalog workload or the operator's latency budget; this is not an MCP protocol requirement.",
+                    Metadata = new()
+                    {
+                        ["requirementLevel"] = nameof(AssuranceRequirementLevel.OperationalObjective),
+                        ["metric"] = nameof(LoadTestResult.AverageResponseTimeMs),
+                        ["observedMs"] = avgResponseTime.ToString("R", CultureInfo.InvariantCulture),
+                        ["thresholdMs"] = config.ResponseTimeThresholdMs.ToString(CultureInfo.InvariantCulture),
+                        ["comparison"] = "less-than-or-equal",
+                        ["population"] = "recorded-catalog-response-latencies"
+                    }
+                });
+            }
+
+            if (metricAssessment.ResponseTimeTargetMet != false && finalRound.CatalogFailures == 0 &&
+                ShouldTreatAsRateLimitedProfile(serverConfig, finalRound.SuccessfulRequests, finalRound.FailedRequests, finalRound.RateLimitedRequests))
             {
                 result.Status = TestStatus.Skipped;
                 result.Score = ValidationCalibration.AdvisoryPerformanceScore;
@@ -301,8 +369,7 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
             }
 
             // Identify bottlenecks
-            result.PerformanceBottlenecks.AddRange(
-                PerformanceMetricsCalculator.IdentifyBottlenecks(avgResponseTime, result.LoadTesting.ErrorRate, p99));
+            result.PerformanceBottlenecks.AddRange(metricAssessment.Bottlenecks);
 
             // Calculate Score using Strategy
             result.Score = _scoringStrategy.CalculateScore(result);
@@ -316,7 +383,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                 return result;
             }
 
-            result.Status = result.PerformanceBottlenecks.Count == 0 ? TestStatus.Passed : TestStatus.Failed;
+            result.Status = result.PerformanceBottlenecks.Count == 0 && finalRound.CatalogFailures == 0
+                ? TestStatus.Passed : TestStatus.Failed;
             if (config.TestResponseTimes && finalRound.ResponseTimes.Count != finalRound.TotalRequests)
             {
                 if (result.Status == TestStatus.Passed) result.Status = TestStatus.Inconclusive;
@@ -368,6 +436,10 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         var failedRequests = 0;
         var rateLimitedRequests = 0;
         var transientFailures = 0;
+        var catalogFailures = 0;
+        var rpcErrors = 0;
+        var rpcErrorCodes = new SortedSet<int>();
+        var frameworkFailure = false;
         var responseTimes = new List<double>();
         var inFlightRequests = 0;
         var peakInFlightRequests = 0;
@@ -413,6 +485,13 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
 
                         // Preserve sub-millisecond timing while excluding validator queueing.
                         var elapsed = response.ElapsedMs;
+                        var rpcError = response.RawJson?.Length <= ExecutionPolicyDefaults.DefaultMaxResponseBytes &&
+                            JsonRpcResponseInspector.TryGetErrorCode(response, out _);
+                        var outcome = response.StatusCode > 0 && !response.IsSuccess &&
+                            !AuthenticationChallengeInterpreter.Inspect(response).RequiresAuthentication
+                            ? TestStatus.Failed
+                            : ContentExecutionEvidence.Assess(response, serverConfig.ProtocolVersion, "tools");
+                        if (rpcError && outcome != TestStatus.AuthRequired) outcome = TestStatus.Failed;
 
                         lock (responseTimes)
                         {
@@ -424,18 +503,28 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                             }
                             if (elapsed is { } timing && double.IsFinite(timing) && timing >= 0)
                                 responseTimes.Add(timing);
-                            if (response.IsSuccess)
+                            if (outcome == TestStatus.Passed)
                             {
                                 successfulRequests++;
                             }
-                            else
+                            else if (outcome == TestStatus.Failed)
                             {
                                 failedRequests++;
+                                if (rpcError || response.IsSuccess)
+                                    catalogFailures++;
+                                if (rpcError && JsonRpcResponseInspector.TryGetErrorCode(response, out var errorCode))
+                                {
+                                    rpcErrors++;
+                                    rpcErrorCodes.Add(errorCode);
+                                    if (rpcErrorCodes.Count > 16) rpcErrorCodes.Remove(rpcErrorCodes.Max);
+                                }
                                 if (response.StatusCode == 429)
                                     rateLimitedRequests++;
                                 if (response.StatusCode != 429 && ValidationReliability.ShouldRetryRpcResponse(response))
                                     transientFailures++;
                             }
+                            else
+                                interruption ??= outcome == TestStatus.AuthRequired ? "authentication-required" : "catalog-incomplete";
                         }
                     }
                     catch (Exception ex) when (ValidationReliability.IsPolicyBlockedException(ex))
@@ -458,13 +547,18 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                     {
                         lock (responseTimes)
                         {
-                            failedRequests++;
                             transientFailures++;
+                            interruption ??= "transport-unavailable";
                         }
                     }
-                    catch
+                    catch (Exception exception)
                     {
-                        lock (responseTimes) { failedRequests++; }
+                        Logger.LogError("Local catalog measurement failure ({ExceptionType}); response details are not retained.", exception.GetType().Name);
+                        lock (responseTimes)
+                        {
+                            frameworkFailure = true;
+                            interruption = "framework-error";
+                        }
                     }
                     finally
                     {
@@ -485,7 +579,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
             responseTimes,
             peakInFlightRequests,
             _timeProvider.GetElapsedTime(started),
-            interruption ?? (totalRequests == 0 ? "no-requests-observed" : null));
+            frameworkFailure ? "framework-error" : interruption ?? (totalRequests == 0 ? "no-requests-observed" : null),
+            catalogFailures, rpcErrors, rpcErrorCodes.ToArray(), frameworkFailure);
     }
 
     private sealed record LoadProbeRound(
@@ -497,7 +592,11 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         List<double> ResponseTimes,
         int PeakInFlightRequests,
         TimeSpan Duration,
-        string? Interruption);
+        string? Interruption,
+        int CatalogFailures,
+        int RpcErrors,
+        IReadOnlyList<int> RpcErrorCodes,
+        bool FrameworkFailure);
 
     /// <summary>
     /// Measures response time performance for various operations.

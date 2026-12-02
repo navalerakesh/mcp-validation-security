@@ -114,7 +114,7 @@ public static class ValidationCalibration
 
     public static bool ShouldTreatPerformanceAsAdvisory(McpServerConfig serverConfig, PerformanceTestResult? result)
     {
-        if (result?.LoadTesting == null)
+        if (result?.LoadTesting == null || HasRecordedPerformanceFailure(result))
         {
             return false;
         }
@@ -138,7 +138,7 @@ public static class ValidationCalibration
 
     public static void ApplyPerformanceOutcomeCalibration(McpServerConfig serverConfig, PerformanceTestResult? result)
     {
-        if (result == null)
+        if (result == null || HasRecordedPerformanceFailure(result))
         {
             return;
         }
@@ -242,6 +242,10 @@ public static class ValidationCalibration
 
         return result.MeasurementDisposition is PerformanceMeasurementDisposition.TimedOut or PerformanceMeasurementDisposition.Cancelled;
     }
+
+    private static bool HasRecordedPerformanceFailure(PerformanceTestResult result) =>
+        result.Status == TestStatus.Error ||
+        result.Findings.Any(finding => finding.ObservedOutcome is ValidationOutcome.Failed or ValidationOutcome.Error);
 
     private static void ApplyAdvisoryPerformanceOutcome(
         McpServerConfig serverConfig,

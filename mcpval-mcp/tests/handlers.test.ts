@@ -270,7 +270,7 @@ for (const [name, version, compatible] of [
   });
 }
 
-for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing"]) {
+for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed"]) {
   test(`validation text preserves independent recorded facts: ${scenario}`, async () => {
     const cli = await createMockCli();
     const keys = [config.cliPathEnvVar, "MOCK_WRITE_RESULT_JSON", "MOCK_RESULT_JSON", "MOCK_EXIT_CODE"];
@@ -281,13 +281,19 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
       run: { terminationOutcome: scenario === "cancelled" ? "cancelled" : "succeeded", executionMode: "standard" },
       policyDecision: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [] },
       summary: { totalTests: 0, passedTests: 0, warnings: 0 },
+      ...(scenario === "performance-failed" ? { measurements: { performanceTesting: {
+        status: "failed", measurementDisposition: "captured", loadTesting: { successfulRequests: 20, failedRequests: 0 },
+        throughput: { meetsPerformanceTargets: false },
+        findings: [{ ruleId: "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD", source: "guideline",
+          observedOutcome: "failed", metadata: { thresholdMs: "100", observedMs: "500", comparison: "less-than-or-equal" } }],
+      } } } : {}),
       assurance: {
         profile: { profileId: "ci", certificateEligible: false },
         certificateEligibility: { status: "ineligible" },
         assessments: {
           coreConformance: { status: scenario === "core-failed" ? "nonconformant" : "conformant",
             blockingClaimIds: scenario === "core-failed" ? ["exact-check"] : [] },
-          securityAssurance: { status: "verified" }, operationalReadiness: { status: "ready" },
+          securityAssurance: { status: "verified" }, operationalReadiness: { status: scenario === "performance-failed" ? "notReady" : "ready" },
         },
         claims: [{ claimId: "exact-check", summary: "Observed response contradicts its declared schema." }],
         evidenceSummary: { covered: 31, applicableDeclarations: 50, totalDeclarations: 52,

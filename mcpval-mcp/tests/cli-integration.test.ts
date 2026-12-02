@@ -105,6 +105,64 @@ test("Actual active CLI run preserves the STDIO session after notification obser
   }
 });
 
+for (const variant of ["performance-pass", "performance-threshold", "performance-rpc-error"] as const) {
+  test(`Actual CLI catalog performance evidence: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built CLI is required.");
+    const root = await mkdtemp(join(tmpdir(), "mcpval-performance-"));
+    try {
+      for (const file of ["mcp-fixture-compliant.cjs", "mcp-fixture-runtime.cjs"])
+        await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+      const server = `${JSON.stringify(process.execPath)} mcp-fixture-compliant.cjs --catalog-delay-ms 30${variant === "performance-rpc-error" ? " --catalog-rpc-error" : ""}`;
+      const configuration = join(root, "configuration.json");
+      await writeFile(configuration, JSON.stringify({
+        validation: { categories: { performance: {
+          testConcurrentRequests: false, responseTimeThresholdMs: variant === "performance-threshold" ? 1 : 10000,
+        } } },
+      }));
+      let exit = 0;
+      try {
+        await promisify(execFile)(cli, ["validate", "--server", server, "--config", configuration,
+          "--assurance", "native", "--mode", "standard", "--protocol-era", "legacy", "--mcpspec", "2025-11-25",
+          "--max-requests", "1000", "--timeout", "10", "--output", join(root, "reports")],
+        { cwd: root, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      } catch (error) {
+        assert.equal(typeof record(error).code, "number");
+        exit = Number(record(error).code);
+      }
+      assert.equal(exit, variant === "performance-pass" ? 0 : 1);
+      const bundle = join(root, "reports", (await readdir(join(root, "reports")))[0]);
+      const files = await readdir(bundle);
+      const jsonName = files.find(name => name.endsWith("-result.json"));
+      const htmlName = files.find(name => name.endsWith("-report.html"));
+      assert.ok(jsonName && htmlName);
+      const result = record(JSON.parse(await readFile(join(bundle, jsonName), "utf8")));
+      const performance = record(record(result.measurements).performanceTesting);
+      const load = record(performance.loadTesting);
+      assert.equal(performance.status, variant === "performance-pass" ? "passed" : "failed");
+      assert.equal(record(performance.throughput).meetsPerformanceTargets, variant === "performance-pass");
+      const html = await readFile(join(bundle, htmlName), "utf8");
+      assert.ok(Array.isArray(performance.findings));
+      if (variant !== "performance-pass") {
+        const rule = variant === "performance-threshold"
+          ? "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD" : "MCP.POLICY.PERFORMANCE.CATALOG_OPERATION_FAILED";
+        const finding = performance.findings.map(record).find(item => item.ruleId === rule);
+        assert.ok(finding);
+        assert.equal(finding.observedOutcome, "failed");
+        assert.equal(finding.source, "guideline");
+        assert.ok(html.includes(String(finding.summary)), "The human report must retain the recorded policy/operation finding.");
+        if (variant === "performance-rpc-error") {
+          assert.equal(load.successfulRequests, 0);
+          assert.equal(load.failedRequests, load.totalRequests);
+        }
+      } else {
+        assert.ok(Number(load.successfulRequests) > 0);
+        assert.equal(load.failedRequests, 0);
+      }
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
+
 for (const variant of ["positive", "modern", "failure", "missing"] as const) {
   test(`Actual native CLI contract without official inputs: ${variant}`, { timeout: 60_000 }, async () => {
     const cli = process.env.MCPVAL_INTEGRATION_CLI;
@@ -224,8 +282,10 @@ test("Actual CLI help uses the execution command surface without reading config 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const dryRun of [false, true]) {
-test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
+for (const variant of ["collected", "plan-only", "performance-threshold"]) {
+test(`Actual Action publishes typed ${variant} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
+  const dryRun = variant === "plan-only";
+  const performanceFailure = variant === "performance-threshold";
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
   const actionRoot = resolve(packageRoot, "..");
@@ -246,10 +306,18 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
     const inputs: Record<string, string> = Object.fromEntries(Object.entries(record(action.inputs))
       .map(([name, value]) => [name, String(record(value).default ?? "")]));
     Object.assign(inputs, {
-      server: `${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} --audit-methods ${JSON.stringify(auditMethods)}`,
+      server: `${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} --audit-methods ${JSON.stringify(auditMethods)}${performanceFailure ? " --catalog-delay-ms 30" : ""}`,
       "output-dir": join(root, "artifacts"), "protocol-era": "legacy", "github-summary": "false", "github-annotations": "false",
       "dry-run": String(dryRun)
     });
+    if (performanceFailure) {
+      const configuration = join(root, "performance.json");
+      await writeFile(configuration, JSON.stringify({
+        validation: { categories: { performance: { testConcurrentRequests: false, responseTimeThresholdMs: 1 } } },
+      }));
+      Object.assign(inputs, { "config-file": configuration, assurance: "native", mode: "standard",
+        mcpspec: "2025-11-25", "max-requests": "1000" });
+    }
     const environment: NodeJS.ProcessEnv = {
       ...runtimeEnvironment(),
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: root, DOTNET_CLI_HOME: root,
@@ -262,19 +330,29 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
       environment[name] = inputs[match[1]];
     }
     const bash = process.platform === "win32" ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe") : "bash";
-    const execution = await promisify(execFile)(bash, [script.replaceAll("\\", "/")],
-      { cwd: root, env: environment, timeout: 45_000, maxBuffer: 1024 * 1024 });
+    let execution: { stdout: string };
+    try {
+      execution = await promisify(execFile)(bash, [script.replaceAll("\\", "/")],
+        { cwd: root, env: environment, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      assert.equal(performanceFailure, false);
+    } catch (error) {
+      if (!performanceFailure) throw error;
+      assert.equal(record(error).code, 1);
+      assert.equal(typeof record(error).stdout, "string");
+      execution = { stdout: String(record(error).stdout) };
+    }
     assert.ok(execution.stdout.includes("Running mcpval validation"));
     assert.ok(!execution.stdout.includes('"documentType":"mcpval.cli-result"'));
     if (dryRun) assert.ok(execution.stdout.includes("Dry run complete. No requests were sent."));
     else {
-      assert.match(execution.stdout, /Assurance INVENTORY: core=[A-Za-z]+, security=[A-Za-z]+, operations=[A-Za-z]+/);
+      assert.match(execution.stdout, performanceFailure ? /Assurance NATIVE:.*operations=NotReady/ :
+        /Assurance INVENTORY: core=[A-Za-z]+, security=[A-Za-z]+, operations=[A-Za-z]+/);
     }
     const outputs = Object.fromEntries((await readFile(environment.GITHUB_OUTPUT!, "utf8")).trim().split("\n").map(line => {
       const separator = line.indexOf("=");
       return [line.slice(0, separator), line.slice(separator + 1)];
     }));
-    assert.equal(outputs["exit-code"], "0");
+    assert.equal(outputs["exit-code"], performanceFailure ? "1" : "0");
     assert.equal(outputs["artifact-state"], dryRun ? "plan-only" : "published");
     if (dryRun) {
       assert.equal(outputs["result-path"], "");
@@ -286,8 +364,15 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
     assert.equal(outputs["validation-id"], record(result.run).validationId);
     assert.equal(outputs["target-identity-sha256"], record(result.run).targetIdentitySha256);
     assert.equal(outputs["policy-passed"], String(record(result.policyDecision).passed));
-    assert.equal(record(record(record(result.run).capabilitySnapshot).payload).toolInvocationAttempted, false);
-    await assertSafeMethodAudit(auditMethods);
+    if (performanceFailure) {
+      assert.equal(outputs["policy-passed"], "false");
+      const performance = record(record(result.measurements).performanceTesting);
+      assert.equal(performance.status, "failed");
+      assert.equal(record(performance.throughput).meetsPerformanceTargets, false);
+    } else {
+      assert.equal(record(record(record(result.run).capabilitySnapshot).payload).toolInvocationAttempted, false);
+      await assertSafeMethodAudit(auditMethods);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 }
