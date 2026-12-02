@@ -15,6 +15,15 @@ import { parse as parseYaml } from "yaml";
 
 const packageRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 
+function runtimeEnvironment(): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const name of config.cliEnvironment.runtime) {
+    const value = process.env[name];
+    if (value !== undefined) environment[name] = value;
+  }
+  return environment;
+}
+
 function record(value: unknown): Record<string, unknown> {
   assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -242,11 +251,11 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
       "dry-run": String(dryRun)
     });
     const environment: NodeJS.ProcessEnv = {
+      ...runtimeEnvironment(),
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: root, DOTNET_CLI_HOME: root,
       TMPDIR: root, TEMP: root, TMP: root, DOTNET_NOLOGO: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1",
       GITHUB_OUTPUT: join(root, "github-output"), GITHUB_ACTION_PATH: actionRoot, MCPVAL_ACTUAL_CLI: resolve(cli)
     };
-    for (const name of ["SYSTEMROOT", "WINDIR", "PATHEXT"]) if (process.env[name]) environment[name] = process.env[name];
     for (const [name, expression] of Object.entries(record(validation.env))) {
       const match = /^\$\{\{\s*inputs\.([a-z-]+)\s*\}\}$/.exec(String(expression));
       assert.ok(match);
@@ -302,6 +311,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
   const operationSignal = AbortSignal.any([context.signal, lifecycle.signal]);
   const client = new Client({ name: "mcpval-integration", version: "1" });
   const environment: Record<string, string> = {
+    ...runtimeEnvironment(),
     PATH: process.env.PATH ?? "",
     HOME: root, DOTNET_CLI_HOME: root, TMPDIR: root, TMP: root, TEMP: root,
     USERPROFILE: root, APPDATA: join(root, "AppData", "Roaming"), LOCALAPPDATA: join(root, "AppData", "Local"),
@@ -312,10 +322,6 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     [config.localExecution.environmentVariable]: "true",
   };
   if (artifactRoot) environment.MCPVAL_ARTIFACT_DIRECTORY = artifactRoot;
-  for (const name of ["SYSTEMROOT", "WINDIR", "PATHEXT"]) {
-    const value = process.env[name];
-    if (value) environment[name] = value;
-  }
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [process.env.MCPVAL_INTEGRATION_SERVER ?? join(packageRoot, "dist/index.js")],
