@@ -20,6 +20,13 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Gate opted-in incomplete result assertions under balanced/strict policy even
+  without a baseline, retaining typed incomplete evidence and the existing
+  policy exit `1`. Ordinary unasserted inventory behavior is unchanged.
+- Record exact blocking policy claim identities after suppressions and use them
+  to prioritize shared report actions and opening reasons. Wrapper text exposes
+  the same claims, corrections and evidence references without recalculating
+  policy. Historical missing attribution remains unknown.
 - Retain protocol-probe admission denial as incomplete evidence instead of a
   framework error when an exact operation/input selection forbids the probe.
 - Count completed catalog operations rather than HTTP success during performance

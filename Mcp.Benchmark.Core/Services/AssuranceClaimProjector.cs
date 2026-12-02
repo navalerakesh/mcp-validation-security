@@ -229,7 +229,8 @@ public static class AssuranceClaimProjector
                     _ => AssuranceRequirementLevel.Policy
                 },
                 Authority = AssuranceAuthority.ProviderPolicy,
-                Source = new AssuranceSourceReference { Revision = AssuranceProfileCatalog.Revision },
+                Source = new AssuranceSourceReference { Revision = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? OperatorResultAssertions.Revision : AssuranceProfileCatalog.Revision },
                 Applicability = coverage.Status == ValidationCoverageStatus.NotApplicable
                     ? AssuranceApplicability.NotApplicable
                     : AssuranceApplicability.Applicable,
@@ -239,7 +240,13 @@ public static class AssuranceClaimProjector
                 EvidenceIds = conflicts.Length == 0 ? [ValidationEvidenceIdBuilder.ForCoverage(coverage)]
                     : new[] { ValidationEvidenceIdBuilder.ForCoverage(coverage) }
                         .Concat(ConflictEvidenceIds(coverage, conflicts)).ToArray(),
-                Summary = coverage.Reason ?? $"Coverage outcome: {coverage.Outcome}."
+                Summary = coverage.Reason ?? $"Coverage outcome: {coverage.Outcome}.",
+                Remediation = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? OperatorResultAssertions.Remediation(coverage.Outcome) : null,
+                Metadata = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? new(StringComparer.Ordinal) { ["layerId"] = OperatorResultAssertions.LayerId,
+                        ["assertionRevision"] = OperatorResultAssertions.Revision }
+                    : new(StringComparer.Ordinal)
             });
         }
     }

@@ -173,6 +173,24 @@ for (const variant of ["performance-pass", "performance-threshold", "performance
   });
 }
 
+function ownedAssertionConfiguration(expected: string | number) {
+  return {
+    assurance: { profile: "inventory" },
+    execution: { mode: "standard", maxRequests: 500, maxConcurrency: 1, timeoutSeconds: 10 },
+    validation: { categories: {
+      protocol: { testMessageFormat: false, testNotifications: false },
+      tools: { testParameterValidation: false, customScenarios: [{
+        toolName: "get_counter", parameters: {},
+        resultAssertion: { pointer: "/structuredContent/value", expected },
+      }] },
+      security: { testInputValidation: false, testMalformedMessages: false, testInjectionAttacks: false, testAuthenticationBypass: false },
+      performance: { testConcurrentRequests: false, testResponseTimes: false, testThroughput: false },
+      errorHandling: { testInvalidMethods: false, testMalformedJson: false, testConnectionInterruption: false,
+        testTimeoutHandling: false, testGracefulDegradation: false },
+    } },
+  };
+}
+
 test("Actual CLI saved operator assertion detects change, missing evidence and comparable recovery", { timeout: 120_000 }, async () => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built or installed CLI is required.");
@@ -188,21 +206,7 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
     const state = join(root, "fixture-state.json"), audit = join(root, "methods.jsonl");
     const configurationFile = join(root, "private-config.json");
     const secret = "owned-private-expected-value-canary";
-    const configuration = {
-      assurance: { profile: "inventory" },
-      execution: { mode: "standard", maxRequests: 500, maxConcurrency: 1, timeoutSeconds: 10 },
-      validation: { categories: {
-        protocol: { testMessageFormat: false, testNotifications: false },
-        tools: { testParameterValidation: false, customScenarios: [{
-          toolName: "get_counter", parameters: {},
-          resultAssertion: { pointer: "/structuredContent/value", expected: secret },
-        }] },
-        security: { testInputValidation: false, testMalformedMessages: false, testInjectionAttacks: false, testAuthenticationBypass: false },
-        performance: { testConcurrentRequests: false, testResponseTimes: false, testThroughput: false },
-        errorHandling: { testInvalidMethods: false, testMalformedJson: false, testConnectionInterruption: false,
-          testTimeoutHandling: false, testGracefulDegradation: false },
-      } },
-    };
+    const configuration = ownedAssertionConfiguration(secret);
     await writeFile(configurationFile, JSON.stringify(configuration), { mode: 0o600 });
     const privateBytes = await readFile(configurationFile);
     const server = `${JSON.stringify(process.execPath)} ${JSON.stringify(join(root, "mcp-fixture-assertion.cjs"))} --state-file ${JSON.stringify(state)} --audit-methods ${JSON.stringify(audit)}`;
@@ -214,7 +218,7 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
       const output = join(root, label);
       const args = ["validate", "--server", server, "--config", configurationFile,
         "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", output];
-      if (baseline) args.push("--baseline", baseline, "--regression-only", "--policy", "strict");
+      if (baseline) args.push("--baseline", baseline);
       let exit = 0, consoleOutput = "";
       try {
         const completed = await promisify(execFile)(cli, args, { cwd: root, timeout: 30_000, maxBuffer: 1024 * 1024 });
@@ -249,6 +253,14 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
       const html = await readFile(join(bundle, htmlName), "utf8");
       assert.ok(html.includes("Operator result assertion"));
       assert.ok(html.includes(String(claim.evidenceIds[0])));
+      if (expectedExit === 1 && assertion[0].outcome === "failed") {
+        const policy = record(result.policyDecision);
+        assert.ok(Array.isArray(policy.blockingClaimIds) && policy.blockingClaimIds.includes(claim.claimId));
+        assert.match(html, /Inventory policy requirements not met/);
+        assert.match(html, /class="decision-reason">Operator result assertion/);
+        const nextAction = html.match(/class="next-action-summary">([^<]+)</)?.[1];
+        assert.ok(nextAction?.includes("target maintainer"), "The assertion correction must lead unrelated collection advice.");
+      }
       for (const file of files.filter(name => /\.(json|html|md|xml)$/.test(name))) {
         const text = await readFile(join(bundle, file), "utf8");
         assert.ok(!text.includes(secret) && !text.includes("owned-private-changed-value-canary"), file);
@@ -259,12 +271,20 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
       return { result, assertion: assertion[0], claim, path };
     }
 
+    const firstWrong = await run("first-wrong", { mode: "complete", value: "owned-private-changed-value-canary" }, 1);
+    assert.equal(firstWrong.assertion.outcome, "failed");
+    const firstIncomplete = await run("first-incomplete", { mode: "input-required" }, 1);
+    assert.equal(firstIncomplete.assertion.outcome, "inconclusive");
+    assert.equal(record(firstIncomplete.result.policyDecision).passed, false);
+    assert.ok(Array.isArray(record(firstIncomplete.result.policyDecision).blockingClaimIds));
     const baseline = await run("baseline", { mode: "complete", value: secret }, 0);
     assert.equal(baseline.assertion.outcome, "succeeded");
     const matching = await run("matching", { mode: "complete", value: secret }, 0, baseline.path);
     assert.equal(record(matching.result.baselineComparison).isRegression, false);
     const changed = await run("changed", { mode: "complete", value: "owned-private-changed-value-canary" }, 1, baseline.path);
     assert.equal(changed.assertion.outcome, "failed");
+    const stillWrong = await run("still-wrong", { mode: "complete", value: "owned-private-changed-value-canary" }, 1, changed.path);
+    assert.equal(stillWrong.assertion.outcome, "failed", "A failing baseline must not waive the saved assertion.");
     const missing = await run("missing-value", { mode: "complete" }, 1, baseline.path);
     assert.equal(missing.assertion.outcome, "failed");
     assert.match(String(missing.assertion.reason), /value is missing/);
@@ -433,10 +453,12 @@ test("Actual CLI help uses the execution command surface without reading config 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const variant of ["collected", "plan-only", "performance-threshold"]) {
+for (const variant of ["collected", "plan-only", "performance-threshold", "operator-assertion"]) {
 test(`Actual Action publishes typed ${variant} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
   const dryRun = variant === "plan-only";
   const performanceFailure = variant === "performance-threshold";
+  const assertionFailure = variant === "operator-assertion";
+  const expectedFailure = performanceFailure || assertionFailure;
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
   const actionRoot = resolve(packageRoot, "..");
@@ -469,6 +491,15 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
       Object.assign(inputs, { "config-file": configuration, assurance: "native", mode: "standard",
         mcpspec: "2025-11-25", "max-requests": "1000" });
     }
+    if (assertionFailure) {
+      const configuration = join(root, "assertion.json"), state = join(root, "fixture-state.json");
+      await writeFile(configuration, JSON.stringify(ownedAssertionConfiguration(42)), { mode: 0o600 });
+      await writeFile(state, JSON.stringify({ mode: "complete", value: 41 }));
+      const assertionFixture = resolve(actionRoot, "Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-assertion.cjs");
+      Object.assign(inputs, { "config-file": configuration, assurance: "inventory", mode: "standard",
+        "protocol-era": "modern", mcpspec: "2026-07-28",
+        server: `${JSON.stringify(process.execPath)} ${JSON.stringify(assertionFixture)} --state-file ${JSON.stringify(state)}` });
+    }
     const environment: NodeJS.ProcessEnv = {
       ...runtimeEnvironment(),
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: root, DOTNET_CLI_HOME: root,
@@ -485,9 +516,9 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
     try {
       execution = await promisify(execFile)(bash, [script.replaceAll("\\", "/")],
         { cwd: root, env: environment, timeout: 45_000, maxBuffer: 1024 * 1024 });
-      assert.equal(performanceFailure, false);
+      assert.equal(expectedFailure, false);
     } catch (error) {
-      if (!performanceFailure) throw error;
+      if (!expectedFailure) throw error;
       assert.equal(record(error).code, 1);
       assert.equal(typeof record(error).stdout, "string");
       execution = { stdout: String(record(error).stdout) };
@@ -503,7 +534,7 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
       const separator = line.indexOf("=");
       return [line.slice(0, separator), line.slice(separator + 1)];
     }));
-    assert.equal(outputs["exit-code"], performanceFailure ? "1" : "0");
+    assert.equal(outputs["exit-code"], expectedFailure ? "1" : "0");
     assert.equal(outputs["artifact-state"], dryRun ? "plan-only" : "published");
     if (dryRun) {
       assert.equal(outputs["result-path"], "");
@@ -520,6 +551,15 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
       const performance = record(record(result.measurements).performanceTesting);
       assert.equal(performance.status, "failed");
       assert.equal(record(performance.throughput).meetsPerformanceTargets, false);
+    } else if (assertionFailure) {
+      assert.equal(outputs["policy-passed"], "false");
+      const tools = record(record(result.measurements).toolValidation).toolResults;
+      assert.ok(Array.isArray(tools));
+      const tool = record(tools[0]);
+      assert.equal(tool.executionSuccessful, true);
+      assert.equal(record(tool.resultAssertion).outcome, "failed");
+      const blocking = record(result.policyDecision).blockingClaimIds;
+      assert.ok(Array.isArray(blocking) && blocking.length === 1);
     } else {
       assert.equal(record(record(record(result.run).capabilitySnapshot).payload).toolInvocationAttempted, false);
       await assertSafeMethodAudit(auditMethods);

@@ -18,6 +18,19 @@ public static class OperatorResultAssertions
 
     public static string Scope(string toolName) => ValidationEvidenceIdBuilder.ForClaim("operator-result-assertion", toolName);
 
+    public static bool IsAssertionClaim(AssuranceClaim claim) =>
+        claim.Authority == AssuranceAuthority.ProviderPolicy && claim.Dimension == AssuranceDimension.Operations &&
+        claim.Metadata.GetValueOrDefault("layerId") == LayerId;
+
+    public static string? Remediation(ValidationOutcome outcome) => outcome switch
+    {
+        ValidationOutcome.Succeeded => null,
+        ValidationOutcome.Failed => "The target maintainer should correct the unexpected result against the approved private check, then rerun the same configuration. Changing the expectation does not prove recovery.",
+        ValidationOutcome.AuthRequired => "The operator must supply approved target credentials and rerun the saved check. Authentication-required evidence cannot establish a satisfied assertion baseline.",
+        ValidationOutcome.Cancelled => "The operator must resolve the interruption and approve a new bounded run of the saved check. Partial execution cannot establish a satisfied assertion baseline.",
+        _ => "The operator must resolve the recorded completion blocker and rerun the approved private check. A completed valid result is required before accepting this assertion baseline."
+    };
+
     public static CapturedResultAssertion Capture(ToolResultAssertionConfig configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

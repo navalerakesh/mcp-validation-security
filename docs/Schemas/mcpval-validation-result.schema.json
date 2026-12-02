@@ -838,6 +838,11 @@
         "totalSignalCount": { "type": "integer", "minimum": 0 },
         "unsuppressedSignalCount": { "type": "integer", "minimum": 0 },
         "blockingSignalCount": { "type": "integer", "minimum": 0 },
+        "blockingClaimIds": {
+          "type": ["array", "null"], "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Exact claims behind unsuppressed blocking policy signals. Absent/null means historical attribution is unavailable; an empty list does not imply policy passed."
+        },
         "reasons": { "type": "array", "items": { "type": "string" } },
         "suppressedSignalCount": { "type": "integer", "minimum": 0 },
         "appliedSuppressions": { "type": "array", "items": { "$ref": "#/$defs/appliedSuppression" } },

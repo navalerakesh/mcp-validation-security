@@ -43,6 +43,17 @@ Modern automatic and explicit positive tool probes share the same completed-resp
 
 When inventory evidence is recorded, the opening reason explains that scope rather than repeating certificate non-issuance. Recorded interruptions, blocking findings and failed policy still take precedence; an empty artifact does not acquire a fabricated completion explanation.
 
+For new results, `policyDecision.blockingClaimIds` identifies the claims that
+actually blocked the selected policy after suppressions. Those claims lead
+the shared HTML/Markdown action list before unrelated collection advice.
+The opening reason uses that same first blocker; failed inventory policy is
+explicitly labeled as not met. An operator assertion is not a protocol violation:
+completed mismatches and incomplete operations retain different claim outcomes.
+Correction guidance identifies the responsible target maintainer or operator
+without exposing private expectations. Historical results without blocker IDs
+retain their recorded policy and reasons; offline rendering does not invent
+missing attribution or re-evaluate the gate.
+
 The report follows the system light/dark preference and offers a local System/Light/Dark selector without browser storage. One shared palette governs cards, tables, text, controls and statuses. A CSP-hash-allowlisted local script provides filtering, in-place action evidence and deliberate deep-link navigation. There is no external active content. All claims remain in the static document without JavaScript. Links reveal the relevant disclosure, not every unrelated section. Links to included observations reach their exact rows; references without included payload are labeled as canonical references, not fabricated observations.
 
 Main review sections have a consistent boundary, default-open native headings and flat supporting disclosures rather than repeated nested cards. The full row opens with a click, Enter or Space. A leading chevron and desktop Expand/Collapse hint clarify the affordance without contributing to its accessible name. Ordinary toggles do not navigate. Print retains the real section headings and all included evidence.

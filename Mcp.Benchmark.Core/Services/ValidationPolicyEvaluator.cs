@@ -86,6 +86,8 @@ public static class ValidationPolicyEvaluator
             TotalSignalCount = signals.Count,
             UnsuppressedSignalCount = unsuppressedSignals.Count,
             BlockingSignalCount = blockingSignals.Count,
+            BlockingClaimIds = blockingSignals.Where(signal => signal.ClaimId != null)
+                .Select(signal => signal.ClaimId!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
             Reasons = blockingSignals.Select(signal => signal.Description).Distinct(StringComparer.Ordinal).ToList(),
             SuppressedSignalCount = suppressedSignalCount,
             AppliedSuppressions = appliedSuppressions.Values.OrderBy(value => value.Id, StringComparer.Ordinal).ToList(),
@@ -138,7 +140,7 @@ public static class ValidationPolicyEvaluator
                 "validation-run",
                 SeverityBand.Critical,
                 $"Previously observed non-success claim lacks current evidence: {claimId}.",
-                false));
+                false, claimId));
         }
 
         foreach (var change in result.BaselineComparison.NewNonSuccessClaims)
@@ -154,7 +156,7 @@ public static class ValidationPolicyEvaluator
             change.Subject,
             change.Outcome is AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error ? SeverityBand.Critical : SeverityBand.High,
             $"New non-success assurance claim relative to baseline: {change.ClaimId} ({change.Outcome}).",
-                true));
+                true, change.ClaimId));
         }
 
         if (result.BaselineComparison.IsRegression && result.BaselineComparison.NewNonSuccessClaims.Count == 0 &&
@@ -353,6 +355,8 @@ public static class ValidationPolicyEvaluator
             var kind = claim.Outcome switch
             {
                 AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error => PolicySignalKind.GateReject,
+                AssuranceClaimOutcome.Incomplete when OperatorResultAssertions.IsAssertionClaim(claim) =>
+                    PolicySignalKind.OperatorAssertionIncomplete,
                 AssuranceClaimOutcome.Incomplete => PolicySignalKind.CoverageDebt,
                 AssuranceClaimOutcome.ReviewRequired when !advisory => PolicySignalKind.GateReviewRequired,
                 _ => PolicySignalKind.StructuredFinding
@@ -375,7 +379,7 @@ public static class ValidationPolicyEvaluator
                 claim.Subject,
                 severity,
                 claim.Summary,
-                true));
+                true, claim.ClaimId));
         }
 
         return signals
@@ -443,6 +447,7 @@ public static class ValidationPolicyEvaluator
     private static bool Blocks(string mode, PolicySignal signal)
     {
         if (signal.Kind == PolicySignalKind.OutsideSelectedScope) return false;
+        if (signal.Kind == PolicySignalKind.OperatorAssertionIncomplete) return mode != ValidationPolicyModes.Advisory;
         if (signal.Kind is PolicySignalKind.ExecutionIntegrity or PolicySignalKind.CriticalError or PolicySignalKind.BaselineUnavailable or PolicySignalKind.BaselineEvidenceMissing)
         {
             return true;
@@ -550,6 +555,7 @@ public static class ValidationPolicyEvaluator
         BaselineRegression,
         BaselineUnavailable,
         BaselineEvidenceMissing,
+        OperatorAssertionIncomplete,
         OutsideSelectedScope
     }
 
@@ -562,5 +568,6 @@ public static class ValidationPolicyEvaluator
         string Component,
         SeverityBand Severity,
         string Description,
-        bool Suppressible);
+        bool Suppressible,
+        string? ClaimId = null);
 }

@@ -516,11 +516,17 @@ function formatValidationResult(json: Record<string, unknown>, exitCode: number)
       if (typeof reason === "string") lines.push(`Policy Reason: ${reason}`);
     }
   }
-  if (Array.isArray(core?.blockingClaimIds) && Array.isArray(assurance?.claims)) {
-    for (const id of core.blockingClaimIds.slice(0, 3)) {
-      if (typeof id !== "string") continue;
+  const blockerIds = [
+    ...(policy?.passed === false && Array.isArray(policy.blockingClaimIds) ? policy.blockingClaimIds : []),
+    ...(Array.isArray(core?.blockingClaimIds) ? core.blockingClaimIds : []),
+  ].filter((id): id is string => typeof id === "string");
+  if (Array.isArray(assurance?.claims)) {
+    for (const id of [...new Set(blockerIds)].slice(0, 3)) {
       const claim = assurance.claims.map(objectFields).find(item => item?.claimId === id);
       lines.push(`Blocking Claim: ${id} — ${recordedText(claim?.summary)}`);
+      if (typeof claim?.remediation === "string") lines.push(`Next Action: ${claim.remediation}`);
+      if (Array.isArray(claim?.evidenceIds))
+        lines.push(`Evidence: ${claim.evidenceIds.filter((value): value is string => typeof value === "string").slice(0, 3).join(", ")}`);
     }
   }
   lines.push("Recorded assessments do not override execution termination or policy disposition.");

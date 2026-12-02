@@ -101,6 +101,8 @@ public sealed class OperatorResultAssertionTests
         var original = InvocationSelection.Describe(categories).Single().InputsSha256;
         original.Should().Be(CanonicalJsonDigest.ComputeObject(legacyShape));
         scenario.ResultAssertion = new() { Pointer = "/value", Expected = JsonSerializer.SerializeToElement(42) };
+        FluentActions.Invoking(() => ToolScenarioInputs.CapturePositiveScenarios(categories.ToolTesting))
+            .Should().Throw<ArgumentException>().WithMessage("*Argument-only capture cannot discard*");
         var withAssertion = InvocationSelection.Describe(categories).Single().InputsSha256;
         withAssertion.Should().NotBe(original);
         scenario.ResultAssertion.Expected = JsonSerializer.SerializeToElement(43);
@@ -110,7 +112,7 @@ public sealed class OperatorResultAssertionTests
     [Theory]
     [InlineData(true, NativeAssessmentStatus.Satisfied, 0)]
     [InlineData(false, NativeAssessmentStatus.IssuesFound, 1)]
-    [InlineData(null, NativeAssessmentStatus.Incomplete, 2)]
+    [InlineData(null, NativeAssessmentStatus.Incomplete, 1)]
     public async Task ScenarioCoverage_ShouldGateOperatorOutcomeWithoutChangingCoreConformance(
         bool? matches, NativeAssessmentStatus expected, int exit)
     {
@@ -147,6 +149,29 @@ public sealed class OperatorResultAssertionTests
         var incompatible = ValidationBaselineEvaluator.Compare(failed, changedExpectation);
         incompatible.IsComparable.Should().BeFalse();
         incompatible.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "balanced", 0)]
+    [InlineData(false, "balanced", 1)]
+    [InlineData(null, "balanced", 1)]
+    [InlineData(null, "strict", 1)]
+    [InlineData(null, "advisory", 0)]
+    public async Task FirstInventoryRun_ShouldGateTheOptedInAssertionWithoutABaseline(bool? matches, string mode, int exit)
+    {
+        var result = await AssessedResult(matches);
+        result.Assurance = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, mode);
+        AssuranceExitCodeMapper.Map(result).Should().Be(exit);
+        var claim = result.Assurance.Claims.Single(item => item.Subject == OperatorResultAssertions.Scope("owned-tool"));
+        claim.Outcome.Should().Be(matches == true ? AssuranceClaimOutcome.Satisfied :
+            matches == false ? AssuranceClaimOutcome.Violated : AssuranceClaimOutcome.Incomplete);
+        if (exit == 1)
+        {
+            result.PolicyOutcome.BlockingClaimIds.Should().Contain(claim.ClaimId);
+            claim.Remediation.Should().NotBeNullOrWhiteSpace();
+        }
+        else result.PolicyOutcome.BlockingClaimIds.Should().NotContain(claim.ClaimId);
     }
 
     private static async Task<ValidationResult> AssessedResult(bool? matches, int expectedValue = 42)

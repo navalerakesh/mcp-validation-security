@@ -8,13 +8,18 @@ Local MCP server that wraps the [mcpval CLI](https://github.com/navalerakesh/mcp
 
 > **Breaking changes:** Upgrade this wrapper and the CLI together within the stable 3.x release family. Follow the [3.0 upgrade checklist](../docs/SchemaCompatibility.md#upgrading-to-30); support for historical result files does not imply compatibility with an older CLI.
 
-## Quick Start (npx — no install needed)
+## Quick Start (npx — no wrapper install needed)
 
 ```bash
 npx -y mcpval-localmcp
 ```
 
 This starts the MCP server via stdio. Any MCP-compatible AI agent can connect to it.
+
+Node and a compatible installed CLI are still required; `npx` does not install
+the validator engine. The wrapper's STDIO connection to the agent is distinct
+from the target transport. Active native contexts support approved HTTPS
+targets; use the CLI directly for reviewed native STDIO targets.
 
 ## Install
 

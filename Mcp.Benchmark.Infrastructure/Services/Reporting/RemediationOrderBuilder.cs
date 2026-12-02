@@ -8,12 +8,17 @@ internal static class RemediationOrderBuilder
     internal static IReadOnlyList<RemediationOrderGroup> Build(ValidationResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
+        var blockingIds = result.PolicyOutcome is { Passed: false, BlockingClaimIds: { } ids }
+            ? ids.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        var blockingClaims = result.Assurance.Claims.Where(claim => blockingIds.Contains(claim.ClaimId)).ToArray();
         var candidates = new List<Candidate>();
         var protocolIds = new HashSet<(string Rule, string Component)>();
         var vulnerabilityIds = new HashSet<(string Rule, string Component)>();
         foreach (var violation in result.ProtocolCompliance?.Violations ?? [])
         {
             var component = string.IsNullOrWhiteSpace(violation.Category) ? "protocol" : violation.Category;
+            if (!string.IsNullOrWhiteSpace(violation.CheckId) && blockingClaims.Any(claim => claim.Subject == component &&
+                claim.Metadata.GetValueOrDefault("ruleId") == violation.CheckId)) continue;
             if (!string.IsNullOrWhiteSpace(violation.CheckId)) protocolIds.Add((violation.CheckId, component));
             candidates.Add(new(violation.Description, violation.Recommendation, component, violation.CheckId,
                 violation.SpecReference, MapSeverity(violation.Severity), null, ValidationRuleSourceClassifier.GetSource(violation),
@@ -21,6 +26,8 @@ internal static class RemediationOrderBuilder
         }
         foreach (var vulnerability in result.SecurityTesting?.Vulnerabilities ?? [])
         {
+            if (!string.IsNullOrWhiteSpace(vulnerability.Id) && blockingClaims.Any(claim => claim.Subject == vulnerability.AffectedComponent &&
+                claim.Metadata.GetValueOrDefault("ruleId") == vulnerability.Id)) continue;
             if (!string.IsNullOrWhiteSpace(vulnerability.Id)) vulnerabilityIds.Add((vulnerability.Id, vulnerability.AffectedComponent));
             candidates.Add(new(vulnerability.Description, vulnerability.Remediation, vulnerability.AffectedComponent,
                 vulnerability.Id, null, MapSeverity(vulnerability.Severity), null, ValidationRuleSourceClassifier.GetSource(vulnerability),
@@ -49,7 +56,8 @@ internal static class RemediationOrderBuilder
                 _ => ValidationRuleSource.Guideline
             };
             candidates.Add(new(claim.Summary, claim.Remediation, claim.Subject, ruleId ?? claim.ClaimId, claim.Source.Uri,
-                severity, recordedSeverity, authority, claim.Dimension, gate, claim.ClaimId, outside));
+                severity, recordedSeverity, authority, claim.Dimension, gate, claim.ClaimId, outside,
+                PolicyBlocker: blockingIds.Contains(claim.ClaimId)));
         }
         foreach (var finding in result.PerformanceTesting?.Findings ?? [])
         {
@@ -66,6 +74,7 @@ internal static class RemediationOrderBuilder
                 "performance", null, null, null, null, ValidationRuleSource.Unspecified, AssuranceDimension.Operations, GateOutcome.CoverageDebt));
         }
 
+        var hasPolicyBlockers = candidates.Any(candidate => candidate.PolicyBlocker);
         return candidates.GroupBy(GetPriority).OrderBy(group => group.Key).Select(group =>
         {
             var (title, impact) = DescribePriority(group.Key);
@@ -77,12 +86,13 @@ internal static class RemediationOrderBuilder
                 .ThenBy(candidate => candidate.RuleId, StringComparer.Ordinal)
                 .ThenBy(candidate => candidate.ClaimId, StringComparer.Ordinal)
                 .Select(BuildItem).Distinct().ToArray();
-            return new RemediationOrderGroup(group.Key, title, impact, items);
+            return new RemediationOrderGroup(hasPolicyBlockers ? group.Key + 1 : group.Key, title, impact, items);
         }).ToArray();
     }
 
     private static int GetPriority(Candidate candidate)
     {
+        if (candidate.PolicyBlocker) return 0;
         if (candidate.OutsideSelectedScope) return 5;
         if (candidate.Authority == ValidationRuleSource.Heuristic || candidate.SafetyFinding) return 4;
         if (candidate.Dimension == AssuranceDimension.CoreProtocol && candidate.Authority != ValidationRuleSource.Spec &&
@@ -111,6 +121,7 @@ internal static class RemediationOrderBuilder
 
     private static (string Title, string Impact) DescribePriority(int priority) => priority switch
     {
+        0 => ("Current policy blockers", "Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection."),
         1 => ("Bootstrap & Protocol Version", "Establish trustworthy protocol and execution evidence before interpreting dependent results."),
         2 => ("Security & Authorization Boundaries", "Establish the recorded identity, authorization and security-control boundaries."),
         3 => ("Advertised Capabilities", "Align the recorded capability contracts and client expectations; preserve the distinction between discovery and execution."),
@@ -143,7 +154,7 @@ internal static class RemediationOrderBuilder
         string Issue, string? Remediation, string Component, string? RuleId, string? SpecReference,
         ValidationFindingSeverity? Severity, string? RecordedSeverity, ValidationRuleSource Authority,
         AssuranceDimension Dimension, GateOutcome Gate, string? ClaimId = null,
-        bool OutsideSelectedScope = false, bool SafetyFinding = false);
+        bool OutsideSelectedScope = false, bool SafetyFinding = false, bool PolicyBlocker = false);
 }
 
 internal sealed record RemediationOrderGroup(int Priority, string Title, string Impact, IReadOnlyList<RemediationOrderItem> Items);

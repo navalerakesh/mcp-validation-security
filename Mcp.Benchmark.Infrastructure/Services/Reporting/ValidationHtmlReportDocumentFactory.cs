@@ -44,7 +44,7 @@ internal sealed class ValidationHtmlReportDocumentFactory
             DetailLabel = detailLabel,
             Verbose = verbose,
             DecisionTitle = BuildDecisionTitle(result),
-            DecisionReason = BuildDecisionReason(result),
+            DecisionReason = BuildDecisionReason(result, remediationOrder),
             ScopeLimit = BuildScopeLimit(result),
             DecisionFacts = BuildDecisionFacts(result),
             RunReference = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(result.ValidationId)))[..12].ToLowerInvariant(),
@@ -187,7 +187,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         if (result.Run.TerminationOutcome == null) return "Execution outcome not recorded";
         if (result.Run.TerminationOutcome != ValidationOutcome.Succeeded) return "Execution not completed; assessment is limited";
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Inventory.ProfileId)
-            return "Inventory assessment evidence";
+            return result.PolicyOutcome is { Passed: false }
+                ? "Inventory policy requirements not met" : "Inventory assessment evidence";
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
             return result.Assurance.Assessments.NativeAssessment?.Status switch
             {
@@ -225,8 +226,14 @@ internal sealed class ValidationHtmlReportDocumentFactory
         };
     }
 
-    private static string BuildDecisionReason(ValidationResult result)
+    private static string BuildDecisionReason(ValidationResult result, IReadOnlyList<RemediationOrderGroup> remediationOrder)
     {
+        if (!IsInterrupted(result) && result.PolicyOutcome is { Passed: false, BlockingClaimIds: { Count: > 0 } blockers })
+        {
+            var primary = remediationOrder.SelectMany(group => group.Items)
+                .FirstOrDefault(item => item.ClaimId != null && blockers.Contains(item.ClaimId, StringComparer.Ordinal));
+            if (primary != null) return primary.Issue;
+        }
         if (!IsInterrupted(result) && result.Assurance.Assessments.NativeAssessment is { } native)
             return native.Status == NativeAssessmentStatus.Incomplete ? native.Reason
                 : result.PolicyOutcome is { Passed: false } nativePolicy ? nativePolicy.Reasons.FirstOrDefault() ?? nativePolicy.Summary
@@ -242,7 +249,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         ?? result.Assurance.Assessments.CoreConformance.BlockingClaimIds
             .Select(id => result.Assurance.Claims.FirstOrDefault(claim => claim.ClaimId == id)?.Summary)
             .FirstOrDefault(summary => !string.IsNullOrWhiteSpace(summary))
-        ?? (result.PolicyOutcome is { Passed: false } policy && !string.IsNullOrWhiteSpace(policy.Summary) ? policy.Summary : null)
+        ?? (result.PolicyOutcome is { Passed: false } policy
+            ? policy.Reasons.FirstOrDefault(reason => !string.IsNullOrWhiteSpace(reason)) ?? policy.Summary : null)
         ?? (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Inventory.ProfileId &&
             result.Run.TerminationOutcome == ValidationOutcome.Succeeded && result.Evidence.Coverage.Count > 0
             ? result.Run.ExecutionMode == ExecutionMode.Safe

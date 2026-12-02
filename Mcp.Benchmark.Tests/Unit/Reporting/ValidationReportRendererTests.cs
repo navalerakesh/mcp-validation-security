@@ -14,6 +14,61 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 
 public class ValidationReportRendererTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecordedPolicyBlocker_ShouldLeadUnrelatedCollectionAdviceWithoutReevaluation(bool regressionOnly)
+    {
+        var assertion = new AssuranceClaim
+        {
+            ClaimId = "owned-assertion", Subject = "get_counter", Dimension = AssuranceDimension.Operations,
+            Authority = AssuranceAuthority.ProviderPolicy, RequirementLevel = AssuranceRequirementLevel.OperationalObjective,
+            Source = new() { Revision = "fixture" },
+            Outcome = AssuranceClaimOutcome.Violated, Summary = "Completed value differs from the private expectation.",
+            Remediation = "Correct the target behavior and rerun the approved check.", EvidenceIds = ["owned-operation"]
+        };
+        var result = new ValidationResult
+        {
+            OverallStatus = ValidationStatus.Passed,
+            Assurance = new()
+            {
+                Profile = AssuranceProfileCatalog.Inventory,
+                CertificateEligibility = new() { ProfileId = "inventory", Status = CertificateEligibilityStatus.Ineligible },
+                Claims = [new()
+                {
+                    ClaimId = "protocol-debt", Subject = "protocol", Dimension = AssuranceDimension.CoreProtocol,
+                    Authority = AssuranceAuthority.ProviderPolicy, Outcome = AssuranceClaimOutcome.Incomplete,
+                    Source = new() { Revision = "fixture" }, RequirementLevel = AssuranceRequirementLevel.Policy,
+                    Summary = "Broader protocol evidence is missing."
+                }, assertion]
+            }
+        };
+        result.Run.TerminationOutcome = ValidationOutcome.Succeeded;
+        if (regressionOnly)
+            result.BaselineComparison = new()
+            {
+                ProfileId = "inventory", ProfileRevision = "fixture", IsComparable = true, IsRegression = true,
+                NewNonSuccessClaims = [new(assertion.ClaimId, assertion.Dimension, assertion.Authority, assertion.Outcome, assertion.Subject)]
+            };
+        result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig { RegressionOnly = regressionOnly });
+        var policyJson = JsonSerializer.Serialize(result.PolicyOutcome);
+        var model = new ValidationHtmlReportDocumentFactory().Create(result, new(), false);
+        model.PriorityActions.First().Item.ClaimId.Should().Be(assertion.ClaimId);
+        model.DecisionReason.Should().Be(assertion.Summary);
+        model.DecisionTitle.Should().Be("Inventory policy requirements not met");
+        var markdown = new MarkdownReportGenerator().GenerateReport(result);
+        markdown.IndexOf(assertion.Remediation, StringComparison.Ordinal)
+            .Should().BeLessThan(markdown.IndexOf("Collect the missing admitted evidence", StringComparison.Ordinal));
+        var html = _renderer.GenerateHtmlReport(result, new(), false);
+        html.Should().Contain("owned-operation");
+        JsonSerializer.Serialize(result.PolicyOutcome).Should().Be(policyJson);
+
+        result.PolicyOutcome.BlockingClaimIds = null;
+        var historical = new ValidationHtmlReportDocumentFactory().Create(result, new(), false);
+        historical.RemediationOrder.Should().NotContain(group => group.Title == "Current policy blockers");
+        result.PolicyOutcome.BlockingClaimIds.Should().BeNull("rendering must not reconstruct historical policy attribution");
+    }
+
     [Fact]
     public void NativeAssessment_ShouldRetainRecordedScopeAcrossMachineFormatsWithoutRewritingNames()
     {
@@ -833,7 +888,7 @@ public class ValidationReportRendererTests
 
         var html = _renderer.GenerateHtmlReport(result, result.ValidationConfig.Reporting, verbose: true);
 
-        html.Should().Contain("Inventory assessment evidence");
+        html.Should().Contain("Inventory policy requirements not met");
         html.Should().Contain("Profile does not issue certificates");
         html.Should().Contain("inventory / " + AssuranceProfileCatalog.Inventory.Revision);
         html.Should().Contain("<div class=\"fact-item__value\">2025-06-18</div>");
@@ -859,7 +914,7 @@ public class ValidationReportRendererTests
 
         html.Should().NotContain("Inventory Assessment Complete");
         html.Should().NotContain("Inventory completed with assurance evidence gaps");
-        html.Should().Contain("Inventory assessment evidence");
+        html.Should().Contain("Inventory policy requirements not met");
         JsonSerializer.Serialize(result.CloneWithoutSecrets()).Should().Be(before);
     }
 
@@ -1108,7 +1163,7 @@ public class ValidationReportRendererTests
         html.Should().Contain("Priority actions");
         html.Should().Contain("Read evidence here");
         html.Should().Contain("Priority 1");
-        html.Should().Contain("Bootstrap &amp; Protocol Version");
+        html.Should().Contain("Current policy blockers");
         html.Should().Contain("Why this matters");
         html.Should().Contain("Echo the negotiated protocol version in initialize.result.");
     }

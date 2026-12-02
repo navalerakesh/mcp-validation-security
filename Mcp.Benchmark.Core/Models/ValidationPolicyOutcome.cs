@@ -43,6 +43,13 @@ public class ValidationPolicyOutcome
     public int BlockingSignalCount { get; set; }
 
     /// <summary>
+    /// Recorded claim identities behind unsuppressed blocking signals; null means historical attribution is unavailable.
+    /// Signals such as baseline incompatibility need not have a claim.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? BlockingClaimIds { get; set; }
+
+    /// <summary>
     /// Gets or sets the reasons that drove the policy decision.
     /// </summary>
     public List<string> Reasons { get; set; } = new();
