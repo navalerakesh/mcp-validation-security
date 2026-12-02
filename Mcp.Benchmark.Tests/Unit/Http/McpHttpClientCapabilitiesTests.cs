@@ -22,6 +22,31 @@ namespace Mcp.Benchmark.Tests.Unit.Http;
 public class McpHttpClientCapabilitiesTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RawNotification_ShouldReachTransportWithBothRequiredResponseMediaTypes(bool setContentType)
+    {
+        using var http = new HttpClient(new RoutingHandler(request =>
+        {
+            var accepts = request.Headers.Accept.Select(value => value.MediaType).ToArray();
+            return accepts.Contains("application/json") && accepts.Contains("text/event-stream")
+                ? new HttpResponseMessage(HttpStatusCode.Accepted)
+                : new HttpResponseMessage(HttpStatusCode.NotAcceptable)
+                {
+                    Content = new StringContent("""{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Missing required Accept media types"}}""")
+                };
+        }));
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        client.SetProtocolVersion("2025-11-25");
+        client.ConfigureExecutionPolicy(new ExecutionPolicy { Mode = ExecutionMode.Standard, AllowPrivateAddresses = true });
+        var response = await client.SendRawJsonAsync("https://127.0.0.1/mcp",
+            """{"jsonrpc":"2.0","method":"notifications/initialized"}""", CancellationToken.None, setContentType);
+        response.StatusCode.Should().Be(202);
+        response.IsSuccess.Should().BeTrue();
+        response.RawJson.Should().BeNullOrEmpty();
+    }
+
+    [Theory]
     [InlineData(2, true)]
     [InlineData(12, false)]
     public void SuppliedArgumentInspection_ShouldBoundRepeatedAcyclicApplicationWork(int levels, bool admitted)

@@ -2579,11 +2579,10 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 $"Notification handling probe inconclusive due to transient transport pressure ({ValidationReliability.DescribeRetryableResponse(response)}).");
         }
 
-        // Server MUST NOT respond to notifications (empty body or 204 No Content)
-        // ACCEPTABLE: 202 Accepted (processing started)
-        if (response.StatusCode == 202)
+        if (response.StatusCode >= 400)
         {
-            return ProtocolProbeOutcome.Compliant();
+            return ProtocolProbeOutcome.Inconclusive(
+                $"Notification was not accepted by the HTTP transport (HTTP {response.StatusCode}); no notification-response verdict was measured.");
         }
 
         return string.IsNullOrWhiteSpace(response.RawJson)

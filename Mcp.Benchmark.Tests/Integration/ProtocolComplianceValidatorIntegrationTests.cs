@@ -113,7 +113,7 @@ public class ProtocolComplianceValidatorIntegrationTests : IClassFixture<McpServ
     }
 
     [Fact]
-    public async Task ValidateJsonRpcComplianceAsync_WithServerError_ShouldHandleGracefully()
+    public async Task ValidateJsonRpcComplianceAsync_WithServerError_ShouldRetainIncompleteProtocolEvidence()
     {
         // Arrange - Server returns HTTP error
         _testFixture.MockServer
@@ -134,7 +134,10 @@ public class ProtocolComplianceValidatorIntegrationTests : IClassFixture<McpServ
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().BeOneOf(TestStatus.Failed, TestStatus.Error);
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.NotificationHandling.NotificationFormatCorrect.Should().BeNull();
+        result.Violations.Should().NotContain(violation =>
+            violation.Description.Contains("Server MUST NOT respond to notifications", StringComparison.Ordinal));
         result.Duration.Should().BeGreaterThan(TimeSpan.Zero);
     }
 

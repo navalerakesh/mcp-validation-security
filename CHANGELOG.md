@@ -20,6 +20,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Send both required MCP response media types on raw JSON-RPC and interruption
+  probes instead of a wildcard-only Accept header. HTTP rejection of a
+  notification remains incomplete evidence, not a forbidden notification reply;
+  HTTP 202 with a nonempty body does not earn notification-compliance credit.
 - Gate opted-in incomplete result assertions under balanced/strict policy even
   without a baseline, retaining typed incomplete evidence and the existing
   policy exit `1`. Ordinary unasserted inventory behavior is unchanged.

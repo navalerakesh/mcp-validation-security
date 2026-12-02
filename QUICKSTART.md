@@ -2,6 +2,9 @@
 
 This guide gets you from installation to a first validation run and explains what the CLI produces.
 
+For isolated candidate installs, a published-3.2.0 migration rehearsal and
+release-channel reconciliation, use the [candidate operator journey](docs/ReleaseVerification.md#candidate-operator-journey).
+
 > **Breaking changes:** This guide describes 3.0 behavior. Existing users should follow the [3.0 upgrade checklist](docs/SchemaCompatibility.md#upgrading-to-30) and upgrade the CLI and local MCP wrapper together. Availability is determined by the published release, not this guide.
 
 ## 1. Install `mcpval`
@@ -57,15 +60,33 @@ mcpval validate \
 ## 3. Validate An Authenticated Server
 
 Use `--access authenticated` when the target is expected to require credentials.
+Provision `MCPVAL_TARGET_TOKEN` in the CLI process environment through your secret
+manager. Save the following nonsecret reference as `auth.json`; do not put the
+token value in this file, shell arguments or agent messages:
+
+```json
+{
+  "server": {
+    "authentication": {
+      "type": "bearer",
+      "tokenRef": { "provider": "environment", "name": "MCPVAL_TARGET_TOKEN" }
+    }
+  }
+}
+```
 
 ```bash
 mcpval validate \
   --server https://example.test/mcp \
   --access authenticated \
   --assurance inventory \
-  --token "$MCP_TOKEN" \
+  --config ./auth.json \
   --output ./mcp-reports
 ```
+
+Do not also supply `--token` or the legacy `MCPVAL_TOKEN` environment variable
+when testing this reference: those explicit token inputs take precedence.
+Credential availability establishes access, not authorization correctness.
 
 When a strategy supports it, you can use an interactive login flow instead of passing a token directly.
 
@@ -110,6 +131,11 @@ The CLI also writes `mcp-validation-<timestamp>-profile-summary.json` so CI or d
 Generated reports use full detail by default. HTML starts with the target, selected scope and assessment decision, keeping execution, assurance, policy and certificate disposition separate. Coverage and priority actions precede supporting domain evidence and provenance. `--report-detail minimal` reduces supporting detail without dropping the canonical claims or glossary; it is not an executive-only summary. See [Reports And Evidence](docs/Reporting.md).
 
 For regression-only CI gating:
+
+This mode gates changes, not continuing satisfaction of every saved check. For
+the unreleased operator result assertion, use the
+[balanced-policy saved-check recipe](docs/AssessmentIntegration.md#runnable-owned-check)
+on every run, adding a baseline for comparison.
 
 ```bash
 mcpval validate \
