@@ -145,10 +145,20 @@ public class PerformanceTestingConfig
 
     public void ValidateSupportedWorkload()
     {
+        var errors = GetUnsupportedWorkloadErrors();
+        if (errors.Count > 0) throw new NotSupportedException(string.Join(" ", errors));
+    }
+
+    public IReadOnlyList<string> GetUnsupportedWorkloadErrors()
+    {
+        var errors = new List<string>();
+        if (TestMemoryUsage)
+            errors.Add("Target-memory assessment requires an operator-owned observer; this build has no target-memory observer admission contract (PerformanceTesting.TestMemoryUsage).");
         if (ResponseTimeThresholdMs <= 0)
-            throw new NotSupportedException("PerformanceTesting.ResponseTimeThresholdMs must be a positive millisecond limit.");
+            errors.Add("PerformanceTesting.ResponseTimeThresholdMs must be a positive millisecond limit.");
         if (CustomScenarios is not { Count: 0 })
-            throw new NotSupportedException("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+            errors.Add("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+        return errors;
     }
 }
 

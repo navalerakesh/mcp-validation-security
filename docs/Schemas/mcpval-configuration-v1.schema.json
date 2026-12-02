@@ -875,7 +875,8 @@
                   "type": "boolean"
                 },
                 "TestMemoryUsage": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "const": false
                 },
                 "TestThroughput": {
                   "type": "boolean"

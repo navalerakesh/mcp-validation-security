@@ -10,8 +10,7 @@ public static class ComprehensiveAssessmentRequirements
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
-        try { configuration.Validation?.Categories?.PerformanceTesting?.ValidateSupportedWorkload(); }
-        catch (NotSupportedException exception) { errors.Add(exception.Message); }
+        errors.AddRange(configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? []);
         if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId &&
             (!planningOnly || describeExecutionRequirements) &&
             (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
@@ -39,8 +38,6 @@ public static class ComprehensiveAssessmentRequirements
                     errors.Add($"Comprehensive assessment requires category {categoryProperty.Name}.");
                     continue;
                 }
-                if (category is PerformanceTestingConfig { TestMemoryUsage: true })
-                    errors.Add("Target-memory assessment requires an operator-owned observer; this build has no target-memory observer admission contract.");
                 if (category is ToolTestingConfig tools)
                 {
                     try { ToolScenarioInputs.CaptureScenarios(tools); }

@@ -22,6 +22,8 @@ The format is based on Keep a Changelog, and this project follows semantic versi
   report wording consistent; descriptive scores do not override the decision.
 - Preserve partial performance observations on local validator faults without
   inventing target failures or passing incomplete measurements.
+- Reject unsupported target-memory observation requests consistently across
+  assurance profiles instead of silently ignoring them outside comprehensive.
 - Admit the already-documented `native` profile in the GitHub Action's argument
   validation; active execution still requires CLI policy admission.
 - Preserve extension read availability, authentication, cancellation and admission

@@ -12,6 +12,10 @@ Duration mode does not restart calibration rounds. Its recorded mode, requested 
 
 ### Unreleased catalog correctness corrections
 
+`TestMemoryUsage: true` is rejected before target work for every assurance
+profile. This build has no admitted target-memory observer; catalog latency or
+validator allocations cannot substitute for that evidence.
+
 `ResponseTimeThresholdMs` is a positive operator-selected limit on average
 recorded catalog-response latency. It is enforced only when `TestResponseTimes`
 is enabled and the measured interval/count completed with all timing samples.

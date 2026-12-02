@@ -42,6 +42,25 @@ public class PerformanceValidatorIntegrationTests
     }
 
     [Theory]
+    [InlineData("inventory")]
+    [InlineData("ci")]
+    [InlineData("native")]
+    [InlineData("comprehensive")]
+    [InlineData("provider")]
+    public async Task TargetMemoryRequest_ShouldFailAdmissionWithoutAnObserverForEveryProfile(string profile)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = profile;
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        configuration.Validation.Categories.PerformanceTesting.TestMemoryUsage = true;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true)
+            .Should().Contain(error => error.Contains("target-memory", StringComparison.OrdinalIgnoreCase));
+        var run = () => _validator.PerformLoadTestingAsync(configuration.Server, configuration.Validation.Categories.PerformanceTesting);
+        await run.Should().ThrowAsync<NotSupportedException>();
+        _httpClient.VerifyNoOtherCalls();
+    }
+
+    [Theory]
     [InlineData("2025-11-25", """{"jsonrpc":"2.0","id":"owned","result":{"tools":[]}}""", TestStatus.Passed)]
     [InlineData("2026-07-28", """{"jsonrpc":"2.0","id":"owned","result":{"resultType":"complete","tools":[]}}""", TestStatus.Passed)]
     [InlineData("2026-07-28", """{"jsonrpc":"2.0","id":"owned","result":{"resultType":"input_required","requestState":"owned","inputRequests":{"input":{"method":"roots/list"}}}}""", TestStatus.Inconclusive)]

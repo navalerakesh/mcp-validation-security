@@ -92,6 +92,7 @@ internal static class BoundedArtifactReader
                     duration["default"] = null;
                     duration["description"] = "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries.";
                     properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 0;
+                    properties[nameof(PerformanceTestingConfig.TestMemoryUsage)]!["const"] = false;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["minimum"] = 1;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["description"] =
                         "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements.";

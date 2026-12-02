@@ -63,6 +63,16 @@ test("Actual active CLI run preserves the STDIO session after notification obser
       await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
     const audit = join(root, "methods.jsonl");
     const server = `${JSON.stringify(process.execPath)} mcp-fixture-compliant.cjs --audit-methods ${JSON.stringify(audit)}`;
+    const memoryConfiguration = join(root, "unsupported-memory.json");
+    await writeFile(memoryConfiguration, JSON.stringify({
+      validation: { categories: { performance: { testMemoryUsage: true } } },
+    }));
+    await assert.rejects(promisify(execFile)(cli,
+      ["validate", "--server", server, "--assurance", "native", "--mode", "standard", "--config", memoryConfiguration],
+      { cwd: root, timeout: 10_000, maxBuffer: 128 * 1024 }),
+    error => record(error).code === 64 &&
+      /TestMemoryUsage/.test(`${record(error).stdout ?? ""}${record(error).stderr ?? ""}`));
+    await assert.rejects(access(audit), { code: "ENOENT" });
     await assert.rejects(promisify(execFile)(cli,
       ["validate", "--server", server, "--assurance", "comprehensive", "--mode", "standard"],
       { cwd: root, timeout: 10_000, maxBuffer: 128 * 1024 }),

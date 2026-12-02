@@ -32,6 +32,14 @@ public sealed class PublicArtifactSchemaTests
         AssertDoesNotConform("mcpval-configuration-v1.schema.json", JsonSerializer.SerializeToNode(configuration)!);
     }
 
+    [Fact]
+    public void PerformanceMemorySchema_ShouldRejectAnUnimplementedObserverRequest()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Validation.Categories.PerformanceTesting.TestMemoryUsage = true;
+        AssertDoesNotConform("mcpval-configuration-v1.schema.json", JsonSerializer.SerializeToNode(configuration)!);
+    }
+
     [Theory]
     [InlineData(null, true)]
     [InlineData(1, true)]
