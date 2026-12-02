@@ -270,7 +270,7 @@ for (const [name, version, compatible] of [
   });
 }
 
-for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed"]) {
+for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed", "operator-assertion-failed"]) {
   test(`validation text preserves independent recorded facts: ${scenario}`, async () => {
     const cli = await createMockCli();
     const keys = [config.cliPathEnvVar, "MOCK_WRITE_RESULT_JSON", "MOCK_RESULT_JSON", "MOCK_EXIT_CODE"];
@@ -287,13 +287,22 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
         findings: [{ ruleId: "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD", source: "guideline",
           observedOutcome: "failed", metadata: { thresholdMs: "100", observedMs: "500", comparison: "less-than-or-equal" } }],
       } } } : {}),
+      ...(scenario === "operator-assertion-failed" ? { measurements: { toolValidation: { toolResults: [{
+        toolName: "get_counter", status: "passed", executionSuccessful: true,
+        resultAssertion: {
+          layerId: "operator-result-assertions", scope: "owned-assertion", status: "covered", observedOutcome: "failed",
+          reason: "Operator result assertion for tool 'get_counter': the completed result does not match the operator's expected scalar.",
+        },
+      }] } } } : {}),
       assurance: {
         profile: { profileId: "ci", certificateEligible: false },
         certificateEligibility: { status: "ineligible" },
         assessments: {
           coreConformance: { status: scenario === "core-failed" ? "nonconformant" : "conformant",
             blockingClaimIds: scenario === "core-failed" ? ["exact-check"] : [] },
-          securityAssurance: { status: "verified" }, operationalReadiness: { status: scenario === "performance-failed" ? "notReady" : "ready" },
+          securityAssurance: { status: "verified" }, operationalReadiness: {
+            status: scenario === "performance-failed" || scenario === "operator-assertion-failed" ? "notReady" : "ready",
+          },
         },
         claims: [{ claimId: "exact-check", summary: "Observed response contradicts its declared schema." }],
         evidenceSummary: { covered: 31, applicableDeclarations: 50, totalDeclarations: 52,

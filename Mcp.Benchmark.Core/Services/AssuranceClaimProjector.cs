@@ -464,7 +464,8 @@ public static class AssuranceClaimProjector
         if (lane == EvaluationLane.ClientCompatibility) return AssuranceDimension.ClientCompatibility;
         if (lane == EvaluationLane.ExternalConformance) return AssuranceDimension.ExternalConformance;
         if (layerId.Contains("security", StringComparison.OrdinalIgnoreCase)) return AssuranceDimension.Security;
-        if (layerId.Contains("performance", StringComparison.OrdinalIgnoreCase) || layerId.Contains("error", StringComparison.OrdinalIgnoreCase))
+        if (layerId == OperatorResultAssertions.LayerId ||
+            layerId.Contains("performance", StringComparison.OrdinalIgnoreCase) || layerId.Contains("error", StringComparison.OrdinalIgnoreCase))
             return AssuranceDimension.Operations;
         return AssuranceDimension.CoreProtocol;
     }

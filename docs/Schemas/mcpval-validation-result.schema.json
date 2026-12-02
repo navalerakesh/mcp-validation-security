@@ -124,7 +124,20 @@
       "type": "object",
       "properties": {
         "protocolCompliance": { "$ref": "#/$defs/protocolMeasurement" },
-        "toolValidation": { "$ref": "#/$defs/catalogMeasurement" },
+        "toolValidation": {
+          "allOf": [{ "$ref": "#/$defs/catalogMeasurement" }],
+          "properties": {
+            "toolResults": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "resultAssertion": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coverage" }] }
+                }
+              }
+            }
+          }
+        },
         "resourceTesting": { "$ref": "#/$defs/catalogMeasurement" },
         "promptTesting": { "$ref": "#/$defs/catalogMeasurement" },
         "securityTesting": { "type": ["object", "null"] },

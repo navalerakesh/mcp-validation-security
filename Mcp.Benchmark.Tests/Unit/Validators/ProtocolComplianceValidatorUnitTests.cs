@@ -15,6 +15,21 @@ namespace Mcp.Benchmark.Tests.Unit;
 
 public class ProtocolComplianceValidatorUnitTests : IDisposable
 {
+    [Fact]
+    public async Task RestrictedInputScope_ShouldRetainProtocolProbeDebtWithoutAFrameworkError()
+    {
+        _mcpHttpClientMock.Setup(client => client.ValidateErrorCodesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("private-scope-canary"));
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new() { AdmittedExecutionMode = ExecutionMode.Standard });
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.Violations.Should().BeEmpty();
+        result.CriticalErrors.Should().BeEmpty();
+        result.Findings.Should().ContainSingle().Which.ObservedOutcome.Should().Be(ValidationOutcome.Blocked);
+        JsonSerializer.Serialize(result).Should().NotContain("private-scope-canary");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

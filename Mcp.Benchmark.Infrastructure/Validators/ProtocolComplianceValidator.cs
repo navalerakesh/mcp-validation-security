@@ -106,6 +106,21 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             {
                 errorValidation = await _httpClient.ValidateErrorCodesAsync(serverConfig.Endpoint!, ct);
             }
+            catch (Exception exception) when (ValidationReliability.IsPolicyBlockedException(exception))
+            {
+                result.Status = TestStatus.Inconclusive;
+                result.Message = "Protocol error probes were not admitted by the selected operation/input scope; no target enforcement verdict was measured.";
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.ProtocolActiveProbesNotRun,
+                    Category = "Coverage", Component = "protocol-error-probes",
+                    Source = ValidationRuleSource.Guideline, Severity = ValidationFindingSeverity.Info,
+                    ObservedOutcome = ValidationOutcome.Blocked, GateOverride = GateOutcome.CoverageDebt,
+                    Summary = result.Message,
+                    Recommendation = "Use separately approved protocol-probe scope when protocol conformance evidence is required."
+                });
+                return result;
+            }
             catch (Exception ex) when (ex.Message.Contains("401") || ex.Message.Contains("403"))
             {
                 Logger.LogWarning("Protocol compliance testing blocked by authentication (401/403). Marking as AuthRequired.");

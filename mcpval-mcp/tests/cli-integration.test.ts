@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { access, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, parse, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -172,6 +172,147 @@ for (const variant of ["performance-pass", "performance-threshold", "performance
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 }
+
+test("Actual CLI saved operator assertion detects change, missing evidence and comparable recovery", { timeout: 120_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli, "A freshly built or installed CLI is required.");
+  const evidenceDirectory = process.env.MCPVAL_ASSERTION_EVIDENCE_DIRECTORY;
+  if (evidenceDirectory) {
+    assert.ok(isAbsolute(evidenceDirectory));
+    await mkdir(evidenceDirectory, { recursive: true });
+  }
+  const root = await mkdtemp(join(evidenceDirectory ?? tmpdir(), "mcpval-assertion-journey-"));
+  try {
+    for (const file of ["mcp-fixture-assertion.cjs", "mcp-fixture-runtime.cjs"])
+      await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+    const state = join(root, "fixture-state.json"), audit = join(root, "methods.jsonl");
+    const configurationFile = join(root, "private-config.json");
+    const secret = "owned-private-expected-value-canary";
+    const configuration = {
+      assurance: { profile: "inventory" },
+      execution: { mode: "standard", maxRequests: 500, maxConcurrency: 1, timeoutSeconds: 10 },
+      validation: { categories: {
+        protocol: { testMessageFormat: false, testNotifications: false },
+        tools: { testParameterValidation: false, customScenarios: [{
+          toolName: "get_counter", parameters: {},
+          resultAssertion: { pointer: "/structuredContent/value", expected: secret },
+        }] },
+        security: { testInputValidation: false, testMalformedMessages: false, testInjectionAttacks: false, testAuthenticationBypass: false },
+        performance: { testConcurrentRequests: false, testResponseTimes: false, testThroughput: false },
+        errorHandling: { testInvalidMethods: false, testMalformedJson: false, testConnectionInterruption: false,
+          testTimeoutHandling: false, testGracefulDegradation: false },
+      } },
+    };
+    await writeFile(configurationFile, JSON.stringify(configuration), { mode: 0o600 });
+    const privateBytes = await readFile(configurationFile);
+    const server = `${JSON.stringify(process.execPath)} ${JSON.stringify(join(root, "mcp-fixture-assertion.cjs"))} --state-file ${JSON.stringify(state)} --audit-methods ${JSON.stringify(audit)}`;
+    const receipts: Record<string, unknown>[] = [];
+    async function run(label: string, value: Record<string, unknown>, expectedExit: number, baseline?: string) {
+      await writeFile(state, JSON.stringify(value));
+      const beforeAudit = (await readdir(root)).includes("methods.jsonl")
+        ? (await readFile(audit, "utf8")).trim().split("\n").length : 0;
+      const output = join(root, label);
+      const args = ["validate", "--server", server, "--config", configurationFile,
+        "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", output];
+      if (baseline) args.push("--baseline", baseline, "--regression-only", "--policy", "strict");
+      let exit = 0, consoleOutput = "";
+      try {
+        const completed = await promisify(execFile)(cli, args, { cwd: root, timeout: 30_000, maxBuffer: 1024 * 1024 });
+        consoleOutput = completed.stdout;
+      } catch (error) {
+        assert.equal(typeof record(error).code, "number");
+        exit = Number(record(error).code);
+        consoleOutput = `${record(error).stdout ?? ""}\n${record(error).stderr ?? ""}`;
+      }
+      assert.equal(exit, expectedExit, consoleOutput);
+      const observedMethods = (await readFile(audit, "utf8")).trim().split("\n").slice(beforeAudit)
+        .map(line => record(JSON.parse(line)).method);
+      assert.equal(observedMethods.filter(method => method === "tools/call").length, 1,
+        "The assertion must consume the existing admitted call, not trigger an additional invocation.");
+      const bundle = join(output, (await readdir(output))[0]), files = await readdir(bundle);
+      const resultName = files.find(name => name.endsWith("-result.json"));
+      const htmlName = files.find(name => name.endsWith("-report.html"));
+      assert.ok(resultName && htmlName);
+      const path = join(bundle, resultName), raw = await readFile(path, "utf8");
+      const result = record(JSON.parse(raw));
+      const declarations = record(result.evidence).coverage;
+      assert.ok(Array.isArray(declarations));
+      const assertion = declarations.map(record).filter(item => item.layerId === "operator-result-assertions");
+      assert.equal(assertion.length, 1);
+      const claims = record(result.assurance).claims;
+      assert.ok(Array.isArray(claims));
+      const claim = claims.map(record).find(item => item.subject === assertion[0].scope);
+      assert.ok(claim && Array.isArray(claim.evidenceIds) && claim.evidenceIds.length > 0);
+      assert.equal(claim.authority, "providerPolicy");
+      assert.equal(claim.dimension, "operations");
+      assert.equal(record(record(record(result.assurance).assessments).coreConformance).status, "incomplete");
+      const html = await readFile(join(bundle, htmlName), "utf8");
+      assert.ok(html.includes("Operator result assertion"));
+      assert.ok(html.includes(String(claim.evidenceIds[0])));
+      for (const file of files.filter(name => /\.(json|html|md|xml)$/.test(name))) {
+        const text = await readFile(join(bundle, file), "utf8");
+        assert.ok(!text.includes(secret) && !text.includes("owned-private-changed-value-canary"), file);
+        assert.ok(!text.includes("/structuredContent/value"), "Private assertion pointer must not be persisted.");
+      }
+      if (baseline) assert.equal(record(result.baselineComparison).isComparable, true);
+      receipts.push({ label, exit, assertionOutcome: assertion[0].outcome, claimId: claim.claimId, resultPath: path, htmlPath: join(bundle, htmlName) });
+      return { result, assertion: assertion[0], claim, path };
+    }
+
+    const baseline = await run("baseline", { mode: "complete", value: secret }, 0);
+    assert.equal(baseline.assertion.outcome, "succeeded");
+    const matching = await run("matching", { mode: "complete", value: secret }, 0, baseline.path);
+    assert.equal(record(matching.result.baselineComparison).isRegression, false);
+    const changed = await run("changed", { mode: "complete", value: "owned-private-changed-value-canary" }, 1, baseline.path);
+    assert.equal(changed.assertion.outcome, "failed");
+    const missing = await run("missing-value", { mode: "complete" }, 1, baseline.path);
+    assert.equal(missing.assertion.outcome, "failed");
+    assert.match(String(missing.assertion.reason), /value is missing/);
+    const unavailable = await run("incomplete", { mode: "input-required" }, 1, changed.path);
+    assert.equal(unavailable.assertion.outcome, "inconclusive");
+    assert.match(String(unavailable.assertion.reason), /client input/);
+    assert.deepEqual(record(unavailable.result.baselineComparison).resolvedNonSuccessClaimIds, []);
+    const restored = await run("restored", { mode: "complete", value: secret }, 0, changed.path);
+    assert.equal(restored.assertion.outcome, "succeeded");
+    const recovered = record(restored.result.baselineComparison).resolvedNonSuccessClaimIds;
+    assert.ok(Array.isArray(recovered) && recovered.includes(changed.claim.claimId));
+    assert.equal(restored.claim.claimId, baseline.claim.claimId);
+    assert.deepEqual(await readFile(configurationFile), privateBytes, "The same private configuration must survive every rerun unchanged.");
+
+    const invalidConfiguration = join(root, "invalid-config.json");
+    const invalid = structuredClone(configuration);
+    invalid.validation.categories.tools.customScenarios[0].resultAssertion.pointer = "#/invalid";
+    await writeFile(invalidConfiguration, JSON.stringify(invalid), { mode: 0o600 });
+    const before = await readFile(audit, "utf8");
+    await assert.rejects(promisify(execFile)(cli, ["validate", "--server", server, "--config", invalidConfiguration],
+      { cwd: root, timeout: 10_000, maxBuffer: 128 * 1024 }),
+    error => record(error).code === 64 && /ResultAssertion.Pointer/.test(`${record(error).stdout ?? ""}${record(error).stderr ?? ""}`));
+    assert.equal(await readFile(audit, "utf8"), before, "Invalid assertion configuration must not contact the target.");
+    const legacy = {
+      ...configuration, validation: { categories: { ...configuration.validation.categories,
+        tools: { ...configuration.validation.categories.tools,
+          customScenarios: [{ toolName: "get_counter", parameters: {} }] },
+      } },
+    };
+    const legacyFile = join(root, "without-assertion.json"), legacyOutput = join(root, "without-assertion");
+    await writeFile(legacyFile, JSON.stringify(legacy), { mode: 0o600 });
+    await writeFile(state, JSON.stringify({ mode: "complete", value: "owned-private-changed-value-canary" }));
+    await promisify(execFile)(cli, ["validate", "--server", server, "--config", legacyFile,
+      "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", legacyOutput],
+    { cwd: root, timeout: 30_000, maxBuffer: 1024 * 1024 });
+    const legacyBundle = join(legacyOutput, (await readdir(legacyOutput))[0]);
+    const legacyResultFile = (await readdir(legacyBundle)).find(name => name.endsWith("-result.json"));
+    assert.ok(legacyResultFile);
+    const legacyResult = record(JSON.parse(await readFile(join(legacyBundle, legacyResultFile), "utf8")));
+    const legacyCoverage = record(legacyResult.evidence).coverage;
+    assert.ok(Array.isArray(legacyCoverage) && !legacyCoverage.some(item => record(item).layerId === "operator-result-assertions"));
+    await writeFile(join(root, "journey-receipt.json"), JSON.stringify({
+      cases: receipts, privateConfigurationUnchanged: true, invalidConfigurationExit: 64, unchangedScenarioExit: 0,
+    }, null, 2));
+  } finally {
+    if (!evidenceDirectory) await rm(root, { recursive: true, force: true });
+  }
+});
 
 for (const variant of ["positive", "modern", "failure", "missing"] as const) {
   test(`Actual native CLI contract without official inputs: ${variant}`, { timeout: 60_000 }, async () => {

@@ -350,8 +350,13 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             result.Run.SchemaVersion = applicabilityContext.SchemaVersion;
             result.Run.ApplicabilityContext = applicabilityContext;
             PopulateAppliedPacks(result, applicabilityContext);
+            var assertionPack = configuration.Validation?.Categories?.ToolTesting is { } assertionTools &&
+                assertionTools.CustomScenarios.Any(scenario => scenario.ResultAssertion != null)
+                ? new OperatorResultAssertionScenarioPack(assertionTools) : null;
+            if (assertionPack != null) AddAppliedPacks(result.Evidence.AppliedPacks, [assertionPack.Descriptor]);
             var resolvedScenarioPacks = _scenarioPackRegistry.Resolve(applicabilityContext)
-                .Concat(identityBaselinePack == null ? [] : new IValidationScenarioPack[] { identityBaselinePack }).ToArray();
+                .Concat(identityBaselinePack == null ? [] : new IValidationScenarioPack[] { identityBaselinePack })
+                .Concat(assertionPack == null ? [] : new IValidationScenarioPack[] { assertionPack }).ToArray();
             scenarioPlans = resolvedScenarioPacks.Select(pack => new ScenarioPackExecutionPlan(pack.Descriptor)).ToArray();
             var planningFailed = false;
             var plannedScenarioIdentities = new HashSet<(string Layer, string Scope)>();

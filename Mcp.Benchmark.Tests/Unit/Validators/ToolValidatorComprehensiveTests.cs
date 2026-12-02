@@ -449,6 +449,98 @@ public class ToolValidatorComprehensiveTests
             new ToolAiReadinessAnalyzer());
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ResultAssertion_ShouldNotChangeProtocolExecutionSuccess(bool executionOnly, bool matches)
+    {
+        UseEmbeddedSchemas();
+        SetupToolsList(_httpClient, """[{"name":"owned-assertion","description":"Owned read-only operation","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"destructiveHint":false}}]""", authenticated: executionOnly);
+        var response = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0", id = "call",
+            result = new { content = Array.Empty<object>(), structuredContent = new { count = matches ? 42 : 41 } }
+        });
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200, RawJson = response });
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200, RawJson = response });
+        var configuration = new ToolTestingConfig { CustomScenarios = [new()
+        {
+            ToolName = "owned-assertion", Parameters = new(),
+            ResultAssertion = new() { Pointer = "/structuredContent/count", Expected = System.Text.Json.JsonSerializer.SerializeToElement(42) }
+        }] };
+        var server = new McpServerConfig { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" };
+        var result = executionOnly
+            ? await _validator.ValidateToolExecutionAsync(server, configuration)
+            : await _validator.ValidateToolDiscoveryAsync(server, configuration);
+        var tool = result.ToolResults.Single(item => item.ToolName == "owned-assertion");
+        tool.Status.Should().Be(TestStatus.Passed);
+        tool.ExecutionSuccessful.Should().BeTrue();
+        tool.ResultAssertion!.Outcome.Should().Be(matches ? ValidationOutcome.Succeeded : ValidationOutcome.Failed);
+        tool.Findings.Should().NotContain(finding => finding.ObservedOutcome == ValidationOutcome.Failed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResultAssertion_ShouldNotInvokeAToolWithoutAReadOnlyDeclaration(bool executionOnly)
+    {
+        UseEmbeddedSchemas();
+        SetupToolsList(_httpClient, """[{"name":"owned-assertion","inputSchema":{"type":"object"}}]""", authenticated: executionOnly);
+        var configuration = new ToolTestingConfig { CustomScenarios = [new()
+        {
+            ToolName = "owned-assertion", ResultAssertion = new()
+            {
+                Pointer = "/structuredContent/count", Expected = System.Text.Json.JsonSerializer.SerializeToElement(42)
+            }
+        }] };
+        var server = new McpServerConfig { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" };
+        var result = executionOnly
+            ? await _validator.ValidateToolExecutionAsync(server, configuration)
+            : await _validator.ValidateToolDiscoveryAsync(server, configuration);
+        var tool = result.ToolResults.Single(item => item.ToolName == "owned-assertion");
+        tool.ResultAssertion!.Outcome.Should().Be(ValidationOutcome.Inconclusive);
+        tool.ExecutionSuccessful.Should().BeFalse();
+        _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("auth", ValidationOutcome.AuthRequired, "authentication")]
+    [InlineData("timeout", ValidationOutcome.Inconclusive, "timed out")]
+    [InlineData("rpc-error", ValidationOutcome.Inconclusive, "protocol-valid")]
+    public async Task ResultAssertion_ShouldRetainTheActualNonCompletionReason(string condition, ValidationOutcome outcome, string reason)
+    {
+        UseEmbeddedSchemas();
+        SetupToolsList(_httpClient, """[{"name":"owned-assertion","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]""", authenticated: false);
+        var call = _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<CancellationToken>()));
+        if (condition == "timeout") call.ThrowsAsync(new OperationCanceledException());
+        else call.ReturnsAsync(new JsonRpcResponse
+        {
+            IsSuccess = condition != "auth", StatusCode = condition == "auth" ? 401 : 200,
+            RawJson = """{"jsonrpc":"2.0","id":"call","error":{"code":-32602,"message":"private-result-error-canary"}}"""
+        });
+        var configuration = new ToolTestingConfig { CustomScenarios = [new()
+        {
+            ToolName = "owned-assertion", ResultAssertion = new()
+            {
+                Pointer = "/structuredContent/value", Expected = System.Text.Json.JsonSerializer.SerializeToElement(42)
+            }
+        }] };
+        var result = await _validator.ValidateToolDiscoveryAsync(new()
+            { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" }, configuration);
+        var assertion = result.ToolResults.Single(tool => tool.ToolName == "owned-assertion").ResultAssertion;
+        assertion.Should().NotBeNull();
+        assertion!.Outcome.Should().Be(outcome);
+        assertion.Reason.Should().Contain(reason);
+        System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("private-result-error-canary");
+    }
+
     private void UseEmbeddedSchemas()
     {
         var embedded = new EmbeddedSchemaRegistry();

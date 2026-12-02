@@ -536,6 +536,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
         try
         {
+            if (!AdmitResultAssertion(tool, explicitArguments, result)) return result;
             if (!TryCreateToolCallParams(tool, serverConfig, explicitArguments, out var toolCallParams))
             {
                 result.Status = result.MetadataValid ? TestStatus.Inconclusive : TestStatus.Failed;
@@ -549,18 +550,23 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             result.ExecutionTimeMs = toolCallDuration;
 
             ValidatePositiveToolResponse(toolCallResponse, tool, result, outputShape, serverConfig.ProtocolVersion);
+            RecordResultAssertion(tool.Name, explicitArguments, result, toolCallResponse);
         }
         catch (OperationCanceledException)
         {
             result.Status = ct.IsCancellationRequested ? TestStatus.Cancelled : TestStatus.Inconclusive;
             result.ExecutionSuccessful = false;
             result.Issues.Add("Tool invocation was cancelled or timed out; execution remains unverified.");
+            RecordIncompleteResultAssertion(tool.Name, explicitArguments, result,
+                ct.IsCancellationRequested ? "the operation was cancelled before a completed result was available."
+                    : "the operation timed out before a completed result was available.");
         }
         catch (Exception ex)
         {
             result.Status = explicitArguments.ContainsKey(tool.Name) ? TestStatus.Error : TestStatus.Failed;
             result.ExecutionSuccessful = false;
             result.Issues.Add("Tool invocation ended with a validator or transport error; exception details are not retained.");
+            RecordIncompleteResultAssertion(tool.Name, explicitArguments, result, "the operation ended with a validator or transport error.");
             Logger.LogError("Tool invocation failed with {ExceptionType}", ex.GetType().Name);
         }
 
@@ -1110,6 +1116,11 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     DiscoveredCorrectly = true,
                     MetadataValid = true
                 };
+                if (explicitArguments.TryGetValue(tool.Name, out var planned) && planned.ResultAssertion != null)
+                {
+                    toolResult.ReadOnlyHint = tool.ReadOnlyHint;
+                    toolResult.DestructiveHint = tool.DestructiveHint;
+                }
                 result.ToolResults.Add(toolResult);
 
                 if (!selectionResolved || !selection.Includes(tool.Name) || !config.TestToolExecution && !config.TestParameterValidation)
@@ -1146,6 +1157,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
                 try
                 {
+                    if (!AdmitResultAssertion(tool, explicitArguments, toolResult)) continue;
                     if (!TryCreateToolCallParams(tool, serverConfig, explicitArguments, out var toolCallParams))
                     {
                         toolResult.Status = TestStatus.Inconclusive;
@@ -1161,12 +1173,16 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     ValidatePositiveToolResponse(callResponse, tool, toolResult,
                         BuiltInProtocolFeaturePack.GetToolStructuredOutputShape(SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry)),
                         serverConfig.ProtocolVersion);
+                    RecordResultAssertion(tool.Name, explicitArguments, toolResult, callResponse);
                 }
                 catch (OperationCanceledException)
                 {
                     toolResult.Status = ct.IsCancellationRequested ? TestStatus.Cancelled : TestStatus.Inconclusive;
                     toolResult.ExecutionSuccessful = false;
                     toolResult.Issues.Add("Tool invocation was cancelled or timed out; execution remains unverified.");
+                    RecordIncompleteResultAssertion(tool.Name, explicitArguments, toolResult,
+                        ct.IsCancellationRequested ? "the operation was cancelled before a completed result was available."
+                            : "the operation timed out before a completed result was available.");
                     ct.ThrowIfCancellationRequested();
                 }
                 catch (Exception ex)
@@ -1174,6 +1190,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     toolResult.Status = TestStatus.Error;
                     toolResult.ExecutionSuccessful = false;
                     toolResult.Issues.Add("Tool invocation ended with a validator or transport error.");
+                    RecordIncompleteResultAssertion(tool.Name, explicitArguments, toolResult, "the operation ended with a validator or transport error.");
                     Logger.LogError("Tool invocation failed with {ExceptionType}", ex.GetType().Name);
                 }
 
@@ -1381,6 +1398,50 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             enumeration.PayloadCharactersObserved,
             checked((int)enumeration.RejectedItems),
             enumeration.IsComplete);
+    }
+
+    private static bool AdmitResultAssertion(ToolInfo tool, IReadOnlyDictionary<string, CapturedToolScenario> scenarios,
+        IndividualToolResult result)
+    {
+        if (!scenarios.TryGetValue(tool.Name, out var scenario) || scenario.ResultAssertion == null ||
+            tool.ReadOnlyHint == true && tool.DestructiveHint != true) return true;
+        result.Status = TestStatus.Inconclusive;
+        result.ExecutionSuccessful = false;
+        result.ResultAssertion = OperatorResultAssertions.Incomplete(tool.Name, result.Status, OperatorResultAssertions.ReadOnlyReason);
+        result.Issues.Add(OperatorResultAssertions.ReadOnlyReason);
+        return false;
+    }
+
+    private static void RecordIncompleteResultAssertion(string toolName, IReadOnlyDictionary<string, CapturedToolScenario> scenarios,
+        IndividualToolResult result, string reason)
+    {
+        if (scenarios.TryGetValue(toolName, out var scenario) && scenario.ResultAssertion != null)
+            result.ResultAssertion = OperatorResultAssertions.Incomplete(toolName, result.Status, reason);
+    }
+
+    private static void RecordResultAssertion(string toolName, IReadOnlyDictionary<string, CapturedToolScenario> scenarios,
+        IndividualToolResult result, JsonRpcResponse response)
+    {
+        if (!scenarios.TryGetValue(toolName, out var scenario) || scenario.ResultAssertion is not { } assertion) return;
+        if (!result.ExecutionSuccessful)
+        {
+            result.ResultAssertion = OperatorResultAssertions.Incomplete(toolName, result.Status,
+                response.ResultType == McpResultType.InputRequired ? "required client input was not completed; no completed result was available." : null,
+                response.ProbeContext);
+            return;
+        }
+        try
+        {
+            using var document = JsonDocument.Parse(response.RawJson!, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            result.ResultAssertion = document.RootElement.TryGetProperty("result", out var completed)
+                ? OperatorResultAssertions.EvaluateCompleted(toolName, assertion, completed, response.ProbeContext)
+                : OperatorResultAssertions.Incomplete(toolName, TestStatus.Inconclusive, probe: response.ProbeContext);
+        }
+        catch (JsonException)
+        {
+            result.ResultAssertion = OperatorResultAssertions.Incomplete(toolName, TestStatus.Inconclusive,
+                "the completed result could not be inspected for the assertion.", response.ProbeContext);
+        }
     }
 
     private bool TryCreateToolCallParams(ToolInfo tool, McpServerConfig server, IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments,

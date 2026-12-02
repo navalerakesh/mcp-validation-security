@@ -21,6 +21,16 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+The unreleased `3.9.0` contract also permits optional
+`measurements.toolValidation.toolResults[].resultAssertion`, using the existing
+coverage shape. The `operator-result-assertions` scenario pack projects the
+same observation into canonical coverage and provenance, interpreted as an
+operator-policy objective in operations, not a protocol requirement.
+Private assertion pointer/expected values are omitted from persisted configs.
+Scenarios without assertions retain their prior input-plan digest shape.
+Changed assertions change material scope; removing a check cannot resolve an
+old failure through an incomparable baseline.
+
 Unreleased assurance-result `3.9.0` includes optional
 `assurance.assessments.nativeAssessment` and `run.nativeScopeInventory`.
 Native contract `mcpval.native-selected-scope` / `1.0.0` records required,

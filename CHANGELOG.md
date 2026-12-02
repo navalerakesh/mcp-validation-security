@@ -8,6 +8,11 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Added
 
+- One opt-in private result assertion per explicit read-only tool scenario:
+  bounded JSON Pointer plus typed scalar equality on the completed result.
+  Existing scenario coverage records satisfaction, failure or incomplete
+  evidence separately from protocol conformance; comparable baseline reruns
+  preserve missing-versus-resolved semantics without storing private values.
 - Opt-in `native` selected-scope assessment contract 1.0.0 with explicit
   Standard/Elevated admission, recorded required/observed/missing/excluded scope,
   and independent full-conformance/security outcomes. This profile never issues
@@ -15,6 +20,8 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Retain protocol-probe admission denial as incomplete evidence instead of a
+  framework error when an exact operation/input selection forbids the probe.
 - Count completed catalog operations rather than HTTP success during performance
   measurement; preserve bounded RPC-error evidence without retaining error text.
 - Enforce the configured positive average-response-time threshold with inclusive

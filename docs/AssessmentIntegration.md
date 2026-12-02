@@ -120,8 +120,72 @@ switch. Duplicate cases, expected errors and result patterns remain unsupported.
 Do not combine nonempty `SpecificTools` with custom inputs.
 
 For example, a response containing the wrong business value may still be valid
-MCP and schema-valid output. Native positive completion does not assert equality
+MCP and schema-valid output. Positive completion alone does not assert equality
 to an expected business value. Keep this distinction in automation and reports.
+
+### Unreleased: one saved operator result assertion
+
+An explicit tool scenario can additionally declare one private `resultAssertion`:
+Use a qualifying CLI build whose `config-schema` includes this declaration;
+the currently published 3.2.0 package does not implement it.
+
+```json
+{
+  "toolName": "get_counter",
+  "parameters": {},
+  "resultAssertion": {
+    "pointer": "/structuredContent/value",
+    "expected": 42
+  }
+}
+```
+
+The pointer is relative to the **completed JSON-RPC `result` object**, not the
+envelope, and uses the text form of [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html)
+(April 2013). It must start with `/`, contain at most 512 UTF-16 code units and
+16 segments, and use only `~0`/`~1` escapes. Array indices use canonical decimal
+notation without leading zeros. There are no wildcard or URI-fragment semantics.
+
+The explicitly supplied expected value must be a JSON string, number, boolean or
+null, with at most 4096 UTF-8 bytes of encoded JSON. Strings compare ordinally;
+numbers compare by exact decimal value without rounding (`42` equals `42.0`,
+but not `"42"`). Missing is distinct from null. An absent selected value, wrong
+value or wrong type in a completed protocol-valid result fails the assertion.
+Authentication, interruption, required client input and unavailable valid
+completion remain incomplete assertions, with the recorded reason.
+
+This is an operator-policy objective, not an MCP requirement or an independent
+business-effect observer. Tool protocol execution success remains separate from
+assertion success. The private pointer and expected scalar are removed from
+persisted configurations; input/assessment-scope digests bind the private
+declaration. Coverage, scenario and observation records retain the stable check,
+tool identity, outcome and operation evidence references, not private values.
+
+The assertion adds no calls, execution mode, credential, retry or rerun authority.
+Its positive call requires existing admission, exact selected arguments and an
+unambiguous declared read-only tool without a contradictory destructive hint.
+Annotations do not prove safety: the operator must approve the actual operation.
+An unsupported or ambiguous declaration leaves the assertion incomplete.
+
+For a narrow read-only job, explicitly select active `inventory` and disable
+broader protocol/negative probes that are not admitted by the exact input scope.
+That scope still reports incomplete full protocol/security assurance.
+An inventory exit of zero is not proof that every independent assertion
+completed. Verify a satisfied assertion before accepting an initial baseline;
+then use `--baseline <saved-result> --regression-only --policy strict` for CI.
+Wrong values and newly incomplete evidence block that policy. Restoring the
+expected result resolves the same assertion claim only when observed again.
+Changing/removing the assertion changes scope and makes the old baseline
+incomparable; it is not a resolution.
+
+The owned fixture `Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-assertion.cjs`
+accepts `--state-file <absolute-json-path>`. Keep that command and the saved
+private configuration unchanged while changing the owned state file:
+`{"mode":"complete","value":42}`, then value `41`, then no value, then
+`{"mode":"input-required"}`, and finally the original value. The installed-CLI
+integration executes this sequence, checks canonical JSON and HTML, and verifies
+that invalid configuration makes no target contact. It can retain the complete
+example and receipts under `MCPVAL_ASSERTION_EVIDENCE_DIRECTORY`.
 
 For multi-step work, use an explicitly approved external orchestrator:
 

@@ -98,6 +98,21 @@ internal static class BoundedArtifactReader
                         "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements.";
                 }
 
+                if (context.TypeInfo.Type == typeof(ToolResultAssertionConfig))
+                {
+                    properties[nameof(ToolResultAssertionConfig.Pointer)]!["minLength"] = 1;
+                    properties[nameof(ToolResultAssertionConfig.Pointer)]!["maxLength"] = Mcp.Benchmark.Core.Services.OperatorResultAssertions.MaximumPointerCharacters;
+                    properties[nameof(ToolResultAssertionConfig.Pointer)]!["pattern"] = "^(?:/(?:[^~/]|~[01])*){1,16}$";
+                    properties[nameof(ToolResultAssertionConfig.Pointer)]!["description"] =
+                        "Nonempty RFC 6901 JSON Pointer relative to the completed RPC result object; text form only, at most 16 segments. The pointer remains private.";
+                    properties[nameof(ToolResultAssertionConfig.Expected)] = new JsonObject
+                    {
+                        ["type"] = new JsonArray("string", "number", "boolean", "null"),
+                        ["description"] = "Required private scalar. JSON numeric equality is exact without rounding; strings are ordinal. Encoded scalar is limited to 4096 UTF-8 bytes.",
+                        ["maxLength"] = Mcp.Benchmark.Core.Services.OperatorResultAssertions.MaximumExpectedBytes - 2
+                    };
+                }
+
                 if (context.TypeInfo.Type == typeof(TestExecutionConfig))
                 {
                     foreach (var name in new[] { nameof(TestExecutionConfig.ContinueOnFailure), nameof(TestExecutionConfig.EnableProgressReporting) })
