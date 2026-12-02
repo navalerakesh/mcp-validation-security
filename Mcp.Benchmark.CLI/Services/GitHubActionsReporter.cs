@@ -54,7 +54,14 @@ public sealed class GitHubActionsReporter : IGitHubActionsReporter
         builder.AppendLine("## MCP Validator");
         builder.AppendLine();
         builder.AppendLine($"- Assurance Profile: **{validationResult.Assurance.Profile.ProfileId}**");
-        builder.AppendLine($"- Certificate Eligibility: **{validationResult.Assurance.CertificateEligibility.Status}**");
+        builder.AppendLine(validationResult.Assurance.Profile.CertificateEligible
+            ? $"- Certificate Eligibility: **{validationResult.Assurance.CertificateEligibility.Status}**"
+            : "- Certificate Outcome: this profile does not issue certificates.");
+        if (validationResult.Assurance.Assessments.NativeAssessment is { } native)
+        {
+            builder.AppendLine($"- Native Assessment: **{native.Status}** ({native.Revision})");
+            builder.AppendLine($"- Native scope: {NativeAssessment.ScopeLimitation}");
+        }
         builder.AppendLine($"- Core Conformance: **{validationResult.Assurance.Assessments.CoreConformance.Status}**");
         builder.AppendLine($"- Security Assurance: **{validationResult.Assurance.Assessments.SecurityAssurance.Status}**");
         builder.AppendLine($"- Operational Readiness: **{validationResult.Assurance.Assessments.OperationalReadiness.Status}**");

@@ -100,7 +100,7 @@ async function writeFixtureControls(): Promise<void> {
   const cli = process.env[config.cliPathEnvVar];
   if (!cli) return;
   const keys = ["MOCK_CLI_VERSION", "MOCK_MISSING_OPTION", "MOCK_LAUNCH_AUDIT", "MOCK_WRITE_RESULT_JSON", "MOCK_ASSURANCE_PROFILE",
-    "MOCK_CAPTURE_AUTH", "MOCK_CAPTURE_ARGS", "MOCK_STDOUT", "MOCK_STDERR", "MOCK_EXIT_CODE"];
+    "MOCK_CAPTURE_AUTH", "MOCK_CAPTURE_ARGS", "MOCK_STDOUT", "MOCK_STDERR", "MOCK_EXIT_CODE", "MOCK_RESULT_JSON"];
   await writeFile(join(dirname(cli), "controls.json"), JSON.stringify(
     Object.fromEntries(keys.map(key => [key, process.env[key]]))), { mode: 0o600 });
 }
@@ -153,7 +153,7 @@ if (outputIndex >= 0) {
   const outputDir = args[outputIndex + 1];
   await mkdir(outputDir, { recursive: true });
   if (controls.MOCK_WRITE_RESULT_JSON === "1") {
-    await writeFile(join(outputDir, "validation-result.json"), JSON.stringify({
+    await writeFile(join(outputDir, "validation-result.json"), controls.MOCK_RESULT_JSON ?? JSON.stringify({
       documentType: "mcpval.assurance-result",
       documentSchemaVersion: "2.0.0",
       assurance: {
@@ -269,6 +269,94 @@ for (const [name, version, compatible] of [
     }
   });
 }
+
+for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed"]) {
+  test(`validation text preserves independent recorded facts: ${scenario}`, async () => {
+    const cli = await createMockCli();
+    const keys = [config.cliPathEnvVar, "MOCK_WRITE_RESULT_JSON", "MOCK_RESULT_JSON", "MOCK_EXIT_CODE"];
+    const previous = new Map(keys.map(key => [key, process.env[key]]));
+    const exit = scenario === "cancelled" ? 124 : scenario === "non-issuing" ? 0 : 1;
+    const artifact = {
+      documentType: "mcpval.assurance-result", documentSchemaVersion: "3.9.0",
+      run: { terminationOutcome: scenario === "cancelled" ? "cancelled" : "succeeded", executionMode: "standard" },
+      policyDecision: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [] },
+      summary: { totalTests: 0, passedTests: 0, warnings: 0 },
+      ...(scenario === "performance-failed" ? { measurements: { performanceTesting: {
+        status: "failed", measurementDisposition: "captured", loadTesting: { successfulRequests: 20, failedRequests: 0 },
+        throughput: { meetsPerformanceTargets: false },
+        findings: [{ ruleId: "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD", source: "guideline",
+          observedOutcome: "failed", metadata: { thresholdMs: "100", observedMs: "500", comparison: "less-than-or-equal" } }],
+      } } } : {}),
+      assurance: {
+        profile: { profileId: "ci", certificateEligible: false },
+        certificateEligibility: { status: "ineligible" },
+        assessments: {
+          coreConformance: { status: scenario === "core-failed" ? "nonconformant" : "conformant",
+            blockingClaimIds: scenario === "core-failed" ? ["exact-check"] : [] },
+          securityAssurance: { status: "verified" }, operationalReadiness: { status: scenario === "performance-failed" ? "notReady" : "ready" },
+        },
+        claims: [{ claimId: "exact-check", summary: "Observed response contradicts its declared schema." }],
+        evidenceSummary: { covered: 31, applicableDeclarations: 50, totalDeclarations: 52,
+          evidenceCoverageRatio: 0.62, evidenceConfidenceRatio: 0.75 },
+      },
+    };
+    try {
+      process.env[config.cliPathEnvVar] = cli;
+      process.env.MOCK_WRITE_RESULT_JSON = "1";
+      process.env.MOCK_RESULT_JSON = JSON.stringify(artifact);
+      process.env.MOCK_EXIT_CODE = String(exit);
+      const result = await handleValidate({ server: "https://example.test/mcp", access: "public",
+        interactive: false, verbose: false, assurance: "ci" });
+      assert.equal(result.isError, exit !== 0);
+      assert.equal(result.structuredContent.exitCode, exit);
+      assert.deepEqual(result.structuredContent.result, artifact);
+      assert.match(result.text, /Execution Mode: standard/);
+      assert.match(result.text, /Baseline Declarations: 31\/50 applicable covered; 52 total/);
+      assert.match(result.text, /Certificate Outcome: not issued by ci profile/);
+      assert.doesNotMatch(result.text, /Certificate Eligibility: ineligible/);
+      if (scenario === "cancelled") {
+        assert.ok(result.text.indexOf("Execution: cancelled") < result.text.indexOf("Core Conformance: conformant"));
+        assert.match(result.text, /CLI Exit: 124/);
+      }
+      if (scenario === "policy-failed") {
+        assert.match(result.text, /Policy Disposition: failed/);
+        assert.match(result.text, /Policy Reason: Baseline evidence is missing/);
+      }
+      if (scenario === "core-failed") assert.match(result.text, /Blocking Claim: exact-check.*Observed response contradicts/);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+  });
+}
+
+test("rejected artifacts preserve typed errors and numeric failures alongside untrusted diagnostics", async () => {
+  const cli = await createMockCli();
+  const settings = { [config.cliPathEnvVar]: cli, MOCK_WRITE_RESULT_JSON: "1",
+    MOCK_RESULT_JSON: '{"synthetic-private-marker":', MOCK_EXIT_CODE: "2", MOCK_STDOUT: "bounded diagnostic output" };
+  const previous = new Map(Object.keys(settings).map(key => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, settings);
+    const result = await handleValidate({ server: "https://example.test/mcp", access: "public",
+      interactive: false, verbose: false, assurance: "inventory" });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.exitCode, 2);
+    assert.equal(result.structuredContent.result, undefined);
+    assert.equal(result.structuredContent.artifacts, undefined);
+    const error = result.structuredContent.error;
+    assert.ok(error !== null && typeof error === "object" && "code" in error);
+    assert.equal(error.code, "CLI_RESULT_INVALID_JSON");
+    assert.match(result.text, /Run the CLI directly with --output/);
+    assert.match(result.text, /UNTRUSTED TARGET-DERIVED CONTENT/);
+    assert.equal(result.structuredContent.output, settings.MOCK_STDOUT);
+    assert.doesNotMatch(result.text, /synthetic-private-marker/);
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
 
 test("handleValidate preserves result json and marks non-zero policy exits as tool errors", async () => {
   const mockCliPath = await createMockCli();
@@ -572,7 +660,8 @@ test("handlers forward explicit protocol era selections", async () => {
       format: "json",
     });
 
-    assert.deepEqual(JSON.parse(validate.text.split("\n\n", 2)[1]).slice(0, 9), [
+    assert.ok(typeof validate.structuredContent.output === "string");
+    assert.deepEqual(JSON.parse(validate.structuredContent.output).slice(0, 9), [
       "validate",
       "--assurance",
       "ci",
@@ -652,7 +741,8 @@ test("handleValidate uses standard mode for operator-enabled provider assurance"
       verbose: false,
       assurance: "provider",
     });
-    const args = JSON.parse(result.text.split("\n\n", 2)[1]) as string[];
+    assert.ok(typeof result.structuredContent.output === "string");
+    const args = JSON.parse(result.structuredContent.output) as string[];
 
     assert.deepEqual(args.slice(0, 12), [
       "validate",
@@ -684,7 +774,8 @@ test("handleValidate forwards comprehensive admission only from operator configu
     for (const enabled of [false, true]) {
       Object.assign(admission, { enabled, executionMode: "standard", conformanceResultsPath: "/operator/conformance.json", identityBaselinePath: "/operator/identity.json", validationId: "reserved-run" });
       const result = await handleValidate({ server: "https://example.test/mcp", access: "public", interactive: false, verbose: false });
-      const args = JSON.parse(result.text.split("\n\n", 2)[1]) as string[];
+      assert.ok(typeof result.structuredContent.output === "string");
+      const args = JSON.parse(result.structuredContent.output) as string[];
       assert.deepEqual(args.slice(0, 3), ["validate", "--assurance", "comprehensive"]);
       assert.equal(args.includes("--mode"), enabled);
       assert.equal(args.includes("--conformance-results"), enabled);

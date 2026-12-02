@@ -12,6 +12,43 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class PromptValidatorUnitTests
 {
     [Theory]
+    [InlineData("2024-11-05", "text", false)]
+    [InlineData("2025-11-25", "text", false)]
+    [InlineData("2025-11-25", "blob", false)]
+    [InlineData("2026-07-28", "text", false)]
+    [InlineData("2026-07-28", "blob", false)]
+    [InlineData("2025-11-25", "text", true)]
+    public async Task EmbeddedPromptResource_ShouldAllowOmittedMimeType(string version, string payloadType, bool malformedMimeType)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "prompts/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true,
+                RawJson = """{"jsonrpc":"2.0","id":"list","result":{"resultType":"complete","cacheScope":"public","ttlMs":0,"prompts":[{"name":"owned","description":"An owned prompt"}]}}""" });
+        var payload = payloadType == "text" ? "\"text\":\"owned\"" : "\"blob\":\"b3duZWQ=\"";
+        var mimeType = malformedMimeType ? ",\"mimeType\":42" : "";
+        var modern = version == "2026-07-28" ? "\"resultType\":\"complete\"," : "";
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "prompts/get", It.IsAny<object?>(),
+            It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true,
+                RawJson = "{\"jsonrpc\":\"2.0\",\"id\":\"get\",\"result\":{" + modern +
+                    "\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"resource\",\"resource\":{\"uri\":\"https://example.invalid/owned\"," +
+                    payload + mimeType + "}}}]}}" });
+        var safety = new Mock<IContentSafetyAnalyzer>();
+        safety.Setup(service => service.AnalyzePrompt(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int>())).Returns([]);
+        var validator = new PromptValidator(Mock.Of<ILogger<PromptValidator>>(), client.Object, new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(), safety.Object);
+        var result = await validator.ValidatePromptDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp", ProtocolVersion = version },
+            new() { TestArgumentValidation = false });
+        var leaf = result.PromptResults.Single();
+        leaf.ExecutionSuccessful.Should().Be(!malformedMimeType);
+        leaf.Status.Should().Be(malformedMimeType ? TestStatus.Failed : TestStatus.Passed);
+        if (!malformedMimeType)
+            leaf.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.PromptEmbeddedResourceInvalid);
+        else
+            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.PromptGetResultInvalid);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ValidatePromptDiscoveryAsync_Continuation_ShouldRetainObservedPages(bool cancelContinuation)
@@ -212,7 +249,7 @@ public class PromptValidatorUnitTests
     }
 
     [Fact]
-    public async Task ValidatePromptDiscoveryAsync_WithMethodNotFound_ShouldTreatPromptSurfaceAsNotAdvertised()
+    public async Task ValidatePromptDiscoveryAsync_WithMethodNotFound_ShouldNotInferAbsentCapability()
     {
         var httpClient = new Mock<IMcpHttpClient>();
         httpClient
@@ -232,8 +269,8 @@ public class PromptValidatorUnitTests
         var validator = new PromptValidator(
             new Mock<ILogger<PromptValidator>>().Object,
             httpClient.Object,
-            new Mock<ISchemaValidator>().Object,
-            new Mock<ISchemaRegistry>().Object,
+            new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(),
             new Mock<IContentSafetyAnalyzer>().Object);
 
         var result = await validator.ValidatePromptDiscoveryAsync(
@@ -241,10 +278,10 @@ public class PromptValidatorUnitTests
             new PromptTestingConfig { TestPromptExecution = false },
             CancellationToken.None);
 
-        result.Status.Should().Be(TestStatus.Passed);
+        result.Status.Should().Be(TestStatus.Inconclusive);
         result.PromptsDiscovered.Should().Be(0);
-        result.Score.Should().Be(100);
-        result.Issues.Should().Contain("✅ COMPLIANT: No prompts were advertised; no prompt executions were required");
+        result.Score.Should().Be(0);
+        result.Issues.Should().Contain(issue => issue.Contains("without capability declarations", StringComparison.Ordinal));
     }
 
     [Fact]

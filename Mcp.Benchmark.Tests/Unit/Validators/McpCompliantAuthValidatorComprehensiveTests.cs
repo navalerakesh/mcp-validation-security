@@ -1,4 +1,5 @@
 using Mcp.Benchmark.Core.Abstractions;
+using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Infrastructure.Authentication;
 using Mcp.Benchmark.Infrastructure.Validators;
@@ -211,6 +212,88 @@ public class McpCompliantAuthValidatorComprehensiveTests
         result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthAuthorizationEndpointInsecure);
         result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthTokenEndpointInsecure);
         result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthPkceS256Missing);
+        var checkedRules = new[]
+        {
+            ValidationFindingRuleIds.AuthAuthorizationServerIssuerMismatch,
+            ValidationFindingRuleIds.AuthAuthorizationEndpointInsecure,
+            ValidationFindingRuleIds.AuthTokenEndpointInsecure,
+            ValidationFindingRuleIds.AuthPkceS256Missing
+        };
+        var negatives = result.Findings.Where(finding => checkedRules.Contains(finding.RuleId)).ToList();
+        negatives.Should().HaveCount(4).And.OnlyContain(finding =>
+            finding.ObservedOutcome == ValidationOutcome.Failed && finding.Requirement == null);
+        var assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(
+            new ValidationResult { SecurityTesting = new SecurityTestResult { Findings = negatives } },
+            AssuranceProfileCatalog.Inventory);
+        assurance.Assessments.SecurityAssurance.Status.Should().Be(SecurityAssuranceStatus.IssuesFound);
+        assurance.Claims.Should().HaveCount(4).And.OnlyContain(claim =>
+            claim.RequirementLevel == AssuranceRequirementLevel.SecurityControl && claim.Outcome == AssuranceClaimOutcome.Violated);
+    }
+
+    [Theory]
+    [InlineData("insecure", SecurityAssuranceStatus.IssuesFound)]
+    [InlineData("missing", SecurityAssuranceStatus.IssuesFound)]
+    [InlineData("blocked", SecurityAssuranceStatus.Incomplete)]
+    public async Task ProtectedMetadata_ShouldRetainObservedFailuresWhenIssuerDiscoveryIsBlocked(string variant, SecurityAssuranceStatus expected)
+    {
+        const string metadataUrl = "https://test.com/.well-known/oauth-protected-resource";
+        var servers = variant switch
+        {
+            "insecure" => """["http://issuer.example","https://blocked.example"]""",
+            "missing" => "[]",
+            _ => """["https://blocked.example"]"""
+        };
+        var config = new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http", Profile = McpServerProfile.Authenticated };
+        SetupAuthResponse(CreateAuthChallenge(metadataUrl));
+        _httpClient.Setup(client => client.GetStringAsync(metadataUrl, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("""{"resource":"https://test.com/mcp","bearer_methods_supported":["header"],"authorization_servers":""" + servers + "}");
+        _httpClient.Setup(client => client.GetStringAsync(
+                It.Is<string>(url => url.StartsWith("https://blocked.example/", StringComparison.Ordinal)), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Execution policy blocked outbound metadata request."));
+
+        var result = await _validator.ValidateAuthenticationComplianceAsync(config, CancellationToken.None);
+        var assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(
+            new ValidationResult { SecurityTesting = new SecurityTestResult { Findings = result.Findings } },
+            AssuranceProfileCatalog.Inventory);
+        assurance.Assessments.SecurityAssurance.Status.Should().Be(expected);
+        if (variant != "missing")
+            result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthMetadataBlockedByPolicy &&
+                finding.ObservedOutcome == ValidationOutcome.Blocked);
+        if (variant == "blocked")
+            assurance.Claims.Should().NotContain(claim => claim.Outcome == AssuranceClaimOutcome.Violated);
+        else
+            assurance.Claims.Should().Contain(claim => claim.RequirementLevel == AssuranceRequirementLevel.SecurityControl &&
+                claim.Outcome == AssuranceClaimOutcome.Violated && claim.Metadata["ruleId"] ==
+                    (variant == "insecure" ? ValidationFindingRuleIds.AuthAuthorizationServerInsecure : ValidationFindingRuleIds.AuthAuthorizationServersMissing));
+        _httpClient.Verify(client => client.GetStringAsync(
+            It.Is<string>(url => url.StartsWith("http://issuer.example", StringComparison.Ordinal)), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClientMetadata_ShouldDistinguishMalformedDocumentFromUnavailableFetch(bool malformed)
+    {
+        const string clientMetadataUrl = "https://client.example.com/oauth-client.json";
+        var config = CreateAuthenticatedConfig(new OAuthClientRegistrationConfig
+        {
+            Mode = OAuthClientRegistrationMode.MetadataDocument,
+            MetadataUri = clientMetadataUrl,
+            RedirectUris = ["https://client.example.com/callback"]
+        });
+        SetupAuthResponse(CreateJsonRpcSuccess());
+        var setup = _httpClient.Setup(client => client.GetStringAsync(clientMetadataUrl, It.IsAny<CancellationToken>()));
+        if (malformed) setup.ReturnsAsync("{ malformed");
+        else setup.ThrowsAsync(new HttpRequestException("Fixture unavailable"));
+
+        var result = await _validator.ValidateAuthenticationComplianceAsync(config, CancellationToken.None);
+
+        result.ClientRegistration!.Evaluated.Should().Be(malformed);
+        var registrationFindings = result.Findings.Where(finding => finding.Component == "client-registration").ToArray();
+        registrationFindings.Should().ContainSingle().Which.ObservedOutcome
+            .Should().Be(malformed ? ValidationOutcome.Failed : ValidationOutcome.Unavailable);
+        registrationFindings.Single().RuleId.Should().Be(malformed
+            ? ValidationFindingRuleIds.AuthClientRegistrationInvalid : ValidationFindingRuleIds.AuthClientRegistrationMetadataUnavailable);
     }
 
     [Fact]
@@ -484,7 +567,8 @@ public class McpCompliantAuthValidatorComprehensiveTests
 
         var result = await _validator.ValidateAuthenticationComplianceAsync(config, CancellationToken.None);
 
-        result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthProtectedResourceMetadataFetchFailed);
+        result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthProtectedResourceMetadataFetchFailed &&
+            finding.ObservedOutcome == ValidationOutcome.Unavailable);
         result.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.AuthProtectedResourceMetadataMissing);
     }
 
@@ -501,6 +585,7 @@ public class McpCompliantAuthValidatorComprehensiveTests
 
         result.Findings.Should().Contain(finding =>
             finding.RuleId == ValidationFindingRuleIds.AuthMetadataBlockedByPolicy &&
+            finding.ObservedOutcome == ValidationOutcome.Blocked &&
             finding.Metadata["coverageStatus"] == "blocked");
         result.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.AuthProtectedResourceMetadataFetchFailed);
     }
@@ -609,7 +694,8 @@ public class McpCompliantAuthValidatorComprehensiveTests
             s.TestType == "Query Token" &&
             s.Method == "tools/list" &&
             s.AssessmentDisposition == AuthenticationAssessmentDisposition.Insecure);
-        result.Findings.Should().Contain(f => f.RuleId == ValidationFindingRuleIds.AuthQueryTokenAccepted);
+        result.Findings.Should().Contain(f => f.RuleId == ValidationFindingRuleIds.AuthQueryTokenAccepted &&
+            f.ObservedOutcome == ValidationOutcome.Failed && f.Requirement == null);
     }
 
     [Fact]
@@ -639,9 +725,16 @@ public class McpCompliantAuthValidatorComprehensiveTests
             s.AssessmentDisposition == AuthenticationAssessmentDisposition.Insecure);
         result.Findings.Should().Contain(f =>
             f.RuleId == ValidationFindingRuleIds.AuthInvalidTokenAccepted &&
+            f.ObservedOutcome == ValidationOutcome.Failed && f.Requirement == null &&
             f.Metadata["audienceEvidence"] == "synthetic-invalid-token");
         result.Findings.Should().NotContain(f => f.RuleId == ValidationFindingRuleIds.AuthWrongAudienceAccepted);
         result.Findings.Should().NotContain(f => f.RuleId == ValidationFindingRuleIds.AuthTokenPassthroughRisk);
+        var observed = result.Findings.Where(finding => finding.RuleId == ValidationFindingRuleIds.AuthInvalidTokenAccepted).ToList();
+        observed.ForEach(finding => finding.Severity = ValidationFindingSeverity.Low);
+        var claims = Mcp.Benchmark.Core.Services.AssuranceClaimProjector.Project(
+            new ValidationResult { SecurityTesting = new SecurityTestResult { Findings = observed } });
+        claims.Should().NotBeEmpty().And.OnlyContain(claim =>
+            claim.RequirementLevel == AssuranceRequirementLevel.SecurityControl && claim.Outcome == AssuranceClaimOutcome.Violated);
     }
 
     [Fact]
@@ -695,8 +788,10 @@ public class McpCompliantAuthValidatorComprehensiveTests
 
         result.Findings.Should().Contain(finding =>
             finding.RuleId == ValidationFindingRuleIds.AuthWrongAudienceAccepted &&
+            finding.ObservedOutcome == ValidationOutcome.Failed && finding.Requirement == null &&
             finding.Metadata["audienceEvidence"] == "controlled-valid-token");
-        result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthTokenPassthroughRisk);
+        result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.AuthTokenPassthroughRisk &&
+            finding.ObservedOutcome == null);
     }
 
     [Fact]

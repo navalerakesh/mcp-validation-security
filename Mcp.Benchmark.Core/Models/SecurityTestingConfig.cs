@@ -86,6 +86,9 @@ public class PerformanceTestingConfig
     public const int MaximumLoadTestDurationSeconds = 3600;
     private int? _loadTestDurationSeconds;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCatalogWork => TestConcurrentRequests || TestResponseTimes || TestThroughput;
+
     /// <summary>
     /// Gets or sets whether to perform concurrent request testing.
     /// </summary>
@@ -129,7 +132,8 @@ public class PerformanceTestingConfig
     }
 
     /// <summary>
-    /// Gets or sets the acceptable response time threshold in milliseconds.
+    /// Gets or sets the positive average catalog-response latency limit in milliseconds.
+    /// Equality satisfies the limit. Applied only when response-time measurement is enabled and complete.
     /// </summary>
     public int ResponseTimeThresholdMs { get; set; } = 1000;
 
@@ -141,8 +145,20 @@ public class PerformanceTestingConfig
 
     public void ValidateSupportedWorkload()
     {
+        var errors = GetUnsupportedWorkloadErrors();
+        if (errors.Count > 0) throw new NotSupportedException(string.Join(" ", errors));
+    }
+
+    public IReadOnlyList<string> GetUnsupportedWorkloadErrors()
+    {
+        var errors = new List<string>();
+        if (TestMemoryUsage)
+            errors.Add("Target-memory assessment requires an operator-owned observer; this build has no target-memory observer admission contract (PerformanceTesting.TestMemoryUsage).");
+        if (ResponseTimeThresholdMs <= 0)
+            errors.Add("PerformanceTesting.ResponseTimeThresholdMs must be a positive millisecond limit.");
         if (CustomScenarios is not { Count: 0 })
-            throw new NotSupportedException("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+            errors.Add("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+        return errors;
     }
 }
 

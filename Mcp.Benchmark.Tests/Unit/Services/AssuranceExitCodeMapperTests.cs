@@ -335,7 +335,8 @@ public sealed class AssuranceExitCodeMapperTests
 
     internal static AssuranceEvaluation CreateEvaluation(
         AssuranceProfileManifest profile, AssuranceClaimOutcome outcome, AssuranceRequirementLevel requirement, bool extensionGap = false, string? omittedBaseline = null,
-        IReadOnlyList<AssuranceClaim>? coverageClaims = null, EvidenceCoverageSummary? coverageSummary = null, ValidationResult? retainedBaseline = null)
+        IReadOnlyList<AssuranceClaim>? coverageClaims = null, EvidenceCoverageSummary? coverageSummary = null, ValidationResult? retainedBaseline = null,
+        AssuranceAssessmentSet? assessments = null)
     {
         var baseline = retainedBaseline ?? new ValidationResult();
         if (retainedBaseline == null) ControlledIdentityEvaluatorTests.AddSecurityBaseline(baseline);
@@ -346,7 +347,7 @@ public sealed class AssuranceExitCodeMapperTests
             CertificateEligibility = new CertificateEligibilityAssessment { ProfileId = profile.ProfileId, Status = CertificateEligibilityStatus.Ineligible },
             RequiredExtensionIds = extensionGap ? ["selected.extension"] : [],
             EvidenceSummary = coverageSummary ?? new EvidenceCoverageSummary { TotalDeclarations = 1, ApplicableDeclarations = 1, Covered = 1, EvidenceCoverageRatio = 1 },
-            Assessments = new AssuranceAssessmentSet
+            Assessments = assessments ?? new AssuranceAssessmentSet
             {
                 CoreConformance = new CoreConformanceAssessment { Status = CoreConformanceStatus.Conformant },
                 SecurityAssurance = new SecurityAssuranceAssessment { Status = SecurityAssuranceStatus.Verified },
@@ -428,6 +429,107 @@ public sealed class AssuranceExitCodeMapperTests
 
         assurance.EvidenceSummary.EvidenceCoverageRatio.Should().Be(1);
         AssuranceExitCodeMapper.Map(assurance, null).Should().Be(AssuranceExitCodeMapper.Incomplete);
+    }
+
+    [Theory]
+    [InlineData("core", false)]
+    [InlineData("security", false)]
+    [InlineData("operations", false)]
+    [InlineData("core", true)]
+    [InlineData("security", true)]
+    [InlineData("operations", true)]
+    public void IndependentAssessment_ShouldControlExitWithoutAnotherFailureMaskingIt(string dimension, bool incomplete)
+    {
+        var assessments = new AssuranceAssessmentSet
+        {
+            CoreConformance = new() { Status = dimension == "core"
+                ? incomplete ? CoreConformanceStatus.Incomplete : CoreConformanceStatus.Nonconformant : CoreConformanceStatus.Conformant },
+            SecurityAssurance = new() { Status = dimension == "security"
+                ? incomplete ? SecurityAssuranceStatus.Incomplete : SecurityAssuranceStatus.IssuesFound : SecurityAssuranceStatus.Verified },
+            OperationalReadiness = new() { Status = dimension == "operations"
+                ? incomplete ? OperationalReadinessStatus.Incomplete : OperationalReadinessStatus.NotReady : OperationalReadinessStatus.Ready },
+            ExternalConformance = new() { Status = ExternalConformanceStatus.Verified, VerificationStatus = OfficialConformanceVerificationStatus.Verified }
+        };
+        foreach (var profile in new[] { AssuranceProfileCatalog.Ci, AssuranceProfileCatalog.Comprehensive })
+        {
+            var assurance = CreateEvaluation(profile, AssuranceClaimOutcome.Satisfied, AssuranceRequirementLevel.Must, assessments: assessments);
+            AssuranceExitCodeMapper.Map(assurance, new() { Passed = true }).Should().Be(incomplete ? 2 : 1);
+        }
+    }
+
+    [Theory]
+    [InlineData("core")]
+    [InlineData("security")]
+    [InlineData("operations")]
+    public void Comprehensive_ShouldNotCreditUndefinedAssessmentStates(string dimension)
+    {
+        var assessments = new AssuranceAssessmentSet
+        {
+            CoreConformance = new() { Status = dimension == "core" ? (CoreConformanceStatus)999 : CoreConformanceStatus.Conformant },
+            SecurityAssurance = new() { Status = dimension == "security" ? (SecurityAssuranceStatus)999 : SecurityAssuranceStatus.Verified },
+            OperationalReadiness = new() { Status = dimension == "operations" ? (OperationalReadinessStatus)999 : OperationalReadinessStatus.Ready },
+            ExternalConformance = new() { Status = ExternalConformanceStatus.Verified, VerificationStatus = OfficialConformanceVerificationStatus.Verified }
+        };
+        var assurance = CreateEvaluation(AssuranceProfileCatalog.Comprehensive, AssuranceClaimOutcome.Satisfied,
+            AssuranceRequirementLevel.Must, assessments: assessments);
+        AssuranceExitCodeMapper.Map(assurance, null).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(AssuranceAuthority.Heuristic, AssuranceApplicability.Applicable, AssuranceRequirementLevel.Must, AssuranceDimension.CoreProtocol, 0)]
+    [InlineData(AssuranceAuthority.ModelAdvisory, AssuranceApplicability.Applicable, AssuranceRequirementLevel.Must, AssuranceDimension.CoreProtocol, 0)]
+    [InlineData(AssuranceAuthority.OfficialSpecification, AssuranceApplicability.NotApplicable, AssuranceRequirementLevel.Must, AssuranceDimension.CoreProtocol, 0)]
+    [InlineData(AssuranceAuthority.ProviderPolicy, AssuranceApplicability.Applicable, AssuranceRequirementLevel.Policy, AssuranceDimension.Operations, 0)]
+    [InlineData(AssuranceAuthority.ProviderPolicy, AssuranceApplicability.Applicable, AssuranceRequirementLevel.Policy, AssuranceDimension.CoreProtocol, 1)]
+    [InlineData(AssuranceAuthority.ProviderPolicy, AssuranceApplicability.Applicable, AssuranceRequirementLevel.Policy, AssuranceDimension.CapabilityContract, 1)]
+    public void Comprehensive_ShouldEnforceOnlyApplicableRequiredClaims(
+        AssuranceAuthority authority, AssuranceApplicability applicability, AssuranceRequirementLevel requirement,
+        AssuranceDimension dimension, int expected)
+    {
+        var assurance = CreateEvaluation(AssuranceProfileCatalog.Comprehensive, AssuranceClaimOutcome.Satisfied,
+            AssuranceRequirementLevel.Must, coverageClaims: [new()
+            {
+                ClaimId = "owned-claim", Subject = "owned-scope", Authority = authority, Applicability = applicability,
+                Dimension = dimension, RequirementLevel = requirement, Outcome = AssuranceClaimOutcome.Violated,
+                Summary = "Owned observation", Source = new() { Revision = "fixture" }
+            }]);
+        AssuranceExitCodeMapper.Map(assurance, new() { Passed = true }).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cancellation_ShouldWinForLegacyOrCanonicalTermination(bool overall)
+    {
+        var result = new ValidationResult
+        {
+            OverallStatus = overall ? ValidationStatus.Cancelled : ValidationStatus.Passed,
+            Run = new() { TerminationOutcome = overall ? ValidationOutcome.Succeeded : ValidationOutcome.Cancelled }
+        };
+        AssuranceExitCodeMapper.Map(result).Should().Be(124);
+    }
+
+    [Fact]
+    public void UnhealthyBootstrap_ShouldReportTargetUnavailableWithoutCoverage()
+    {
+        var result = new ValidationResult
+        {
+            BootstrapHealth = new() { IsHealthy = false, Disposition = HealthCheckDisposition.Unhealthy },
+            Assurance = CreateEvaluation(AssuranceProfileCatalog.Inventory, CertificateEligibilityStatus.Ineligible)
+        };
+        AssuranceExitCodeMapper.Map(result).Should().Be(75);
+    }
+
+    [Fact]
+    public void LegacyOverallErrorWithoutCriticalEvidence_ShouldNotInventRuntimeIntegrityFailure()
+    {
+        var result = new ValidationResult
+        {
+            OverallStatus = ValidationStatus.Error,
+            Run = new() { TerminationOutcome = ValidationOutcome.Succeeded },
+            Assurance = CreateEvaluation(AssuranceProfileCatalog.Ci, CertificateEligibilityStatus.Ineligible)
+        };
+        AssuranceExitCodeMapper.Map(result).Should().Be(2);
     }
 
     private static AssuranceEvaluation CreateEvaluation(

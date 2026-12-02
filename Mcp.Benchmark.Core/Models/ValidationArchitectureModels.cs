@@ -95,7 +95,9 @@ public sealed class ProtocolRuleMatrixEntry
 
     public required ValidationRuleSource Source { get; init; }
 
-    public required ProtocolRuleRequirement Requirement { get; init; }
+    public required ProtocolRuleRequirement? Requirement { get; init; }
+
+    public string? RequirementRevision { get; init; }
 
     public required string SpecReference { get; init; }
 
@@ -231,9 +233,15 @@ public sealed class ValidationRunDocument
 
     public string? ExecutionPlanSha256 { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AssessmentScopeSha256 { get; set; }
+
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.Safe;
 
     public IReadOnlyList<string> PlannedChecks { get; set; } = Array.Empty<string>();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<NativeScopeIdentity>? NativeScopeInventory { get; set; }
 
     public ValidationApplicabilityContext? ApplicabilityContext { get; set; }
 

@@ -41,6 +41,21 @@ On Windows PowerShell:
 
 When using GitHub Copilot agents, run the workspace `repo-precommit-review` skill before committing, followed by `repo-build-release-gate`. The first performs repository-contextual semantic review; the second runs mandatory and change-specific executable gates. See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the governing agent workflow. These local skills supplement rather than replace required GitHub checks.
 
+## Mutation qualification evidence
+
+The verdict mutation gate includes native scope reduction, comparison identity
+and canonical evidence identity alongside the existing reducers. Its threshold
+remains 90%. CI uploads `mutation-evidence` containing the JSON report and log
+even when the gate fails. Inspect survived/uncovered cases before changing
+behavioral tests; ordinary test counts do not replace mutation qualification.
+A build failing before mutation may have no mutation artifact.
+
+## Documentation links
+
+CI checks GitHub `blob` links against their raw file content to avoid transient
+HTML-viewer failures. Missing files and revisions still fail the link gate;
+this verifies source availability, not availability of GitHub's HTML viewer.
+
 ## Report changes
 
 Read the [report quality and layout contract](docs/Design/ReportQualityStandard.md). From the repository root:
@@ -58,6 +73,15 @@ node scripts/report-quality/check.mjs ./artifacts/report-quality
 On Linux, use `playwright install --with-deps chromium` to supply browser OS dependencies. The browser tooling is development-only; it is not shipped in the CLI or MCP wrapper.
 
 The fixture-owned corpus covers inventory, mixed/provider, interrupted, dense, sparse, CI, comprehensive satisfied/failed/missing-prerequisite controls and unverified client requirements. Both HTML detail levels use the actual CLI. A generated manifest owns the case list for shell and browser checks. The public-only signed identity seed was generated with an ephemeral key that was discarded; it supports recorded-time replay, not live-target certification. Do not relax signature, run/target binding or redaction checks to make a rendering fixture pass.
+
+For installed-package qualification, the existing SDK integration accepts
+`MCPVAL_INTEGRATION_CLI` (an installed native CLI executable) and
+`MCPVAL_INTEGRATION_SERVER` (the installed wrapper's JavaScript entrypoint).
+`node scripts/smoke-npm-package.mjs PACKAGE.tgz VERSION INSTALLED_CLI` installs
+the wrapper into a clean temporary project and executes these same owned-target
+controls. Install the repository's wrapper development dependencies first.
+The clean-install CI matrix exercises this chain on Linux, Windows and macOS;
+local success only qualifies the platform actually used.
 
 The adapted-conformance fixture retains explicit adapter provenance and partial collection debt without completed-run credit. Its hashes and observations are synthetic layout data, not a trusted execution receipt.
 

@@ -135,6 +135,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             }
 
             var observableErrorTests = GetObservableErrorTests(serverConfig, errorValidation).ToList();
+            var unobservedErrorTests = errorValidation.Tests.Where(test => !HasTargetObservation(test.ActualResponse)).ToList();
             var skippedRawStdioErrorTests = GetSkippedRawStdioErrorTests(serverConfig, errorValidation).ToList();
             var errorCompliance = observableErrorTests.Count == 0
                 ? 1.0
@@ -172,11 +173,13 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             var activeRules = _ruleRegistry.Resolve(applicabilityContext).ToList();
 
             var contentTypeRule = activeRules.OfType<ContentTypeRule>().FirstOrDefault();
+            var ruleProbes = new List<ProtocolProbeOutcome>();
             bool? contentTypeCompliant = null;
             if (contentTypeRule != null)
             {
-                var contentTypeResult = await contentTypeRule.EvaluateAsync(ruleContext, ct);
+                var contentTypeResult = await EvaluateProtocolRuleAsync(contentTypeRule, ruleContext, result, ct);
                 contentTypeCompliant = contentTypeResult.IsCompliant;
+                ruleProbes.Add(contentTypeResult);
             }
 
             // Test 8: Case Sensitivity (Using Rule Engine)
@@ -184,8 +187,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             bool? caseSensitivityCompliant = null;
             if (caseSensitivityRule != null)
             {
-                var caseSensitivityResult = await caseSensitivityRule.EvaluateAsync(ruleContext, ct);
+                var caseSensitivityResult = await EvaluateProtocolRuleAsync(caseSensitivityRule, ruleContext, result, ct);
                 caseSensitivityCompliant = caseSensitivityResult.IsCompliant;
+                ruleProbes.Add(caseSensitivityResult);
             }
 
             var streamableHttpTransport = ShouldValidateStreamableHttpTransport(serverConfig, protocolFeatures.NegotiatedProtocolVersion)
@@ -233,11 +237,6 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 preliminaryScoreCandidates.Add(batchCompliant ? 100.0 : 0.0);
             }
 
-            if (contentTypeCompliant != null)
-            {
-                preliminaryScoreCandidates.Add(contentTypeCompliant.Value ? 100.0 : 0.0);
-            }
-
             if (caseSensitivityCompliant != null)
             {
                 preliminaryScoreCandidates.Add(caseSensitivityCompliant.Value ? 100.0 : 0.0);
@@ -280,24 +279,26 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.ErrorHandling]));
             }
 
-            if (!requestFormatCompliant)
+            if (requestFormatCompliant == false)
             {
                 violations.Add(CreateViolation(
                     ValidationConstants.CheckIds.ProtocolJsonRpcFormat,
                     "Request format does not comply with JSON-RPC 2.0 specification",
                     ViolationSeverity.High, // Downgraded from Critical to avoid instant 0 score
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#response_object",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
-            if (!responseFormatCompliant)
+            if (responseFormatCompliant == false)
             {
                 violations.Add(CreateViolation(
                     ValidationConstants.CheckIds.ProtocolJsonRpcFormat,
                     "Response format does not comply with JSON-RPC 2.0 specification",
                     ViolationSeverity.High, // Downgraded from Critical to avoid instant 0 score
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#response_object",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
             if (batchProbe.IsCompliant == false)
@@ -330,7 +331,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                     "Notification handling violates JSON-RPC 2.0: Server MUST NOT respond to notifications",
                     ViolationSeverity.Critical,
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    "https://www.jsonrpc.org/specification#notification",
+                    ProtocolRuleRequirement.Must, "2013-01-04"));
             }
 
             if (!errorCodeCompliant)
@@ -345,22 +347,30 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
             if (contentTypeCompliant == false)
             {
-                violations.Add(CreateViolation(
-                    ValidationConstants.CheckIds.HttpContentType,
-                    "Content-Type requirements not enforced (Server should reject non-JSON)",
-                    ViolationSeverity.High,
-                    ValidationConstants.Categories.Transport,
-                    "https://spec.modelcontextprotocol.io/specification/2025-11-25/basic/transports#http"));
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType,
+                    Source = ValidationRuleSource.Guideline,
+                    Category = ValidationConstants.Categories.Transport,
+                    Component = "request-content-type",
+                    Severity = ValidationFindingSeverity.Low,
+                    ObservedOutcome = ValidationOutcome.Failed,
+                    Summary = "Server did not reject a JSON request sent with text/plain; MCP does not prescribe rejection of this media type.",
+                    SpecReference = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType).SpecReference
+                });
             }
 
             if (caseSensitivityCompliant == false)
             {
+                var requirement = BuiltInProtocolRuleMatrix.GetRequired(BuiltInProtocolRuleMatrix.RuleIds.JsonRpcCaseSensitive);
                 violations.Add(CreateViolation(
-                    ValidationConstants.CheckIds.ProtocolJsonRpcFormat,
-                    "Case sensitivity not enforced: Member names MUST be case-sensitive",
+                    requirement.RuleId,
+                    "Request missing the required jsonrpc member was not rejected (probe sent JsonRpc instead)",
                     isHighCompliance ? ViolationSeverity.Low : ViolationSeverity.High,
                     ValidationConstants.Categories.JsonRpcCompliance,
-                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.JsonRpcFormat]));
+                    requirement.SpecReference,
+                    requirement.Requirement,
+                    requirement.RequirementRevision));
             }
 
             var declaredCapabilities = await GetDeclaredCapabilitiesAsync(
@@ -412,22 +422,35 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 });
             }
 
-            var scores = new List<double>
+            foreach (var test in unobservedErrorTests)
             {
-                errorCompliance * 100,
-                requestFormatCompliant ? 100.0 : 0.0,
-                responseFormatCompliant ? 100.0 : 0.0,
-                errorCodeCompliant ? 100.0 : 0.0
-            };
+                result.Findings.Add(new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.ProtocolActiveProbesNotRun,
+                    Category = "Coverage",
+                    Component = test.Name,
+                    Severity = ValidationFindingSeverity.Info,
+                    Source = ValidationRuleSource.Guideline,
+                    Summary = "No target response was available for this error probe; target compliance was not assessed.",
+                    Metadata =
+                    {
+                        ["responseClassification"] = (test.ActualResponse?.ProbeContext?.ResponseClassification ?? ProbeResponseClassification.NoResponse).ToString()
+                    }
+                });
+            }
+
+            var scores = new List<double>();
+            if (observableErrorTests.Count > 0)
+            {
+                scores.Add(errorCompliance * 100);
+                scores.Add(errorCodeCompliant ? 100.0 : 0.0);
+            }
+            if (requestFormatCompliant.HasValue) scores.Add(requestFormatCompliant.Value ? 100.0 : 0.0);
+            if (responseFormatCompliant.HasValue) scores.Add(responseFormatCompliant.Value ? 100.0 : 0.0);
 
             if (batchProbe.IsCompliant != null)
             {
                 scores.Add(batchCompliant ? 100.0 : 0.0);
-            }
-
-            if (contentTypeCompliant != null)
-            {
-                scores.Add(contentTypeCompliant.Value ? 100.0 : 0.0);
             }
 
             if (caseSensitivityCompliant != null)
@@ -450,13 +473,15 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 scores.Add(stdioTransport.MandatoryComplianceScore);
             }
 
-            result.ComplianceScore = scores.Average();
+            result.ComplianceScore = scores.Count > 0 ? scores.Average() : 0;
             result.Violations = violations;
             result.Status = violations.Any(v => v.Severity == ViolationSeverity.Critical)
                 ? TestStatus.Failed
-                : HasAuthBlockedProbe(batchProbe, notificationProbe) || HasAuthBlockedTransportProbe(streamableHttpTransport)
+                : HasAuthBlockedProbe(batchProbe, notificationProbe) || HasAuthBlockedProbe(ruleProbes.ToArray()) || HasAuthBlockedTransportProbe(streamableHttpTransport)
                     ? TestStatus.AuthRequired
-                    : HasInconclusiveProbe(batchProbe, notificationProbe) || HasInconclusiveTransportProbe(streamableHttpTransport) || HasInconclusiveTransportProbe(stdioTransport)
+                    : unobservedErrorTests.Count > 0 || requestFormatCompliant is null || responseFormatCompliant is null ||
+                      HasInconclusiveProbe(batchProbe, notificationProbe) || HasInconclusiveProbe(ruleProbes.ToArray()) ||
+                      HasInconclusiveTransportProbe(streamableHttpTransport) || HasInconclusiveTransportProbe(stdioTransport)
                         ? TestStatus.Inconclusive
                         : TestStatus.Passed;
 
@@ -476,16 +501,16 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             {
                 RequestFormatValid = requestFormatCompliant,
                 ResponseFormatValid = responseFormatCompliant,
-                ErrorFormatValid = observableErrorTests.Count == 0 || observableErrorTests.All(test => test.IsValid),
+                ErrorFormatValid = observableErrorTests.Count == 0 ? null : observableErrorTests.All(test => test.IsValid),
                 FormatViolations = new List<string>()
             };
 
-            if (!requestFormatCompliant)
+            if (requestFormatCompliant == false)
             {
                 result.MessageFormat.FormatViolations.Add("Request format does not comply with JSON-RPC 2.0 requirements.");
             }
 
-            if (!responseFormatCompliant)
+            if (responseFormatCompliant == false)
             {
                 result.MessageFormat.FormatViolations.Add("Response format does not comply with JSON-RPC 2.0 requirements.");
             }
@@ -497,10 +522,10 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
             result.JsonRpcCompliance = new JsonRpcComplianceResult
             {
-                ErrorHandlingEvaluated = true,
-                RequestFormatCompliant = requestFormatCompliant,
-                ResponseFormatCompliant = responseFormatCompliant,
-                ErrorHandlingCompliant = errorCodeCompliant,
+                ErrorHandlingEvaluated = observableErrorTests.Count > 0,
+                RequestFormatCompliant = requestFormatCompliant == true,
+                ResponseFormatCompliant = responseFormatCompliant == true,
+                ErrorHandlingCompliant = observableErrorTests.Count > 0 && errorCodeCompliant,
                 BatchProcessingCompliant = batchCompliant,
                 ComplianceScore = result.ComplianceScore,
                 Violations = violations
@@ -654,7 +679,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             "modern-subscription-closed",
             ValidationConstants.CheckIds.ModernSubscriptionClosed,
             true,
-            closed,
+            HasTargetObservation(closeResponse) ? closed : null,
             "Cancelling a subscriptions/listen request must terminate the long-lived request with a correlated final result.",
             "A complete result whose subscriptionId and response id match the listen request id.",
             new StdioTransportProbeResponse
@@ -864,12 +889,15 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             DescribeResponse(matchingResponse),
             ViolationSeverity.High));
 
-        var resultAssessment = ModernResultSemantics.Assess(matchingResponse.Body, normalizedVersion);
+        var resultBody = IsEventStreamResponse(matchingResponse)
+            ? matchingResponse.SseEvents.Select(evt => evt.Data).FirstOrDefault(data => IsMatchingResponse(data, "modern-matching"))
+            : matchingResponse.Body;
+        var resultAssessment = ModernResultSemantics.Assess(resultBody, normalizedVersion);
         result.Probes.Add(CreateTransportProbe(
             "modern-result-type",
             ValidationConstants.CheckIds.HttpModernResultType,
             true,
-            EvaluateTransportResponse(matchingResponse, _ => resultAssessment.IsValid),
+            EvaluateTransportResponse(matchingResponse, _ => IsMatchingResponse(resultBody, "modern-matching") && resultAssessment.IsValid),
             "Every successful modern result must include a supported resultType.",
             "resultType is complete or a valid input_required result.",
             matchingResponse,
@@ -879,7 +907,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             "modern-input-required-shape",
             ValidationConstants.CheckIds.HttpModernInputRequired,
             false,
-            resultAssessment.ResultType == McpResultType.InputRequired ? resultAssessment.IsValid : null,
+            resultAssessment.ResultType == McpResultType.InputRequired
+                ? EvaluateTransportResponse(matchingResponse, _ => resultAssessment.IsValid) : null,
             "An input_required result must include requestState or at least one inputRequests entry.",
             "A non-empty requestState or inputRequests map.",
             matchingResponse,
@@ -945,10 +974,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 endpoint,
                 "POST",
                 CreateModernSubscriptionEnvelope(protocolVersion, subscriptionId),
-                protocolVersion,
-                acceptHeader: "text/event-stream"),
+                protocolVersion),
             cancellationToken);
-        var firstEvent = response.SseEvents.FirstOrDefault();
+        var firstEvent = response.SseEvents.FirstOrDefault(evt => !string.IsNullOrEmpty(evt.Data));
         var acknowledged = IsEventStreamResponse(response) &&
             firstEvent is not null &&
             IsSubscriptionAcknowledgment(firstEvent.Data, subscriptionId);
@@ -993,7 +1021,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 $"modern-{probePrefix}-cache-metadata",
                 ValidationConstants.CheckIds.HttpModernListCacheMetadata,
                 mandatory: true,
-                passed: cacheValid,
+                passed: HasTargetObservation(first) && HasTargetObservation(second) ? cacheValid : null,
                 requirement: $"Modern {surface.Method} results must include resultType, cacheScope, ttlMs, and a {surface.Collection} array.",
                 expected: "Two successful schema-shaped list responses with non-negative cache metadata.",
                 actual: cacheValid
@@ -1317,7 +1345,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
     private static bool? EvaluateTransportResponse(HttpTransportProbeResponse response, Func<HttpTransportProbeResponse, bool> predicate)
     {
-        if (response.StatusCode <= 0)
+        if (response.StatusCode <= 0 || response.TimedOut || IsUnobservedClassification(response.ProbeContext))
         {
             return null;
         }
@@ -1337,7 +1365,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
     private static bool? EvaluateStdioResponse(StdioTransportProbeResponse response, Func<StdioTransportProbeResponse, bool> predicate)
     {
-        if (!response.Executed || response.StatusCode <= 0)
+        if (!response.Executed || response.StatusCode <= 0 || IsUnobservedClassification(response.ProbeContext))
         {
             return null;
         }
@@ -2287,7 +2315,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                         "serverInfo missing 'name' field (MUST per spec)",
                                         ViolationSeverity.Medium,
                                         ValidationConstants.Categories.ProtocolLifecycle,
-                                        ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                        $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#implementation",
+                                        ProtocolRuleRequirement.Must,
+                                        SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 }
                                 if (!serverInfo.TryGetProperty("version", out _))
                                 {
@@ -2296,7 +2326,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                         "serverInfo missing 'version' field (MUST per spec)",
                                         ViolationSeverity.Medium,
                                         ValidationConstants.Categories.ProtocolLifecycle,
-                                        ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                        $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#implementation",
+                                        ProtocolRuleRequirement.Must,
+                                        SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 }
                             }
                             else
@@ -2306,7 +2338,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                     "Server did not return serverInfo in initialize response (MUST per schema)",
                                     ViolationSeverity.High,
                                     ValidationConstants.Categories.ProtocolLifecycle,
-                                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                    $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#initializeresult",
+                                    ProtocolRuleRequirement.Must,
+                                    SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                             }
 
                             // Verify capabilities object is present (MUST per spec)
@@ -2325,7 +2359,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                                     "Server did not return capabilities in initialize response (MUST per spec)",
                                     ViolationSeverity.High,
                                     ValidationConstants.Categories.ProtocolLifecycle,
-                                    ComplianceChecks.SpecReferences[ComplianceChecks.Protocol.Lifecycle]));
+                                    $"https://modelcontextprotocol.io/specification/{negotiatedVersion}/schema#initializeresult",
+                                    ProtocolRuleRequirement.Must,
+                                    SchemaRegistryProtocolVersions.IsAvailableVersion(negotiatedVersion) ? negotiatedVersion : null));
                                 result.Score = 50.0;
                             }
                         }
@@ -2385,13 +2421,13 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
         }, cancellationToken);
     }
 
-    private async Task<bool> ValidateRequestFormatAsync(McpServerConfig serverConfig, JsonRpcErrorValidationResult errorValidation, string method, CancellationToken cancellationToken)
+    private async Task<bool?> ValidateRequestFormatAsync(McpServerConfig serverConfig, JsonRpcErrorValidationResult errorValidation, string method, CancellationToken cancellationToken)
     {
         // Test 1: Valid request
         var validResponse = await _httpClient.CallAsync(serverConfig.Endpoint!, method, null, cancellationToken);
 
         // If auth failed, we consider it "compliant" for protocol structure (server correctly rejected us)
-        if (AuthenticationChallengeInterpreter.Inspect(validResponse).RequiresAuthentication) return true;
+        if (!HasTargetObservation(validResponse)) return null;
 
         if (!validResponse.IsSuccess && (method != ValidationConstants.Methods.Ping || validResponse.StatusCode != 404)) return false;
 
@@ -2403,21 +2439,22 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
         if (ShouldSkipRawStdioErrorProbe(serverConfig, parseErrorTest))
         {
-            return true;
+            return null;
         }
 
+        if (!HasTargetObservation(parseErrorTest.ActualResponse)) return null;
         var classification = JsonRpcResponseInspector.Classify(parseErrorTest.ActualResponse);
         return parseErrorTest.IsValid &&
                classification.Surface == JsonRpcResponseSurface.JsonRpcErrorEnvelope &&
                classification.ErrorCode == -32700;
     }
 
-    private async Task<bool> ValidateResponseFormatAsync(string endpoint, string method, CancellationToken cancellationToken)
+    private async Task<bool?> ValidateResponseFormatAsync(string endpoint, string method, CancellationToken cancellationToken)
     {
         var response = await _httpClient.CallAsync(endpoint, method, null, cancellationToken);
 
         // If auth failed, we can't validate response format, but we shouldn't fail the test
-        if (AuthenticationChallengeInterpreter.Inspect(response).RequiresAuthentication) return true;
+        if (!HasTargetObservation(response)) return null;
 
         if (string.IsNullOrEmpty(response.RawJson)) return false;
 
@@ -2457,6 +2494,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
         {
             return ProtocolProbeOutcome.AuthRequired("Batch processing probe requires authentication; rerun with credentials for authoritative protocol evidence.");
         }
+
+        if (!HasTargetObservation(response))
+            return ProtocolProbeOutcome.Inconclusive("Batch processing probe has no target response evidence.");
 
         if (!response.IsSuccess) return ProtocolProbeOutcome.Failed();
 
@@ -2518,7 +2558,7 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             return ProtocolProbeOutcome.AuthRequired("Notification handling probe requires authentication; rerun with credentials for authoritative protocol evidence.");
         }
 
-        if (ValidationReliability.ShouldRetryRpcResponse(response))
+        if (!HasTargetObservation(response))
         {
             return ProtocolProbeOutcome.Inconclusive(
                 $"Notification handling probe inconclusive due to transient transport pressure ({ValidationReliability.DescribeRetryableResponse(response)}).");
@@ -2534,6 +2574,57 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
         return string.IsNullOrWhiteSpace(response.RawJson)
             ? ProtocolProbeOutcome.Compliant()
             : ProtocolProbeOutcome.Failed();
+    }
+
+    private static async Task<ProtocolProbeOutcome> EvaluateProtocolRuleAsync(
+        IValidationRule<ProtocolValidationContext> rule,
+        ProtocolValidationContext context,
+        ComplianceTestResult result,
+        CancellationToken cancellationToken)
+    {
+        ProbeResponseClassification classification;
+        try
+        {
+            var evaluation = await rule.EvaluateAsync(context, cancellationToken);
+            return new ProtocolProbeOutcome(evaluation.IsCompliant);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (ValidationReliability.IsPolicyBlockedException(exception))
+        {
+            classification = ProbeResponseClassification.PolicyBlocked;
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+        {
+            classification = ProbeResponseClassification.Timeout;
+        }
+        catch (HttpRequestException exception)
+        {
+            classification = exception.StatusCode is { } status
+                ? ValidationReliability.IsAuthenticationStatusCode((int)status)
+                    ? ProbeResponseClassification.AuthenticationChallenge
+                    : ProbeResponseClassification.TransientFailure
+                : ProbeResponseClassification.TransportFailure;
+        }
+
+        var reason = classification == ProbeResponseClassification.AuthenticationChallenge
+            ? "Protocol rule assessment requires authentication; no enforcement verdict was measured."
+            : $"Protocol rule assessment was unavailable ({classification}); no enforcement verdict was measured.";
+        result.Findings.Add(new ValidationFinding
+        {
+            RuleId = ValidationFindingRuleIds.ProtocolActiveProbesNotRun,
+            Category = "Coverage",
+            Component = rule.Id,
+            Severity = ValidationFindingSeverity.Info,
+            ObservedOutcome = ValidationOutcome.Unavailable,
+            GateOverride = GateOutcome.CoverageDebt,
+            Source = ValidationRuleSource.Guideline,
+            Summary = reason,
+            Metadata = { ["responseClassification"] = classification.ToString() }
+        });
+        return new ProtocolProbeOutcome(null, reason);
     }
 
     private readonly record struct ProtocolProbeOutcome(bool? IsCompliant, string? Reason = null)
@@ -2590,7 +2681,29 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
 
     private static IEnumerable<JsonRpcErrorTest> GetObservableErrorTests(McpServerConfig serverConfig, JsonRpcErrorValidationResult errorValidation)
     {
-        return errorValidation.Tests.Where(test => !ShouldSkipRawStdioErrorProbe(serverConfig, test));
+        return errorValidation.Tests.Where(test => HasTargetObservation(test.ActualResponse) && !ShouldSkipRawStdioErrorProbe(serverConfig, test));
+    }
+
+    private static bool HasTargetObservation(JsonRpcResponse? response) =>
+        response is { StatusCode: > 0 } &&
+        !IsUnobservedClassification(response.ProbeContext) &&
+        !AuthenticationChallengeInterpreter.Inspect(response).RequiresAuthentication &&
+        !ValidationReliability.ShouldRetryRpcResponse(response);
+
+    private static bool IsUnobservedClassification(ProbeContext? context) =>
+        context?.ResponseClassification is ProbeResponseClassification.PolicyBlocked or
+            ProbeResponseClassification.TransportFailure or ProbeResponseClassification.Timeout or
+            ProbeResponseClassification.NoResponse or ProbeResponseClassification.TransientFailure;
+
+    private static bool IsMatchingResponse(string? body, string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return JsonRpcResponseIdentity.Matches(document.RootElement, requestId);
+        }
+        catch (JsonException) { return false; }
     }
 
     private static IEnumerable<JsonRpcErrorTest> GetSkippedRawStdioErrorTests(McpServerConfig serverConfig, JsonRpcErrorValidationResult errorValidation)
@@ -2623,7 +2736,9 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
         string description,
         ViolationSeverity severity,
         string category,
-        string? specReference = null)
+        string? specReference = null,
+        ProtocolRuleRequirement? requirement = null,
+        string? requirementRevision = null)
     {
         return new ComplianceViolation
         {
@@ -2632,6 +2747,8 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
             Severity = severity,
             Category = category,
             SpecReference = specReference,
+            Requirement = requirement,
+            RequirementRevision = requirementRevision,
             Recommendation = ComplianceRecommendations.GetRecommendation(checkId, description)
         };
     }

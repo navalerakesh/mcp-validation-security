@@ -12,6 +12,7 @@ public sealed class ValidationRunRequest
     private ValidationRunRequest(McpValidatorConfiguration configuration, string? requestId, string? conformanceEvidenceJson = null,
         ControlledIdentitySecurityRequirement? identityControls = null)
     {
+        configuration.TestExecution?.ValidateSupportedSettings(configuration.Server.TimeoutMs, configuration.Execution?.TimeoutSeconds);
         if (configuration.Validation?.Categories?.ToolTesting is { } tools)
             ToolScenarioInputs.CaptureScenarios(tools);
         if (configuration.Validation?.Categories?.PromptTesting is { } prompts)

@@ -16,7 +16,9 @@ const root = path.resolve(directory);
 const output = path.join(root, 'browser');
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
-const receipt = { browser: browser.version(), scale: 1, printBackground: false, browserHeaders: false, margins: '14mm CSS', reports: [] };
+const sourceRevision = process.env.GITHUB_SHA ?? null;
+if (sourceRevision !== null) assert(/^[a-f0-9]{40,64}$/.test(sourceRevision), 'Invalid source revision');
+const receipt = { sourceRevision, browser: browser.version(), scale: 1, printBackground: false, browserHeaders: false, margins: '14mm CSS', reports: [] };
 const outcomes = ['Satisfied', 'Violated', 'Incomplete', 'ReviewRequired', 'NotApplicable', 'Error'];
 try {
     const names = (await readFile(path.join(root, 'inputs', 'corpus.txt'), 'utf8')).trim().split(/\r?\n/);
@@ -57,6 +59,14 @@ try {
             await page.emulateMedia({ colorScheme: 'light' });
             const targetName = await page.locator('h1').textContent();
             const nextAction = await page.locator('.next-action-summary').allTextContents();
+            const openingFacts = {};
+            for (const [label, selector] of Object.entries({
+                decision: '#assessment-decision-title', reason: '.decision-reason', scopeLimit: '.scope-limit',
+            })) {
+                assert.equal(await page.locator(selector).count(), 1, `${file}: one recorded ${label}`);
+                openingFacts[label] = (await page.locator(selector).textContent()).trim();
+                assert(openingFacts[label], `${file}: nonempty recorded ${label}`);
+            }
             for (const width of [1440, 768, 320]) {
                 await page.setViewportSize({ width, height: 1000 });
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${file}: overflow at ${width}px`);
@@ -258,6 +268,8 @@ try {
                 const text = texts.join(' ').replace(/\s+/g, ' ');
                 assert(texts[0].includes('Server assessment'), `${file}/${format}: opening page`);
                 assert(texts[0].replace(/\s/g, '').includes(targetName.replace(/\s/g, '')), `${file}/${format}: target on page one`);
+                for (const [label, value] of Object.entries(openingFacts))
+                    assert(texts[0].replace(/\s/g, '').includes(value.replace(/\s/g, '')), `${file}/${format}: complete ${label} on page one`);
                 if (nextAction.length)
                     assert(texts[0].replace(/\s/g, '').includes(nextAction[0].replace(/\s/g, '')), `${file}/${format}: top action on page one`);
                 assert(text.includes(`all ${expected.length} recorded claims`), `${file}/${format}: print filter reset`);
@@ -266,7 +278,8 @@ try {
                 for (const heading of ['Coverage', 'Domain evidence', 'Run provenance', 'Appendix: findings and recorded claims'])
                     assert(text.includes(heading), `${file}/${format}: real heading retained: ${heading}`);
                 await writeFile(path.join(output, `${file}-${format}.txt`), texts.join('\n\n--- PAGE ---\n\n'));
-                pdfs.push({ format, pages: document.numPages, file: path.basename(pdfPath) });
+                pdfs.push({ format, pages: document.numPages, file: path.basename(pdfPath),
+                    firstPageFacts: ['target', ...Object.keys(openingFacts), ...(nextAction.length ? ['topAction'] : [])] });
                 await loading.destroy();
             }
             assert.deepEqual(network, [], `${file}: offline requests`);

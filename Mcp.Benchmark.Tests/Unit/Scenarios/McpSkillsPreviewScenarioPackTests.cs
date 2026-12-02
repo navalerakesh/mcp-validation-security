@@ -152,7 +152,7 @@ public sealed class McpSkillsPreviewScenarioPackTests
     }
 
     [Fact]
-    public async Task ContentScenario_ResourceTransportFailure_ShouldBecomeExtensionFinding()
+    public async Task ContentScenario_ResourceTransportFailure_ShouldRetainUnavailableEvidenceNotIntegrityFailure()
     {
       const string content = "---\nname: alpha\ndescription: Alpha skill\n---\nBody\n";
       var bytes = Encoding.UTF8.GetBytes(content);
@@ -175,10 +175,67 @@ public sealed class McpSkillsPreviewScenarioPackTests
 
       var execution = await ExecuteContentScenarioAsync(client.Object, ExecutionMode.Standard, selected: true);
 
-      execution.Scenario.Status.Should().Be(TestStatus.Failed);
-      execution.Scenario.Findings.Should().ContainSingle(finding =>
-        finding.RuleId == ValidationFindingRuleIds.SkillsContentIntegrityMismatch &&
-        finding.ExcludedFromAggregate);
+      execution.Scenario.Status.Should().Be(TestStatus.Inconclusive);
+      execution.Scenario.Findings.Should().BeEmpty();
+      execution.Coverage.Should().Contain(item => item.Status == ValidationCoverageStatus.Unavailable &&
+        item.Reason == "transport-unavailable");
+      execution.Observations.Should().ContainSingle().Which.Metadata["contentObserved"].Should().Be("false");
+      execution.Scenario.Summary.Should().Contain("Obtained 0").And.NotContain("Verified and analyzed");
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(429)]
+    [InlineData(503)]
+    [InlineData(200)]
+    public async Task ContentScenario_NoContent_ShouldNotClaimManifestMismatch(int status)
+    {
+      var client = new Mock<IMcpHttpClient>();
+      client.Setup(instance => instance.CallAsync(It.IsAny<string>(), McpSpecConstants.ExtensionMethods.SkillsList,
+          It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(Response(CreateManifestPage("alpha", new string('a', 64), 1)));
+      client.Setup(instance => instance.CallAsync(It.IsAny<string>(), McpSpecConstants.ResourceMethods.Read,
+          It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new JsonRpcResponse
+        {
+          StatusCode = status, IsSuccess = status == 200,
+          RawJson = """{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"unavailable"}}"""
+        });
+      var execution = await ExecuteContentScenarioAsync(client.Object, ExecutionMode.Standard, selected: true);
+      execution.Scenario.Status.Should().Be(status == 401 ? TestStatus.AuthRequired : TestStatus.Inconclusive);
+      execution.Scenario.Findings.Should().BeEmpty();
+      execution.Observations.Should().OnlyContain(item => item.ObservationKind == "extension-content-unobserved");
+      execution.Coverage.Should().NotContain(item => item.ObservedOutcome == ValidationOutcome.Failed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContentScenario_ParserBoundOrClientInputRequired_ShouldRetainDebtWithoutBlamingContent(bool inputRequired)
+    {
+      var content = new string('x', 1024 * 1024 + 1);
+      var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+      var client = new Mock<IMcpHttpClient>();
+      client.Setup(instance => instance.CallAsync(It.IsAny<string>(), McpSpecConstants.ExtensionMethods.SkillsList,
+          It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(Response(CreateManifestPage("alpha", digest, content.Length)));
+      var response = Response(JsonSerializer.Serialize(new { result = new
+      {
+          contents = new[] { new { uri = "skill://alpha/SKILL.md", mimeType = "text/markdown", text = content } }
+      } }));
+      if (inputRequired)
+      {
+          response.ResultType = McpResultType.InputRequired;
+          response.RawJson = """{"jsonrpc":"2.0","id":1,"result":{"resultType":"input_required"}}""";
+      }
+      client.Setup(instance => instance.CallAsync(It.IsAny<string>(), McpSpecConstants.ResourceMethods.Read,
+          It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(response);
+      var execution = await ExecuteContentScenarioAsync(client.Object, ExecutionMode.Standard, selected: true);
+      execution.Scenario.Status.Should().Be(TestStatus.Inconclusive);
+      execution.Scenario.Findings.Should().BeEmpty();
+      execution.Coverage.Should().Contain(item => item.Reason == (inputRequired ? "client-input-required" : "content-analysis-bound"));
+      execution.Coverage.Should().NotContain(item => item.ObservedOutcome == ValidationOutcome.Succeeded);
     }
 
     private static JsonRpcResponse Response(string json) => new()

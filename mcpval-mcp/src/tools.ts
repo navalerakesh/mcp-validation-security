@@ -82,7 +82,7 @@ export const ValidateInputSchema = z.object({
   mcpspec: McpSpecSchema.optional(),
   protocolEra: ProtocolEraSchema.optional(),
   policy: z.enum(["advisory", "balanced", "strict"]).optional().describe("Host-side gating mode. Does not change raw findings."),
-  assurance: AssuranceProfileSchema.optional().describe("Defaults to comprehensive without a context; a context selects its approved scope. Comprehensive fails closed without required admission/evidence. Select inventory explicitly for Safe discovery."),
+  assurance: AssuranceProfileSchema.optional().describe("Defaults to comprehensive without a context; a context selects its approved scope. Native requires an operator-approved HTTPS context with Standard/Elevated admission and is not full MCP/security certification. Use the CLI for reviewed native STDIO runs. Comprehensive fails closed without required admission/evidence. Select inventory explicitly for Safe discovery."),
   clientProfile: z.array(ClientProfileSchema).optional().describe("Optional client compatibility profiles to evaluate. Omit to use the CLI default host set."),
   extension: z.array(ExtensionIdSchema).max(16).optional().describe("Optional MCP extension IDs to assess. Active probes remain constrained by the wrapper's safe execution mode."),
   reportDetail: z.enum(["full", "minimal"]).optional().describe("Detail level for temporary CLI human artifacts. The wrapper returns canonical JSON evidence rather than embedding large HTML reports in model context."),

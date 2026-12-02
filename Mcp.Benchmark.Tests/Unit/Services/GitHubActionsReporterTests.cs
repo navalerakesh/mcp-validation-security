@@ -22,7 +22,7 @@ public class GitHubActionsReporterTests
         summary.Should().Contain("## MCP Validator");
         summary.Should().Contain("strict blocked");
         summary.Should().Contain("Assurance Profile");
-        summary.Should().Contain("Certificate Eligibility");
+        summary.Should().Contain("Certificate Outcome: this profile does not issue certificates.");
         summary.Should().Contain("Blocking Reasons");
         summary.Should().Contain("Top Findings");
         summary.Should().Contain("Client Profiles");

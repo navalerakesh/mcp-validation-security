@@ -10,6 +10,25 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 
 public class ReportQualityCorpusTests
 {
+    [Theory]
+    [InlineData("native", NativeAssessmentStatus.Satisfied, 0)]
+    [InlineData("native-failed", NativeAssessmentStatus.IssuesFound, 1)]
+    [InlineData("native-missing", NativeAssessmentStatus.Incomplete, 1)]
+    public void NativeReports_ShouldPreserveScopeWithoutPromotingIndependentAssurance(string name, NativeAssessmentStatus expected, int exitCode)
+    {
+        var result = ReportQualityTestData.Create(name);
+        result.Assurance.Assessments.NativeAssessment!.Status.Should().Be(expected);
+        result.Assurance.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Incomplete);
+        Mcp.Benchmark.Core.Services.AssuranceExitCodeMapper.Map(result).Should().Be(exitCode);
+        foreach (var verbose in new[] { false, true })
+        {
+            var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, verbose);
+            var text = new HtmlParser().ParseDocument(html).Body!.TextContent;
+            text.Should().Contain("Native selected-scope").And.Contain("not full official MCP conformance")
+                .And.Contain("Profile does not issue certificates");
+        }
+    }
+
     [Fact]
     public void AdaptedConformance_ShouldRetainIncompleteProvenanceThroughCanonicalReplay()
     {

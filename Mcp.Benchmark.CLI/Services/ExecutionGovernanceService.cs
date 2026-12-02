@@ -59,8 +59,10 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
         var executionPolicy = configuration.Execution ??= new ExecutionPolicy();
         var validation = configuration.Validation ??= new ValidationConfig();
         var categories = validation.Categories ??= new ValidationScenarios();
+        configuration.TestExecution ??= new TestExecutionConfig();
         try
         {
+            ValidationReliability.ValidateRetrySettings(configuration.TestExecution.RetryAttempts, configuration.TestExecution.RetryDelayMs);
             InvocationSelection.Capture(categories.ToolTesting.SpecificTools);
             InvocationSelection.Capture(categories.PromptTesting.SpecificPrompts);
             InvocationSelection.Capture(categories.ResourceTesting.SpecificResources);
@@ -166,6 +168,8 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             ArtifactPaths = artifactPaths.Select(Path.GetFileName).Where(path => !string.IsNullOrWhiteSpace(path)).Cast<string>().ToArray(),
             Digests = BuildDigests(plan, result, artifactPaths),
             EvidenceCompleteness = result?.Assurance.EvidenceSummary,
+            NativeAssessmentStatus = result?.Assurance.Assessments.NativeAssessment?.Status,
+            NativeAssessmentRevision = result?.Assurance.Assessments.NativeAssessment?.Revision,
             AssuranceProfile = result?.Assurance.Profile.ProfileId ?? plan.AssuranceProfile,
             CoreConformance = result?.Assurance.Assessments.CoreConformance.Status ?? CoreConformanceStatus.Incomplete,
             SecurityAssurance = result?.Assurance.Assessments.SecurityAssurance.Status ?? SecurityAssuranceStatus.Incomplete,
@@ -512,7 +516,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             checks.Add("security-testing");
         }
 
-        if (categories.PerformanceTesting.TestConcurrentRequests || categories.PerformanceTesting.TestResponseTimes || categories.PerformanceTesting.TestThroughput)
+        if (categories.PerformanceTesting.HasCatalogWork)
         {
             checks.Add("performance-testing");
         }

@@ -4,6 +4,26 @@ The required **Build & Test** job waits for Windows native supervision and SDK/C
 
 Every published artifact must identify the same exact version from `Directory.Build.props` and originate from the same tested commit.
 
+## Qualification is not publication
+
+Pull requests, pushes to `main`, and manual runs with the default `publish: false`
+perform qualification and package preparation only. They do not reserve release
+tags, create GitHub releases, attest release packages, or publish registries.
+This permits a reviewed merge without a version bump or publication.
+
+Only an explicitly authorized manual `Build & Release` run on `main` with
+`publish: true` admits release processing. It reruns the same qualification,
+including Windows supervision, mutation, report quality, package matrices and
+clean installs, before immutable tag reservation. Protected `NuGet`, `Npm` and
+`Ghcr` environment approvals and byte-identical retry checks remain required.
+Other branches cannot publish even when that input is true.
+
+Before that separate publication run, choose an explicitly approved version
+greater than every reserved or published immutable version. A merge-only change
+does not authorize a new version, and an existing version is never overwritten.
+The duplicate-tag guard remains defense in depth, not the mechanism for opting
+out of publication.
+
 ## Standalone binaries
 
 1. Download the binary, `SHA256SUMS.txt`, its `.sig`, `.pem`, and `.sigstore.json` files from the GitHub release.

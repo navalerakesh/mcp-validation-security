@@ -663,7 +663,7 @@ The work is successful when:
 - [MCP design principles](https://modelcontextprotocol.io/community/design-principles)
 - [SEP guidelines and conformance requirements](https://modelcontextprotocol.io/community/sep-guidelines)
 - [Official MCP conformance framework](https://github.com/modelcontextprotocol/conformance)
-- [Frozen 2026-07-28 conformance requirements](https://github.com/modelcontextprotocol/conformance/blob/main/requirements/2026-07-28.yaml)
+- [Frozen 2026-07-28 conformance requirements](https://github.com/modelcontextprotocol/conformance/blob/f44482ba17df816d3176962a11cdf36aec9bda00/requirements/2026-07-28.yaml)
 - [Stable MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)
 - [MCP Tasks extension](https://github.com/modelcontextprotocol/ext-tasks)
 - [Tasks 2026-07-28 specification snapshot](https://github.com/modelcontextprotocol/ext-tasks/blob/main/specification/2026-07-28/tasks.md)

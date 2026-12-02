@@ -12,7 +12,8 @@ public static class AssuranceAssessmentEngine
     {
         ArgumentNullException.ThrowIfNull(evaluation);
         if (hasCriticalErrors) return ValidationStatus.Error;
-        if (evaluation.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId)
+        if (evaluation.Profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId ||
+            evaluation.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
             return AssuranceExitCodeMapper.Map(evaluation, null) switch
             {
                 AssuranceExitCodeMapper.Satisfied => ValidationStatus.Passed,
@@ -45,6 +46,9 @@ public static class AssuranceAssessmentEngine
         {
             claims.AddRange(ControlledIdentitySecurityBaseline.Project(result, identityControls, out var verifiedIdentityControls));
             identityControls = verifiedIdentityControls;
+        }
+        if (profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId || profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+        {
             foreach (var extensionId in context.RequiredExtensionIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 if (result.Assessments.Extensions.Any(extension => extension.ExtensionId == extensionId)) continue;
@@ -67,6 +71,7 @@ public static class AssuranceAssessmentEngine
             ValidationEvidenceLaneClassifier.BaselineOnly(result.Evidence.Coverage));
         var assessments = new AssuranceAssessmentSet
         {
+            NativeAssessment = profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId ? NativeAssessmentEvaluator.Evaluate(result) : null,
             CoreConformance = ReduceCore(claims),
             SecurityAssurance = ReduceSecurity(claims, result),
             OperationalReadiness = ReduceOperations(claims, result),
@@ -78,7 +83,7 @@ public static class AssuranceAssessmentEngine
         {
             Profile = profile,
             RequiredIdentityControls = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId ? identityControls : null,
-            RequiredExtensionIds = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId
+            RequiredExtensionIds = profile.ProfileId == AssuranceProfileCatalog.Comprehensive.ProfileId || profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId
                 ? context.RequiredExtensionIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : null,
             Claims = claims,
             Assessments = assessments,
@@ -95,7 +100,13 @@ public static class AssuranceAssessmentEngine
             claim.Dimension is AssuranceDimension.CoreProtocol or AssuranceDimension.CapabilityContract or AssuranceDimension.ExternalConformance &&
             claim.Authority is AssuranceAuthority.OfficialSpecification or AssuranceAuthority.OfficialConformance).ToArray();
         var violated = required.Where(claim => claim.Outcome is AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error).Select(claim => claim.ClaimId).ToArray();
-        var incomplete = required.Where(claim => claim.Outcome is AssuranceClaimOutcome.Incomplete or AssuranceClaimOutcome.ReviewRequired).Select(claim => claim.ClaimId).ToArray();
+        var incomplete = required.Where(claim => claim.Outcome is AssuranceClaimOutcome.Incomplete or AssuranceClaimOutcome.ReviewRequired)
+            .Concat(claims.Where(claim => claim.Applicability == AssuranceApplicability.Applicable &&
+                claim.Dimension is AssuranceDimension.CoreProtocol or AssuranceDimension.CapabilityContract &&
+                (claim.RequirementLevel == AssuranceRequirementLevel.Unspecified &&
+                    claim.Authority == AssuranceAuthority.OfficialSpecification ||
+                 claim.RequirementLevel == AssuranceRequirementLevel.Policy && claim.Outcome == AssuranceClaimOutcome.Incomplete)))
+            .Select(claim => claim.ClaimId).Distinct(StringComparer.Ordinal).ToArray();
         var status = violated.Length > 0
             ? CoreConformanceStatus.Nonconformant
             : required.Length == 0 || incomplete.Length > 0

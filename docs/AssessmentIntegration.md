@@ -10,6 +10,7 @@ defect, and a successful selected operation is not comprehensive assurance.
 | Goal | Existing path | What still needs independent evidence |
 | --- | --- | --- |
 | Inspect a target | Explicit Safe inventory | Active behavior, authorization and business outcomes |
+| Gate selected native checks without an official certificate | Unreleased `native` 1.0.0 with explicit Standard/Elevated admission | Full official conformance, independent security/identity evidence and application postconditions |
 | Exercise approved arguments | Standard-mode explicit tool/prompt scenarios | Business postconditions and cleanup |
 | Evaluate pinned official behavior | [Collection or import](OfficialConformanceAndExtensions.md#supported-execution-and-import-paths) | Fixture availability, admitted request paths and complete required coverage |
 | Verify actor/scope/object enforcement | Signed controlled identity evidence | Independently observed effective identity and authorization decisions |
@@ -36,6 +37,52 @@ a planning exit zero.
 Do not silently replace a requested comprehensive assessment with inventory.
 Explain the blocker and obtain approval for a separate useful diagnostic scope.
 
+## Native selected-scope diagnostics
+
+**Unreleased:** first check `config-schema --commands` for the `native`
+assurance-profile capability. A matching CLI package major alone does not
+establish support.
+
+For an owned or explicitly authorized target:
+
+```bash
+mcpval validate --server https://owned.example/mcp \
+  --assurance native --mode standard --output ./native-reports
+```
+
+The `mcpval.native-selected-scope` contract revision `1.0.0` requires native
+protocol and tool/resource/prompt catalog obligations. Catalog inapplicability
+requires recorded authoritative capability absence, not unknown inventory.
+Configured native categories and the recorded baseline scenario inventory are
+also assessed. Optional disabled checks are explicitly excluded; exclusions
+receive no pass credit. Disabling a mandatory category, incomplete pagination,
+unavailable observations, authentication requirements and missing planned scope
+cannot produce satisfaction.
+
+The native status is `satisfied`, `issuesFound` or `incomplete`. It is independent
+of full core conformance, security/operations assurance, client interpretation
+and certificate eligibility. Native satisfaction does not make those other
+assessments verified. This profile never issues certificates. Host policy remains
+an additional gate; known failures are retained and policy failure can still
+produce exit `1`. Default-policy outcomes are `0` for satisfied native scope,
+`1` for observed issues and `2` for missing evidence. Usage, runtime, availability
+and cancellation exits retain their existing precedence.
+
+The CLI supports reviewed HTTP/HTTPS and STDIO targets. The MCP wrapper requires
+an exact-target operator-approved **HTTPS** context containing explicit
+Standard/Elevated execution admission; it does not accept an agent-controlled
+mode or broaden its context contract to local commands. Use the CLI for reviewed
+native STDIO runs. An older CLI missing the native manifest capability is
+rejected before an approved context is consumed.
+
+Strict native policy does not require unselected official/certificate evidence
+or count explicitly excluded configuration debt as a native failure. The separate
+assessments and excluded observations remain visible, and real native failures
+are not suppressed by selecting this profile.
+Observed violations/errors in independent evidence remain enforceable by host
+policy. Explicitly selected extensions retain their additional policy
+requirements even though their evidence is not credited to native scope.
+
 ## Fixture preparation checklist
 
 Before any active run, the fixture operator records:
@@ -51,6 +98,19 @@ Before any active run, the fixture operator records:
 
 The operator approves the effects. A generated argument, catalog annotation or
 validator recommendation does not grant execution authority.
+
+`TestExecution.RetryAttempts` is the number of retries **after** the first
+transient HTTP discovery attempt (0-10); zero disables automatic retries.
+`RetryDelayMs` is the initial backoff (0-60000 ms), doubling up to eight times
+the initial value and capped at 60000 ms. A server `Retry-After` takes precedence.
+These settings do not replay initialization, content reads, tool execution or
+STDIO requests. Every retry consumes the shared request budget and obeys the
+same cancellation/deadline and outbound policy as its initial attempt.
+
+Latency-only and throughput-only catalog measurement now execute even when
+concurrency testing is disabled; they use one in-flight request. Disabling all
+three measurement flags schedules no catalog load work. These catalog samples
+do not establish application-workload throughput or business correctness.
 
 ## Positive calls versus workflow correctness
 

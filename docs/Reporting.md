@@ -69,6 +69,24 @@ The short run reference in the footer is the first 12 hexadecimal characters of 
 
 ### Action and scope interpretation
 
+Wrapper text uses the same recorded execution/policy facts and coverage
+denominators as the canonical result; it does not derive a new verdict.
+Artifact parsing failures remain typed errors rather than generic empty output.
+See [wrapper recovery behavior](../mcpval-mcp/README.md#security-behavior).
+
+Report quality receipts include the CI source revision when available.
+Release tag reservation depends on the reusable report-quality workflow for
+the same default-branch source. Its A4/Letter checks require the complete target,
+decision, reason, principal scope limitation and applicable top action on page
+one, in addition to retained claims, references and numbered footers.
+
+Extension content must be obtained before it can be counted as analyzed or
+compared with a manifest. Authentication, transient failures, local admission
+denial, cancellation and unavailable reads retain separate evidence gaps.
+Obtained-but-invalid content and actual digest mismatches remain findings.
+Partial successful reads remain visible alongside unread resources; an unread
+SKILL.md is not evidence that its hash mismatched.
+
 Unperformed protocol probes carry their recorded nonexecution reason: Safe policy, disabled effective configuration in an admitted active mode, or unavailable origin when no execution context was supplied. Disabled flags alone do not prove Safe policy. Legacy descriptive scores in this branch are not active-compliance measurements and do not override the incomplete result. Historical saved explanations remain historical; offline rendering does not invent missing reason metadata.
 
 Priority groups use typed assessment domains and source authority, not words in finding prose or URLs. Recorded severity is preserved; absent or unrecognized severity is explicit. Distinct components and rule/claim identities remain separate actions even when their recommended text matches, and the complete action projection has no five-item cutoff.

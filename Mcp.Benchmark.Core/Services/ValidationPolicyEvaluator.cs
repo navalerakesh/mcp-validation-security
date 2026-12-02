@@ -25,7 +25,20 @@ public static class ValidationPolicyEvaluator
         var signals = policy.RegressionOnly
             ? BuildRegressionSignals(result)
             : BuildAssuranceSignals(result);
-        var appliedSuppressions = new Dictionary<string, AppliedPolicySuppression>(StringComparer.OrdinalIgnoreCase);
+        if (result.BaselineComparison is { IsComparable: false } incompatible)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineUnavailable,
+                "POLICY.BASELINE.INCOMPATIBLE",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "validation-run",
+                SeverityBand.Critical,
+                $"Baseline comparison is incompatible: {incompatible.IncompatibilityReason}",
+                false));
+        }
+        var appliedSuppressions = new Dictionary<string, AppliedPolicySuppression>(StringComparer.Ordinal);
         var unsuppressedSignals = new List<PolicySignal>();
         var suppressedSignalCount = 0;
 
@@ -75,7 +88,7 @@ public static class ValidationPolicyEvaluator
             BlockingSignalCount = blockingSignals.Count,
             Reasons = blockingSignals.Select(signal => signal.Description).Distinct(StringComparer.Ordinal).ToList(),
             SuppressedSignalCount = suppressedSignalCount,
-            AppliedSuppressions = appliedSuppressions.Values.OrderBy(value => value.Id, StringComparer.OrdinalIgnoreCase).ToList(),
+            AppliedSuppressions = appliedSuppressions.Values.OrderBy(value => value.Id, StringComparer.Ordinal).ToList(),
             IgnoredSuppressions = ignoredSuppressions
         };
     }
@@ -112,6 +125,22 @@ public static class ValidationPolicyEvaluator
             return signals;
         }
 
+        if (!result.BaselineComparison.IsComparable) return signals;
+
+        foreach (var claimId in result.BaselineComparison.NotObservedClaimIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineEvidenceMissing,
+                "POLICY.BASELINE.EVIDENCE_MISSING",
+                claimId,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "validation-run",
+                SeverityBand.Critical,
+                $"Previously observed non-success claim lacks current evidence: {claimId}.",
+                false));
+        }
+
         foreach (var change in result.BaselineComparison.NewNonSuccessClaims)
         {
             var currentClaims = result.Assurance.Claims.Where(claim => claim.ClaimId == change.ClaimId).ToArray();
@@ -128,7 +157,9 @@ public static class ValidationPolicyEvaluator
                 true));
         }
 
-        if (result.BaselineComparison.IsRegression && result.BaselineComparison.NewNonSuccessClaims.Count == 0 ||
+        if (result.BaselineComparison.IsRegression && result.BaselineComparison.NewNonSuccessClaims.Count == 0 &&
+            result.BaselineComparison.NotObservedClaimIds.Count == 0 &&
+            result.BaselineComparison.EvidenceCoverageDelta >= 0 && result.BaselineComparison.EvidenceConfidenceDelta >= 0 ||
             ValidationBaselineEvaluator.HasAssessmentDegradation(result.BaselineComparison) &&
             !signals.Any(signal => signal.Kind == PolicySignalKind.BaselineRegression))
         {
@@ -141,6 +172,34 @@ public static class ValidationPolicyEvaluator
             "assurance-assessments",
                 SeverityBand.Critical,
             "One or more independent assurance assessments degraded relative to baseline.",
+                true));
+        }
+
+        if (result.BaselineComparison.EvidenceCoverageDelta < 0)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineRegression,
+                "POLICY.BASELINE.COVERAGE_REDUCED",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "assurance-evidence",
+                SeverityBand.Critical,
+                "Evidence coverage decreased relative to baseline.",
+                true));
+        }
+
+        if (result.BaselineComparison.EvidenceConfidenceDelta < 0)
+        {
+            signals.Add(new PolicySignal(
+                PolicySignalKind.BaselineRegression,
+                "POLICY.BASELINE.CONFIDENCE_REDUCED",
+                null,
+                AssuranceAuthority.ProviderPolicy.ToString(),
+                "Baseline",
+                "assurance-evidence",
+                SeverityBand.Critical,
+                "Evidence confidence decreased relative to baseline.",
                 true));
         }
 
@@ -265,26 +324,27 @@ public static class ValidationPolicyEvaluator
             claim.Applicability == AssuranceApplicability.Applicable &&
             claim.Outcome is not (AssuranceClaimOutcome.Satisfied or AssuranceClaimOutcome.NotApplicable)).ToArray();
         var selectedClaims = nonSuccessClaims.Where(claim => !IsOutsideSelectedScope(result.Assurance, claim)).ToArray();
+        var nativeScope = result.Assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Native.ProfileId;
         if (!selectedClaims.Any(claim => claim.Dimension is AssuranceDimension.CoreProtocol or AssuranceDimension.CapabilityContract or AssuranceDimension.ExternalConformance)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.CORE",
             AssuranceDimension.CoreProtocol,
             result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Nonconformant,
-            result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Incomplete,
             $"Core conformance is {result.Assurance.Assessments.CoreConformance.Status}.");
         if (!selectedClaims.Any(claim => claim.Dimension == AssuranceDimension.Security)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.SECURITY",
             AssuranceDimension.Security,
             result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.IssuesFound,
-            result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.Incomplete,
             $"Security assurance is {result.Assurance.Assessments.SecurityAssurance.Status}.");
         if (!selectedClaims.Any(claim => claim.Dimension == AssuranceDimension.Operations)) AddAssessmentSignal(
             signals,
             "POLICY.ASSURANCE.OPERATIONS",
             AssuranceDimension.Operations,
             result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.NotReady,
-            result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.Incomplete,
+            !nativeScope && result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.Incomplete,
             $"Operational readiness is {result.Assurance.Assessments.OperationalReadiness.Status}.");
 
         foreach (var claim in nonSuccessClaims)
@@ -360,7 +420,7 @@ public static class ValidationPolicyEvaluator
         }
 
         if (!string.IsNullOrWhiteSpace(suppression.Component) &&
-            !string.Equals(suppression.Component, signal.Component, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(suppression.Component, signal.Component, StringComparison.Ordinal))
         {
             return false;
         }
@@ -383,7 +443,7 @@ public static class ValidationPolicyEvaluator
     private static bool Blocks(string mode, PolicySignal signal)
     {
         if (signal.Kind == PolicySignalKind.OutsideSelectedScope) return false;
-        if (signal.Kind is PolicySignalKind.ExecutionIntegrity or PolicySignalKind.CriticalError or PolicySignalKind.BaselineUnavailable)
+        if (signal.Kind is PolicySignalKind.ExecutionIntegrity or PolicySignalKind.CriticalError or PolicySignalKind.BaselineUnavailable or PolicySignalKind.BaselineEvidenceMissing)
         {
             return true;
         }
@@ -404,6 +464,18 @@ public static class ValidationPolicyEvaluator
     {
         ArgumentNullException.ThrowIfNull(assurance);
         ArgumentNullException.ThrowIfNull(claim);
+        if (assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Native.ProfileId)
+        {
+            if (claim.Outcome is AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error) return false;
+            if (claim.Dimension is AssuranceDimension.Extension or AssuranceDimension.ClientCompatibility or
+                AssuranceDimension.ExternalConformance or AssuranceDimension.ControlledApplication)
+                return !(claim.Dimension == AssuranceDimension.Extension &&
+                    assurance.RequiredExtensionIds?.Contains(claim.Subject, StringComparer.Ordinal) == true);
+            return claim.Authority == AssuranceAuthority.ProviderPolicy && claim.Outcome == AssuranceClaimOutcome.Incomplete &&
+                assurance.Assessments.NativeAssessment is { } native &&
+                native.ExcludedScopes.Concat(native.RequiredScopes.Where(scope => scope.Outcome == ValidationOutcome.NotApplicable))
+                    .Any(scope => scope.EvidenceIds.Intersect(claim.EvidenceIds, StringComparer.Ordinal).Any());
+        }
         return assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Comprehensive.ProfileId &&
         (claim.Dimension == AssuranceDimension.ExternalConformance && claim.RequirementLevel == AssuranceRequirementLevel.May &&
             claim.Authority is AssuranceAuthority.OfficialConformance or AssuranceAuthority.ProviderPolicy ||
@@ -477,6 +549,7 @@ public static class ValidationPolicyEvaluator
         StructuredFinding,
         BaselineRegression,
         BaselineUnavailable,
+        BaselineEvidenceMissing,
         OutsideSelectedScope
     }
 

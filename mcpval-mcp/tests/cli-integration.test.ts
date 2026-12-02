@@ -15,6 +15,15 @@ import { parse as parseYaml } from "yaml";
 
 const packageRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 
+function runtimeEnvironment(): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const name of config.cliEnvironment.runtime) {
+    const value = process.env[name];
+    if (value !== undefined) environment[name] = value;
+  }
+  return environment;
+}
+
 function record(value: unknown): Record<string, unknown> {
   assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -54,6 +63,16 @@ test("Actual active CLI run preserves the STDIO session after notification obser
       await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
     const audit = join(root, "methods.jsonl");
     const server = `${JSON.stringify(process.execPath)} mcp-fixture-compliant.cjs --audit-methods ${JSON.stringify(audit)}`;
+    const memoryConfiguration = join(root, "unsupported-memory.json");
+    await writeFile(memoryConfiguration, JSON.stringify({
+      validation: { categories: { performance: { testMemoryUsage: true } } },
+    }));
+    await assert.rejects(promisify(execFile)(cli,
+      ["validate", "--server", server, "--assurance", "native", "--mode", "standard", "--config", memoryConfiguration],
+      { cwd: root, timeout: 10_000, maxBuffer: 128 * 1024 }),
+    error => record(error).code === 64 &&
+      /TestMemoryUsage/.test(`${record(error).stdout ?? ""}${record(error).stderr ?? ""}`));
+    await assert.rejects(access(audit), { code: "ENOENT" });
     await assert.rejects(promisify(execFile)(cli,
       ["validate", "--server", server, "--assurance", "comprehensive", "--mode", "standard"],
       { cwd: root, timeout: 10_000, maxBuffer: 128 * 1024 }),
@@ -95,6 +114,140 @@ test("Actual active CLI run preserves the STDIO session after notification obser
     await rm(root, { recursive: true, force: true });
   }
 });
+
+for (const variant of ["performance-pass", "performance-threshold", "performance-rpc-error"] as const) {
+  test(`Actual CLI catalog performance evidence: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built CLI is required.");
+    const root = await mkdtemp(join(tmpdir(), "mcpval-performance-"));
+    try {
+      for (const file of ["mcp-fixture-compliant.cjs", "mcp-fixture-runtime.cjs"])
+        await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+      const server = `${JSON.stringify(process.execPath)} mcp-fixture-compliant.cjs --catalog-delay-ms 30${variant === "performance-rpc-error" ? " --catalog-rpc-error" : ""}`;
+      const configuration = join(root, "configuration.json");
+      await writeFile(configuration, JSON.stringify({
+        validation: { categories: { performance: {
+          testConcurrentRequests: false, responseTimeThresholdMs: variant === "performance-threshold" ? 1 : 10000,
+        } } },
+      }));
+      let exit = 0;
+      try {
+        await promisify(execFile)(cli, ["validate", "--server", server, "--config", configuration,
+          "--assurance", "native", "--mode", "standard", "--protocol-era", "legacy", "--mcpspec", "2025-11-25",
+          "--max-requests", "1000", "--timeout", "10", "--output", join(root, "reports")],
+        { cwd: root, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      } catch (error) {
+        assert.equal(typeof record(error).code, "number");
+        exit = Number(record(error).code);
+      }
+      assert.equal(exit, variant === "performance-pass" ? 0 : 1);
+      const bundle = join(root, "reports", (await readdir(join(root, "reports")))[0]);
+      const files = await readdir(bundle);
+      const jsonName = files.find(name => name.endsWith("-result.json"));
+      const htmlName = files.find(name => name.endsWith("-report.html"));
+      assert.ok(jsonName && htmlName);
+      const result = record(JSON.parse(await readFile(join(bundle, jsonName), "utf8")));
+      const performance = record(record(result.measurements).performanceTesting);
+      const load = record(performance.loadTesting);
+      assert.equal(performance.status, variant === "performance-pass" ? "passed" : "failed");
+      assert.equal(record(performance.throughput).meetsPerformanceTargets, variant === "performance-pass");
+      const html = await readFile(join(bundle, htmlName), "utf8");
+      assert.ok(Array.isArray(performance.findings));
+      if (variant !== "performance-pass") {
+        const rule = variant === "performance-threshold"
+          ? "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD" : "MCP.POLICY.PERFORMANCE.CATALOG_OPERATION_FAILED";
+        const finding = performance.findings.map(record).find(item => item.ruleId === rule);
+        assert.ok(finding);
+        assert.equal(finding.observedOutcome, "failed");
+        assert.equal(finding.source, "guideline");
+        assert.ok(html.includes(String(finding.summary)), "The human report must retain the recorded policy/operation finding.");
+        if (variant === "performance-rpc-error") {
+          assert.equal(load.successfulRequests, 0);
+          assert.equal(load.failedRequests, load.totalRequests);
+        }
+      } else {
+        assert.ok(Number(load.successfulRequests) > 0);
+        assert.equal(load.failedRequests, 0);
+      }
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
+
+for (const variant of ["positive", "modern", "failure", "missing"] as const) {
+  test(`Actual native CLI contract without official inputs: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built CLI is required.");
+    const root = await mkdtemp(join(tmpdir(), "mcpval-native-"));
+    try {
+      const fixture = variant === "failure" ? "mcp-fixture-partial.cjs" :
+        variant === "modern" ? "mcp-fixture-modern.cjs" : "mcp-fixture-compliant.cjs";
+      for (const file of [fixture, "mcp-fixture-runtime.cjs"])
+        await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+      const audit = join(root, "methods.jsonl");
+      const server = `${JSON.stringify(process.execPath)} ${fixture} --audit-methods ${JSON.stringify(audit)}`;
+      const configFile = join(root, "config.json");
+      await writeFile(configFile, JSON.stringify({
+        validation: { categories: { protocol: { testJsonRpcCompliance: variant !== "missing" } } },
+        testExecution: { globalTimeoutMinutes: 1 },
+      }));
+      let exitCode = 0;
+      let diagnostics = "";
+      try {
+        await promisify(execFile)(cli, ["validate", "--server", server, "--config", configFile,
+          "--assurance", "native", "--mode", "standard", "--access", "public",
+          "--protocol-era", variant === "modern" ? "modern" : "legacy",
+          "--mcpspec", variant === "modern" ? "2026-07-28" : "2025-11-25",
+          "--max-requests", "1000", "--max-concurrency", "2", "--timeout", "10",
+          "--output", join(root, "reports")], { cwd: root, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      } catch (error) {
+        const code = record(error).code;
+        assert.ok(typeof code === "number", "Execution must produce a numeric CLI exit, not a harness timeout.");
+        exitCode = code;
+        const stderr = record(error).stderr, stdout = record(error).stdout;
+        diagnostics = [stderr, stdout].filter(value => typeof value === "string").join("\n");
+      }
+      assert.equal(exitCode, variant === "failure" ? 1 : variant === "missing" ? 2 : 0, diagnostics);
+      const bundleNames = await readdir(join(root, "reports"));
+      assert.equal(bundleNames.length, 1);
+      const bundle = join(root, "reports", bundleNames[0]);
+      const resultName = (await readdir(bundle)).find(name => name.endsWith("-result.json"));
+      assert.ok(resultName);
+      const result = record(JSON.parse(await readFile(join(bundle, resultName), "utf8")));
+      const assurance = record(result.assurance), assessments = record(assurance.assessments);
+      const native = record(assessments.nativeAssessment);
+      assert.equal(native.name, "mcpval.native-selected-scope");
+      assert.equal(native.revision, "1.0.0");
+      assert.equal(native.status, variant === "failure" ? "issuesFound" : variant === "missing" ? "incomplete" : "satisfied");
+      assert.equal(record(assurance.profile).certificateEligible, false);
+      assert.notEqual(record(assurance.certificateEligibility).status, "eligible");
+      assert.notEqual(record(assessments.externalConformance).verificationStatus, "verified");
+      assert.ok(Array.isArray(native.requiredScopes) && native.requiredScopes.length >= 4);
+      for (const [suffix, schemaVersion] of [["-audit.json", "2.7.0"], ["-profile-summary.json", "2.2.0"]]) {
+        const artifactName = (await readdir(bundle)).find(name => name.endsWith(suffix));
+        assert.ok(artifactName, `Missing native companion artifact ${suffix}`);
+        const artifact = record(JSON.parse(await readFile(join(bundle, artifactName), "utf8")));
+        assert.equal(artifact.documentSchemaVersion, schemaVersion);
+        assert.equal(artifact.nativeAssessmentStatus, native.status);
+        assert.equal(artifact.nativeAssessmentRevision, native.revision);
+      }
+      if (variant === "positive" || variant === "modern") {
+        assert.equal(record(assessments.coreConformance).status, "incomplete");
+        assert.deepEqual(native.missingScopes, []);
+        const observed = (await readFile(audit, "utf8")).trim().split("\n").map(line => record(JSON.parse(line)).method);
+        for (const method of ["tools/list", "tools/call", "resources/read", "prompts/get"])
+          assert.ok(observed.includes(method), `Native positive control did not execute ${method}.`);
+        if (variant === "modern") {
+          assert.ok(observed.includes("server/discover"));
+          assert.ok(!observed.includes("initialize"), "Modern qualification must not silently use legacy initialization.");
+        }
+      } else if (variant === "missing") {
+        assert.ok(Array.isArray(native.missingScopes) && native.missingScopes.some(item => record(item).scope === "json-rpc"));
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test("Actual CLI help uses the execution command surface without reading config or launching targets", async () => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
@@ -139,8 +292,10 @@ test("Actual CLI help uses the execution command surface without reading config 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const dryRun of [false, true]) {
-test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
+for (const variant of ["collected", "plan-only", "performance-threshold"]) {
+test(`Actual Action publishes typed ${variant} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
+  const dryRun = variant === "plan-only";
+  const performanceFailure = variant === "performance-threshold";
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
   const actionRoot = resolve(packageRoot, "..");
@@ -161,35 +316,53 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
     const inputs: Record<string, string> = Object.fromEntries(Object.entries(record(action.inputs))
       .map(([name, value]) => [name, String(record(value).default ?? "")]));
     Object.assign(inputs, {
-      server: `${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} --audit-methods ${JSON.stringify(auditMethods)}`,
+      server: `${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} --audit-methods ${JSON.stringify(auditMethods)}${performanceFailure ? " --catalog-delay-ms 30" : ""}`,
       "output-dir": join(root, "artifacts"), "protocol-era": "legacy", "github-summary": "false", "github-annotations": "false",
       "dry-run": String(dryRun)
     });
+    if (performanceFailure) {
+      const configuration = join(root, "performance.json");
+      await writeFile(configuration, JSON.stringify({
+        validation: { categories: { performance: { testConcurrentRequests: false, responseTimeThresholdMs: 1 } } },
+      }));
+      Object.assign(inputs, { "config-file": configuration, assurance: "native", mode: "standard",
+        mcpspec: "2025-11-25", "max-requests": "1000" });
+    }
     const environment: NodeJS.ProcessEnv = {
+      ...runtimeEnvironment(),
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: root, DOTNET_CLI_HOME: root,
       TMPDIR: root, TEMP: root, TMP: root, DOTNET_NOLOGO: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1",
       GITHUB_OUTPUT: join(root, "github-output"), GITHUB_ACTION_PATH: actionRoot, MCPVAL_ACTUAL_CLI: resolve(cli)
     };
-    for (const name of ["SYSTEMROOT", "WINDIR", "PATHEXT"]) if (process.env[name]) environment[name] = process.env[name];
     for (const [name, expression] of Object.entries(record(validation.env))) {
       const match = /^\$\{\{\s*inputs\.([a-z-]+)\s*\}\}$/.exec(String(expression));
       assert.ok(match);
       environment[name] = inputs[match[1]];
     }
     const bash = process.platform === "win32" ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe") : "bash";
-    const execution = await promisify(execFile)(bash, [script.replaceAll("\\", "/")],
-      { cwd: root, env: environment, timeout: 45_000, maxBuffer: 1024 * 1024 });
+    let execution: { stdout: string };
+    try {
+      execution = await promisify(execFile)(bash, [script.replaceAll("\\", "/")],
+        { cwd: root, env: environment, timeout: 45_000, maxBuffer: 1024 * 1024 });
+      assert.equal(performanceFailure, false);
+    } catch (error) {
+      if (!performanceFailure) throw error;
+      assert.equal(record(error).code, 1);
+      assert.equal(typeof record(error).stdout, "string");
+      execution = { stdout: String(record(error).stdout) };
+    }
     assert.ok(execution.stdout.includes("Running mcpval validation"));
     assert.ok(!execution.stdout.includes('"documentType":"mcpval.cli-result"'));
     if (dryRun) assert.ok(execution.stdout.includes("Dry run complete. No requests were sent."));
     else {
-      assert.match(execution.stdout, /Assurance INVENTORY: core=[A-Za-z]+, security=[A-Za-z]+, operations=[A-Za-z]+/);
+      assert.match(execution.stdout, performanceFailure ? /Assurance NATIVE:.*operations=NotReady/ :
+        /Assurance INVENTORY: core=[A-Za-z]+, security=[A-Za-z]+, operations=[A-Za-z]+/);
     }
     const outputs = Object.fromEntries((await readFile(environment.GITHUB_OUTPUT!, "utf8")).trim().split("\n").map(line => {
       const separator = line.indexOf("=");
       return [line.slice(0, separator), line.slice(separator + 1)];
     }));
-    assert.equal(outputs["exit-code"], "0");
+    assert.equal(outputs["exit-code"], performanceFailure ? "1" : "0");
     assert.equal(outputs["artifact-state"], dryRun ? "plan-only" : "published");
     if (dryRun) {
       assert.equal(outputs["result-path"], "");
@@ -201,8 +374,15 @@ test(`Actual Action publishes typed ${dryRun ? "plan-only" : "collected"} output
     assert.equal(outputs["validation-id"], record(result.run).validationId);
     assert.equal(outputs["target-identity-sha256"], record(result.run).targetIdentitySha256);
     assert.equal(outputs["policy-passed"], String(record(result.policyDecision).passed));
-    assert.equal(record(record(record(result.run).capabilitySnapshot).payload).toolInvocationAttempted, false);
-    await assertSafeMethodAudit(auditMethods);
+    if (performanceFailure) {
+      assert.equal(outputs["policy-passed"], "false");
+      const performance = record(record(result.measurements).performanceTesting);
+      assert.equal(performance.status, "failed");
+      assert.equal(record(performance.throughput).meetsPerformanceTargets, false);
+    } else {
+      assert.equal(record(record(record(result.run).capabilitySnapshot).payload).toolInvocationAttempted, false);
+      await assertSafeMethodAudit(auditMethods);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 }
@@ -226,6 +406,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
   const operationSignal = AbortSignal.any([context.signal, lifecycle.signal]);
   const client = new Client({ name: "mcpval-integration", version: "1" });
   const environment: Record<string, string> = {
+    ...runtimeEnvironment(),
     PATH: process.env.PATH ?? "",
     HOME: root, DOTNET_CLI_HOME: root, TMPDIR: root, TMP: root, TEMP: root,
     USERPROFILE: root, APPDATA: join(root, "AppData", "Roaming"), LOCALAPPDATA: join(root, "AppData", "Local"),
@@ -236,10 +417,6 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     [config.localExecution.environmentVariable]: "true",
   };
   if (artifactRoot) environment.MCPVAL_ARTIFACT_DIRECTORY = artifactRoot;
-  for (const name of ["SYSTEMROOT", "WINDIR", "PATHEXT"]) {
-    const value = process.env[name];
-    if (value) environment[name] = value;
-  }
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [process.env.MCPVAL_INTEGRATION_SERVER ?? join(packageRoot, "dist/index.js")],
@@ -319,7 +496,16 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     assert.match(JSON.stringify(envelope.contentTrust), /untrusted-target-derived/);
     const result = record(envelope.result);
     assert.equal(result.documentType, "mcpval.assurance-result");
-    assert.equal(result.documentSchemaVersion, "3.8.0");
+    assert.equal(result.documentSchemaVersion, "3.9.0");
+    assert.match(String(record(result.run).assessmentScopeSha256), /^[a-f0-9]{64}$/);
+    const policy = record(result.policyDecision);
+    assert.equal(typeof policy.passed, "boolean");
+    assert.ok(Array.isArray(response.content));
+    const text = response.content.map(record).filter(item => item.type === "text").map(item => String(item.text)).join("\n");
+    assert.ok(text.includes(`Policy Disposition: ${policy.passed ? "passed" : "failed"}`),
+      "Text must use the actual serialized policyDecision, not an invented model-property name.");
+    const evidence = record(record(result.assurance).evidenceSummary);
+    assert.ok(text.includes(`Baseline Declarations: ${evidence.covered}/${evidence.applicableDeclarations} applicable covered; ${evidence.totalDeclarations} total`));
     assert.equal(record(result.run).executionMode, "safe");
     assert.equal(record(result.serverConfig).protocolEra, "legacy");
     const tools = record(record(result.measurements).toolValidation);

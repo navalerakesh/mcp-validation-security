@@ -1,6 +1,7 @@
 using System.Text;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 using Mcp.Compliance.Spec;
 using Mcp.Benchmark.Infrastructure.Registries;
 
@@ -36,27 +37,28 @@ public sealed class ContentTypeRule : IVersionedValidationRule<ProtocolValidatio
     public async Task<RuleResult> EvaluateAsync(ProtocolValidationContext context, CancellationToken cancellationToken)
     {
         // Send valid JSON but with wrong Content-Type
-        var content = new StringContent("{\"jsonrpc\": \"2.0\", \"method\": \"ping\", \"id\": 1}", Encoding.UTF8, "text/plain");
-        var response = await context.Client.SendAsync(context.Endpoint, content, cancellationToken);
+        using var content = new StringContent("{\"jsonrpc\": \"2.0\", \"method\": \"ping\", \"id\": 1}", Encoding.UTF8, "text/plain");
+        using var response = await context.Client.SendAsync(context.Endpoint, content, cancellationToken);
         
-        // Strict servers should reject this with 415 (or 406 for older implementations).
+        // Record a strict-media-type policy observation, not an MCP server requirement.
         if (response.StatusCode == System.Net.HttpStatusCode.NotAcceptable || 
             response.StatusCode == System.Net.HttpStatusCode.UnsupportedMediaType)
         {
             return new RuleResult { IsCompliant = true, ScoreImpact = 0 };
         }
 
-        if ((int)response.StatusCode is 401 or 403)
+        if (ValidationReliability.IsAuthenticationStatusCode((int)response.StatusCode) ||
+            ValidationReliability.IsRetryableHttpStatusCode((int)response.StatusCode))
         {
-            return new RuleResult { IsCompliant = true, ScoreImpact = 0 };
+            throw new HttpRequestException("Content-type enforcement could not be assessed.", null, response.StatusCode);
         }
 
         return new RuleResult
         {
             IsCompliant = false,
             FailureReason = $"Server accepted or mishandled a JSON-RPC request with Content-Type text/plain (HTTP {(int)response.StatusCode}).",
-            Severity = ViolationSeverity.High,
-            ScoreImpact = 10
+            Severity = ViolationSeverity.Low,
+            ScoreImpact = 0
         };
     }
 }

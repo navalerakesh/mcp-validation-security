@@ -297,6 +297,66 @@ public class CoreModelTests
         replayRedacted.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void LegacyExecutionEnvironment_ShouldNotLeakThroughPublicClonesOrMutatePrivateInput()
+    {
+        const string canary = "private-execution-environment-canary";
+        var configuration = new McpValidatorConfiguration();
+        configuration.TestExecution.EnvironmentVariables["OWNED_TEST_TOKEN"] = canary;
+        var redacted = configuration.CloneWithoutSecrets();
+        var deterministic = configuration.CloneForDeterministicResult();
+        var result = new ValidationResult { ValidationConfig = configuration }.CloneWithoutSecrets();
+
+        JsonSerializer.Serialize(redacted).Should().NotContain(canary).And.NotContain("OWNED_TEST_TOKEN");
+        JsonSerializer.Serialize(deterministic).Should().NotContain(canary);
+        JsonSerializer.Serialize(result).Should().NotContain(canary);
+        configuration.TestExecution.EnvironmentVariables["OWNED_TEST_TOKEN"].Should().Be(canary);
+    }
+
+    [Theory]
+    [InlineData("fail-fast")]
+    [InlineData("randomize")]
+    [InlineData("include")]
+    [InlineData("exclude")]
+    [InlineData("filter")]
+    [InlineData("progress")]
+    [InlineData("snapshots")]
+    [InlineData("environment")]
+    [InlineData("timeout")]
+    public void UnsupportedExecutionSettings_ShouldFailBeforeCapturingAnExecutableRun(string setting)
+    {
+        var configuration = new McpValidatorConfiguration();
+        const string privateValue = "private-unsupported-setting-canary";
+        switch (setting)
+        {
+            case "fail-fast": configuration.TestExecution.ContinueOnFailure = false; break;
+            case "randomize": configuration.TestExecution.RandomizeExecutionOrder = true; break;
+            case "include": configuration.TestExecution.IncludeCategories = [privateValue]; break;
+            case "exclude": configuration.TestExecution.ExcludeCategories = [privateValue]; break;
+            case "filter": configuration.TestExecution.CustomFilters = [privateValue]; break;
+            case "progress": configuration.TestExecution.EnableProgressReporting = false; break;
+            case "snapshots": configuration.TestExecution.CaptureSnapshots = true; break;
+            case "environment": configuration.TestExecution.EnvironmentVariables["TOKEN"] = privateValue; break;
+            case "timeout": configuration.TestExecution.DefaultTestTimeoutMs = 5000; break;
+            default: throw new ArgumentOutOfRangeException(nameof(setting));
+        }
+        var capture = () => ValidationRunRequest.Capture(configuration);
+        capture.Should().Throw<NotSupportedException>().Which.Message.Should()
+            .Contain("TestExecution.").And.NotContain(privateValue);
+    }
+
+    [Theory]
+    [InlineData(5000)]
+    [InlineData(50)]
+    public void EffectiveTimeoutMirror_ShouldRemainCompatibleWithCliGovernance(int timeout)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Server.TimeoutMs = timeout;
+        configuration.TestExecution.DefaultTestTimeoutMs = timeout;
+        var request = ValidationRunRequest.Capture(configuration);
+        request.CreateConfiguration().Server.TimeoutMs.Should().Be(timeout);
+    }
+
     [Theory]
     [InlineData("valid", true)]
     [InlineData("duplicate", false)]

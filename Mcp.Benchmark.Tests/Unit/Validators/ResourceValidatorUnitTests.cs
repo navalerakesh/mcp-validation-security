@@ -11,6 +11,87 @@ namespace Mcp.Benchmark.Tests.Unit;
 
 public class ResourceValidatorUnitTests
 {
+    [Theory]
+    [InlineData(false, "auth", TestStatus.AuthRequired, CatalogEnumerationTermination.AuthenticationRequired)]
+    [InlineData(true, "auth", TestStatus.AuthRequired, CatalogEnumerationTermination.AuthenticationRequired)]
+    [InlineData(false, "unavailable", TestStatus.Inconclusive, CatalogEnumerationTermination.TransportFailure)]
+    [InlineData(true, "unavailable", TestStatus.Inconclusive, CatalogEnumerationTermination.TransportFailure)]
+    [InlineData(false, "exception", TestStatus.Inconclusive, CatalogEnumerationTermination.TransportFailure)]
+    [InlineData(true, "exception", TestStatus.Inconclusive, CatalogEnumerationTermination.TransportFailure)]
+    [InlineData(false, "cancel", TestStatus.Cancelled, CatalogEnumerationTermination.Cancelled)]
+    [InlineData(true, "cancel", TestStatus.Cancelled, CatalogEnumerationTermination.Cancelled)]
+    [InlineData(false, "empty", TestStatus.Passed, CatalogEnumerationTermination.Complete)]
+    [InlineData(true, "empty", TestStatus.Passed, CatalogEnumerationTermination.Complete)]
+    public async Task TemplateCatalogFailure_ShouldRetainDebtOnEveryPage(bool continuation, string variant,
+        TestStatus expected, CatalogEnumerationTermination termination)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"list","result":{"resources":[{"name":"owned","uri":"https://example.invalid/owned"}]}}""" });
+        var attempts = 0;
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/templates/list", It.IsAny<object?>(),
+            It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                attempts++;
+                if (continuation && attempts == 1)
+                    return Task.FromResult(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                        RawJson = """{"jsonrpc":"2.0","id":"templates","result":{"resourceTemplates":[{"name":"retained","uriTemplate":"https://example.invalid/{id}"}],"nextCursor":"next"}}""" });
+                if (variant == "exception") throw new InvalidOperationException("private-template-canary");
+                if (variant == "cancel")
+                {
+                    cancellation.Cancel();
+                    return Task.FromCanceled<JsonRpcResponse>(cancellation.Token);
+                }
+                return Task.FromResult(new JsonRpcResponse
+                {
+                    IsSuccess = variant == "empty", StatusCode = variant switch { "auth" => 401, "unavailable" => 503, _ => 200 },
+                    RawJson = """{"jsonrpc":"2.0","id":"templates","result":{"resourceTemplates":[]}}"""
+                });
+            });
+        var safety = new Mock<IContentSafetyAnalyzer>();
+        safety.Setup(service => service.AnalyzeResource(It.IsAny<string>(), It.IsAny<string>())).Returns([]);
+        var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
+            new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), safety.Object);
+        var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2025-11-25" },
+            new() { TestResourceReading = false, TestSubscriptions = false }, cancellation.Token);
+
+        result.Status.Should().Be(expected);
+        result.ResourceResults.Should().ContainSingle(resource => resource.ResourceName == "owned" && resource.Status == TestStatus.Passed);
+        result.TemplateCatalogEnumeration!.PageAttempts.Should().Be(continuation ? 2 : 1);
+        result.TemplateCatalogEnumeration.Termination.Should().Be(termination);
+        result.TemplateCatalogEnumeration.IsComplete.Should().Be(variant == "empty");
+        result.ResourceTemplatesDiscovered.Should().Be(continuation ? 1 : 0);
+        System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("private-template-canary");
+    }
+
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Missing"}}""", true)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Failure mentions -32601"}}""", false)]
+    [InlineData("""{"error":{"code":-32601,"message":"Missing"}}""", false)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"error":{"code":-32601}}""", false)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"error":{"code":999999999999999999999999,"message":"Missing"}}""", false)]
+    public async Task TemplateMethodNotFound_ShouldRequireTypedErrorEnvelope(string raw, bool methodNotFound)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true,
+                RawJson = """{"jsonrpc":"2.0","id":1,"result":{"resources":[]}}""" });
+        client.Setup(service => service.CallAsync(It.IsAny<string>(), "resources/templates/list", It.IsAny<object?>(),
+            It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = 400, RawJson = raw });
+        var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
+            new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), Mock.Of<IContentSafetyAnalyzer>());
+        var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2025-11-25" },
+            new() { TestResourceReading = false, TestSubscriptions = false });
+
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.TemplateCatalogEnumeration!.IsComplete.Should().BeFalse();
+        result.Issues.Any(issue => issue.Contains("Resource templates: MethodNotFound", StringComparison.Ordinal)).Should().Be(methodNotFound);
+    }
+
     [Fact]
     public async Task MissingResourceMethod_ShouldRetainExplicitSelectionWithoutPassCredit()
     {
@@ -19,7 +100,7 @@ public class ResourceValidatorUnitTests
             .ReturnsAsync(new JsonRpcResponse { StatusCode = 200,
                 RawJson = """{"jsonrpc":"2.0","id":"list","error":{"code":-32601,"message":"Method not found"}}""" });
         var validator = new ResourceValidator(Mock.Of<ILogger<ResourceValidator>>(), client.Object,
-            Mock.Of<ISchemaValidator>(), Mock.Of<ISchemaRegistry>(), Mock.Of<IContentSafetyAnalyzer>());
+            new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), Mock.Of<IContentSafetyAnalyzer>());
         var result = await validator.ValidateResourceDiscoveryAsync(new() { Endpoint = "https://example.invalid/mcp" },
             new() { SpecificResources = ["https://example.invalid/owned"] });
         result.Status.Should().Be(TestStatus.Inconclusive);
@@ -223,7 +304,7 @@ public class ResourceValidatorUnitTests
     }
 
     [Fact]
-    public async Task ValidateResourceDiscoveryAsync_WithMethodNotFound_ShouldTreatResourceSurfaceAsNotAdvertised()
+    public async Task ValidateResourceDiscoveryAsync_WithMethodNotFound_ShouldNotInferAbsentCapability()
     {
         var httpClient = new Mock<IMcpHttpClient>();
         httpClient
@@ -243,8 +324,8 @@ public class ResourceValidatorUnitTests
         var validator = new ResourceValidator(
             new Mock<ILogger<ResourceValidator>>().Object,
             httpClient.Object,
-            new Mock<ISchemaValidator>().Object,
-            new Mock<ISchemaRegistry>().Object,
+            new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(),
             new Mock<IContentSafetyAnalyzer>().Object);
 
         var result = await validator.ValidateResourceDiscoveryAsync(
@@ -252,10 +333,10 @@ public class ResourceValidatorUnitTests
             new ResourceTestingConfig { TestResourceReading = false },
             CancellationToken.None);
 
-        result.Status.Should().Be(TestStatus.Passed);
+        result.Status.Should().Be(TestStatus.Inconclusive);
         result.ResourcesDiscovered.Should().Be(0);
-        result.Score.Should().Be(100);
-        result.Issues.Should().Contain("✅ COMPLIANT: No resources were advertised; no resource reads were required");
+        result.Score.Should().Be(0);
+        result.Issues.Should().Contain(issue => issue.Contains("without capability declarations", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -297,8 +378,8 @@ public class ResourceValidatorUnitTests
         var validator = new ResourceValidator(
             new Mock<ILogger<ResourceValidator>>().Object,
             httpClient.Object,
-            new Mock<ISchemaValidator>().Object,
-            new Mock<ISchemaRegistry>().Object,
+            new JsonSchemaValidator(),
+            new EmbeddedSchemaRegistry(),
             contentSafety.Object);
 
         var result = await validator.ValidateResourceDiscoveryAsync(

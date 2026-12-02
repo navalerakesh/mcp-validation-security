@@ -31,11 +31,18 @@ public sealed class ValidationBaselineEvaluatorTests
                 ProfileId = mismatch == "profile" ? "inventory" : baseline.Assurance.Profile.ProfileId,
                 Revision = mismatch == "revision" ? "different-revision" : baseline.Assurance.Profile.Revision
             });
+        if (mismatch is "profile" or "revision")
+        {
+            var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+            comparison.IsComparable.Should().BeFalse();
+            comparison.IncompatibilityReason.Should().Contain("same assurance profile");
+            return;
+        }
         var failure = FluentActions.Invoking(() => ValidationBaselineEvaluator.Compare(baseline, current))
             .Should().Throw<ArgumentException>().Which;
         failure.ParamName.Should().Be("baseline");
         failure.Message.Should().NotBeNullOrWhiteSpace();
-        failure.Message.Should().Contain(mismatch.StartsWith("document", StringComparison.Ordinal) ? "compatible" : "same assurance profile");
+        failure.Message.Should().Contain("compatible");
     }
 
     public static IEnumerable<object[]> ClaimTransitions()
@@ -104,7 +111,8 @@ public sealed class ValidationBaselineEvaluatorTests
         comparison.EvidenceCoverageDelta.Should().Be(0.6265);
         comparison.EvidenceConfidenceDelta.Should().Be(-0.5);
         comparison.NewNonSuccessClaims.Select(claim => claim.ClaimId).Should().Equal("a-new", "z-new");
-        comparison.ResolvedNonSuccessClaimIds.Should().Equal("a-old", "z-old");
+        comparison.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+        comparison.NotObservedClaimIds.Should().Equal("a-old", "z-old");
     }
 
     [Fact]
@@ -125,12 +133,183 @@ public sealed class ValidationBaselineEvaluatorTests
     public void Compare_ResolvedClaimAndImprovedAssessment_ShouldNotReportRegression()
     {
         var baseline = CreateResult("baseline", CertificateEligibilityStatus.Ineligible, "claim:old");
-        var current = CreateResult("current", CertificateEligibilityStatus.Eligible);
+        var current = CreateResult("current", CertificateEligibilityStatus.Eligible, "claim:old", AssuranceClaimOutcome.Satisfied);
 
         var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
 
         comparison.IsRegression.Should().BeFalse();
         comparison.ResolvedNonSuccessClaimIds.Should().Equal("claim:old");
+    }
+
+    [Theory]
+    [InlineData("target")]
+    [InlineData("protocol")]
+    [InlineData("scope")]
+    [InlineData("historical")]
+    public void Compare_ShouldRejectIncomparableScopeInsteadOfTreatingFindingsAsResolved(string mismatch)
+    {
+        var baseline = CreateResult("baseline", CertificateEligibilityStatus.Ineligible, "old-failure");
+        var current = CreateResult("current", CertificateEligibilityStatus.Eligible);
+        if (mismatch == "target") current.Run.TargetIdentitySha256 = new string('c', 64);
+        if (mismatch == "protocol") current.ProtocolVersion = "2026-07-28";
+        if (mismatch == "scope") current.Run.AssessmentScopeSha256 = new string('d', 64);
+        if (mismatch == "historical") baseline.Run.AssessmentScopeSha256 = null;
+        var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+        comparison.IsComparable.Should().BeFalse();
+        comparison.IncompatibilityReason.Should().Contain("matching recorded target, protocol and material assessment scope");
+        comparison.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+        comparison.NewNonSuccessClaims.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Compare_DisappearedEvidence_ShouldRemainUnresolvedAndBlockRegressionGate()
+    {
+        var baseline = CreateResult("baseline", CertificateEligibilityStatus.Ineligible, "old-failure");
+        var current = CreateResult("current", CertificateEligibilityStatus.Ineligible);
+        var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+        comparison.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+        comparison.NotObservedClaimIds.Should().Equal("old-failure");
+        comparison.IsRegression.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, 0.7, true)]
+    [InlineData(false, 0.7, true)]
+    [InlineData(true, 0.8, false)]
+    [InlineData(false, 0.8, false)]
+    [InlineData(true, 0.9, false)]
+    [InlineData(false, 0.9, false)]
+    public void EvidenceOnlyChange_ShouldIndependentlyControlRegressionWithoutNewClaims(bool coverage, double currentRatio, bool regression)
+    {
+        var baseline = CreateResult("baseline", CertificateEligibilityStatus.Eligible,
+            evidence: new() { EvidenceCoverageRatio = 0.8, EvidenceConfidenceRatio = 0.8 });
+        var current = CreateResult("current", CertificateEligibilityStatus.Eligible,
+            evidence: new()
+            {
+                EvidenceCoverageRatio = coverage ? currentRatio : 0.8,
+                EvidenceConfidenceRatio = coverage ? 0.8 : currentRatio
+            });
+        var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+        comparison.IsRegression.Should().Be(regression);
+        comparison.NewNonSuccessClaims.Should().BeEmpty();
+        comparison.NotObservedClaimIds.Should().BeEmpty();
+        comparison.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("target", null)]
+    [InlineData("target", "")]
+    [InlineData("target", "not-a-digest")]
+    [InlineData("scope", null)]
+    [InlineData("scope", "")]
+    [InlineData("scope", "not-a-digest")]
+    [InlineData("protocol", null)]
+    [InlineData("protocol", " \t")]
+    public void MatchingMissingOrMalformedIdentities_ShouldNotEstablishComparability(string field, string? value)
+    {
+        var baseline = CreateResult("baseline", CertificateEligibilityStatus.Eligible);
+        var current = CreateResult("current", CertificateEligibilityStatus.Eligible);
+        if (field == "target") baseline.Run.TargetIdentitySha256 = current.Run.TargetIdentitySha256 = value;
+        if (field == "scope") baseline.Run.AssessmentScopeSha256 = current.Run.AssessmentScopeSha256 = value;
+        if (field == "protocol") baseline.ProtocolVersion = current.ProtocolVersion = value;
+        var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+        comparison.IsComparable.Should().BeFalse();
+        comparison.IncompatibilityReason.Should().Contain("matching recorded target, protocol and material assessment scope");
+    }
+
+    [Fact]
+    public void ConflictingCurrentClaim_ShouldNotCloseThePreviouslyObservedFailure()
+    {
+        var baseline = CreateResult("baseline", CertificateEligibilityStatus.Ineligible, "same-claim");
+        var current = CreateResult("current", CertificateEligibilityStatus.Ineligible,
+            claimSet: [Claim("same-claim", AssuranceClaimOutcome.Satisfied), Claim("same-claim", AssuranceClaimOutcome.Incomplete)]);
+        var comparison = ValidationBaselineEvaluator.Compare(baseline, current);
+        comparison.ResolvedNonSuccessClaimIds.Should().BeEmpty();
+        comparison.NotObservedClaimIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ComparisonScope_ShouldBindSelectionsAndInputsButNotPrivateCredentialsOrRunDestinations()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        configuration.Validation.Categories.ToolTesting.CustomScenarios =
+        [
+            new() { ToolName = "read", Parameters = new Dictionary<string, object> { ["key"] = "original" } }
+        ];
+        var original = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
+        configuration.Server.Authentication = new AuthenticationConfig { Token = "private-token" };
+        configuration.Reporting.OutputDirectory = "/another/report/path";
+        configuration.Execution.DryRun = true;
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().Be(original);
+        configuration.Validation.Categories.ToolTesting.CustomScenarios[0].Parameters!["key"] = "changed";
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().NotBe(original);
+        configuration.Validation.Categories.ToolTesting.TestToolExecution = false;
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().NotBe(original);
+    }
+
+    [Theory]
+    [InlineData("calibration")]
+    [InlineData("retries")]
+    [InlineData("response-bound")]
+    [InlineData("catalog-budget")]
+    [InlineData("request-budget")]
+    public void ComparisonScope_ShouldBindCalibrationAndCollectionEnvelope(string change)
+    {
+        var configuration = new McpValidatorConfiguration();
+        var original = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
+        if (change == "calibration") configuration.Server.Profile = McpServerProfile.Enterprise;
+        if (change == "retries") configuration.TestExecution.RetryAttempts = 0;
+        if (change == "response-bound") configuration.Execution!.MaxResponseBytes = 2048;
+        if (change == "catalog-budget") configuration.Execution!.MaxCatalogPayloadCharacters = 2048;
+        if (change == "request-budget") configuration.Execution!.MaxRequests = 16;
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().NotBe(original);
+    }
+
+    [Fact]
+    public void EquivalentScopeSets_ShouldRemainComparableAcrossOrderingDuplicatesAndOriginSpelling()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Validation.Extensions = ["owned.b", "owned.a", "owned.a"];
+        configuration.Execution!.AllowedHosts = ["EXAMPLE.test", "other.test"];
+        configuration.Execution.AllowedOrigins = ["https://EXAMPLE.test:443/", "https://other.test"];
+        var original = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
+        configuration.Validation.Extensions = ["owned.a", "owned.b"];
+        configuration.Execution.AllowedHosts = ["other.test", "example.test", "example.test"];
+        configuration.Execution.AllowedOrigins = ["https://other.test/", "https://example.test"];
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().Be(original);
+    }
+
+    [Theory]
+    [InlineData("mode")]
+    [InlineData("consent")]
+    [InlineData("private-addresses")]
+    [InlineData("concurrency")]
+    [InlineData("request-timeout")]
+    [InlineData("server-timeout")]
+    [InlineData("run-deadline")]
+    [InlineData("backoff")]
+    [InlineData("hosts")]
+    [InlineData("origins")]
+    public void MaterialAdmissionOrCollectionChange_ShouldChangeComparisonIdentity(string change)
+    {
+        var configuration = new McpValidatorConfiguration();
+        var original = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
+        switch (change)
+        {
+            case "mode": configuration.Execution!.Mode = ExecutionMode.Standard; break;
+            case "consent": configuration.Execution!.ConfirmElevatedRisk = true; break;
+            case "private-addresses": configuration.Execution!.AllowPrivateAddresses = true; break;
+            case "concurrency": configuration.Execution!.MaxConcurrency = 1; break;
+            case "request-timeout": configuration.Execution!.TimeoutSeconds = 15; break;
+            case "server-timeout": configuration.Server.TimeoutMs = 15000; break;
+            case "run-deadline": configuration.TestExecution.GlobalTimeoutMinutes = 2; break;
+            case "backoff": configuration.TestExecution.RetryDelayMs = 50; break;
+            case "hosts": configuration.Execution!.AllowedHosts = ["owned.example"]; break;
+            case "origins": configuration.Execution!.AllowedOrigins = ["https://owned.example"]; break;
+            default: throw new ArgumentOutOfRangeException(nameof(change));
+        }
+        ValidationComparisonIdentity.ComputeScopeDigest(configuration).Should().NotBe(original);
     }
 
     private static ValidationResult CreateResult(
@@ -148,9 +327,10 @@ public sealed class ValidationBaselineEvaluatorTests
             claims.Add(Claim(claimId, outcome));
         }
 
-        return new ValidationResult
+        var result = new ValidationResult
         {
             ValidationId = id,
+            ProtocolVersion = "2025-11-25",
             Assurance = new AssuranceEvaluation
             {
                 Profile = profile ?? Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Provider,
@@ -169,6 +349,9 @@ public sealed class ValidationBaselineEvaluatorTests
                 }
             }
         };
+        result.Run.TargetIdentitySha256 = new string('a', 64);
+        result.Run.AssessmentScopeSha256 = new string('b', 64);
+        return result;
     }
 
     private static AssuranceClaim Claim(string id, AssuranceClaimOutcome outcome) => new()

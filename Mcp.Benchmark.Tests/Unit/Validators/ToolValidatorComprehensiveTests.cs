@@ -24,6 +24,88 @@ namespace Mcp.Benchmark.Tests.Unit.Validators;
 /// </summary>
 public class ToolValidatorComprehensiveTests
 {
+    public static IEnumerable<object[]> LegacyPositiveCallCases() =>
+        from executionOnly in new[] { false, true }
+        from explicitInput in new[] { false, true }
+        from variant in new[] { "complete", "empty", "rpc-error", "tool-error", "text-number", "invalid-is-error", "schema-unavailable", "unavailable" }
+        select new object[] { executionOnly, explicitInput, variant };
+
+    [Theory]
+    [MemberData(nameof(LegacyPositiveCallCases))]
+    public async Task LegacyPositiveCalls_ShouldRequireTheSameCompletedContract(bool executionOnly, bool explicitInput, string variant)
+    {
+        SetupToolsList(_httpClient, """[{"name":"owned-tool","inputSchema":{"type":"object"}}]""", authenticated: executionOnly);
+        var payload = variant switch
+        {
+            "empty" => """{"content":[]}""",
+            "tool-error" => """{"content":[{"type":"text","text":"private-call-canary"}],"isError":true}""",
+            "text-number" => """{"content":[{"type":"text","text":42}]}""",
+            "invalid-is-error" => """{"content":[],"isError":"false"}""",
+            _ => """{"content":[{"type":"text","text":"private-call-canary"}]}"""
+        };
+        var response = new JsonRpcResponse
+        {
+            IsSuccess = variant != "unavailable", StatusCode = variant == "unavailable" ? 503 : 200,
+            RawJson = variant == "rpc-error"
+                ? """{"jsonrpc":"2.0","id":"call","error":{"code":-32602,"message":"private-call-canary"}}"""
+                : """{"jsonrpc":"2.0","id":"call","result":""" + payload + "}"
+        };
+        if (variant == "schema-unavailable")
+            _schemaRegistry.Setup(registry => registry.GetSchema(It.IsAny<ProtocolVersion>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Throws(new FileNotFoundException("Schema unavailable"));
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+        var config = new ToolTestingConfig();
+        if (explicitInput) config.CustomScenarios.Add(new ToolTestScenario { ToolName = "owned-tool", Parameters = new() });
+        var server = new McpServerConfig { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2025-11-25", Transport = "http" };
+        var result = executionOnly ? await _validator.ValidateToolExecutionAsync(server, config)
+            : await _validator.ValidateToolDiscoveryAsync(server, config);
+        var leaf = result.ToolResults.Single(tool => tool.ToolName == "owned-tool");
+        var expected = variant switch
+        {
+            "complete" or "empty" => TestStatus.Passed,
+            "unavailable" or "schema-unavailable" => TestStatus.Inconclusive,
+            _ => TestStatus.Failed
+        };
+        leaf.Status.Should().Be(expected);
+        leaf.ExecutionSuccessful.Should().Be(expected == TestStatus.Passed);
+        if (variant is "rpc-error" or "tool-error" or "unavailable" or "schema-unavailable")
+            leaf.Findings.Should().NotContain(finding => finding.EffectiveSource == ValidationRuleSource.Spec);
+        if (variant is "text-number" or "invalid-is-error")
+            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == "2025-11-25" &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
+        System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("private-call-canary");
+    }
+
+    [Theory]
+    [InlineData("2024-11-05", false, TestStatus.Failed)]
+    [InlineData("2025-03-26", false, TestStatus.Failed)]
+    [InlineData("2025-06-18", false, TestStatus.Passed)]
+    [InlineData("2025-11-25", false, TestStatus.Passed)]
+    [InlineData("2026-07-28", false, TestStatus.Passed)]
+    [InlineData("2025-11-25", true, TestStatus.Failed)]
+    public async Task ToolResourceLink_ShouldFollowNegotiatedSchema(string version, bool malformed, TestStatus expected)
+    {
+        SetupToolsList(_httpClient, """[{"name":"owned-tool","inputSchema":{"type":"object"}}]""");
+        var resourceLink = malformed ? """{"type":"resource_link","uri":"https://example.invalid/item"}"""
+            : """{"type":"resource_link","uri":"https://example.invalid/item","name":"item"}""";
+        var modern = version == "2026-07-28" ? "\"resultType\":\"complete\"," : "";
+        SetupToolCall(_httpClient, 200, "{\"jsonrpc\":\"2.0\",\"id\":\"call\",\"result\":{" + modern + "\"content\":[" + resourceLink + "]}}");
+        var result = await _validator.ValidateToolDiscoveryAsync(new McpServerConfig
+        { Endpoint = "https://example.invalid/mcp", ProtocolVersion = version, Transport = "http" }, new ToolTestingConfig());
+        var leaf = result.ToolResults.Single();
+        leaf.Status.Should().Be(expected);
+        leaf.ExecutionSuccessful.Should().Be(expected == TestStatus.Passed);
+        leaf.Findings.Should().NotContain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallContentInvalidType);
+        if (expected == TestStatus.Failed)
+            leaf.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == version &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -352,6 +434,7 @@ public class ToolValidatorComprehensiveTests
         _httpClient = new Mock<IMcpHttpClient>();
         var schemaRegistry = new Mock<ISchemaRegistry>();
         _schemaRegistry = schemaRegistry;
+        UseEmbeddedSchemas();
         _authService = new Mock<IAuthenticationService>();
         var contentSafety = new Mock<IContentSafetyAnalyzer>();
         contentSafety.Setup(x => x.AnalyzeTool(It.IsAny<string>())).Returns(new List<ContentSafetyFinding>());
@@ -512,7 +595,8 @@ public class ToolValidatorComprehensiveTests
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
                 It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, object?, AuthenticationConfig?, CancellationToken>((_, _, parameters, _, _) => captured = parameters)
-            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200 });
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"call","result":{"content":[]}}""" });
 
         var result = await _validator.ValidateToolExecutionAsync(new McpServerConfig { Endpoint = "https://example.invalid/mcp" }, new ToolTestingConfig());
 
@@ -608,7 +692,8 @@ public class ToolValidatorComprehensiveTests
         object? captured = null;
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(), It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, object?, AuthenticationConfig?, CancellationToken>((_, _, parameters, _, _) => captured = parameters)
-            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200 });
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"call","result":{"content":[]}}""" });
 
         var result = await _validator.ValidateToolExecutionAsync(new McpServerConfig { Endpoint = "https://example.invalid/mcp" }, new ToolTestingConfig());
 
@@ -622,9 +707,10 @@ public class ToolValidatorComprehensiveTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ValidateToolDiscovery_WhenLaterPageIsCancelled_ShouldRetainEarlierInventory(bool malformedEntry)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ValidateToolDiscovery_WhenLaterPageIsCancelled_ShouldRetainEarlierInventory(bool malformedEntry, bool numericName)
     {
         using var cancellation = new CancellationTokenSource();
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
@@ -633,7 +719,9 @@ public class ToolValidatorComprehensiveTests
                 IsSuccess = true,
                 StatusCode = 200,
                 RawJson = malformedEntry
-                    ? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},null],"nextCursor":"next"}}"""
+                    ? numericName
+                        ? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},{"name":42}],"nextCursor":"next"}}"""
+                        : """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}},null],"nextCursor":"next"}}"""
                     : """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"retained","inputSchema":{"type":"object"}}],"nextCursor":"next"}}"""
             });
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/list", It.IsAny<object?>(),
@@ -645,7 +733,7 @@ public class ToolValidatorComprehensiveTests
             });
 
         var result = await _validator.ValidateToolDiscoveryAsync(
-            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
             new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false }, cancellation.Token);
 
         result.Status.Should().Be(TestStatus.Cancelled);
@@ -663,12 +751,66 @@ public class ToolValidatorComprehensiveTests
         if (malformedEntry)
         {
             result.Issues.Should().Contain(issue => issue.Contains("item rejected", StringComparison.Ordinal));
-            result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid);
+            result.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolListItemInvalid &&
+                finding.Requirement == ProtocolRuleRequirement.Must && finding.RequirementRevision == "2025-11-25" &&
+                finding.ObservedOutcome == ValidationOutcome.Failed);
             var canonical = new ValidationResult { ToolValidation = result, OverallStatus = ValidationStatus.Cancelled };
             canonical.Assurance = AssuranceAssessmentEngine.Evaluate(canonical, AssuranceProfileCatalog.Resolve("inventory"), new AssuranceEvaluationContext());
             canonical.Assurance.Claims.Should().Contain(claim => claim.Outcome == AssuranceClaimOutcome.Violated &&
                 claim.Metadata.ContainsKey("ruleId") && claim.Metadata["ruleId"] == ValidationFindingRuleIds.ToolListItemInvalid);
             new ValidationReportRenderer().GenerateSarifReport(canonical).Should().Contain(ValidationFindingRuleIds.ToolListItemInvalid);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"name":42}""", null, AssuranceRequirementLevel.Unspecified)]
+    [InlineData("""{"name":42}""", "2099-01-01", AssuranceRequirementLevel.Unspecified)]
+    [InlineData("""{"name":"tool","description":42}""", "2025-11-25", AssuranceRequirementLevel.Unspecified)]
+    public async Task RejectedCatalogItem_ShouldNotInventAttribution(string item, string? version, AssuranceRequirementLevel expected)
+    {
+        SetupToolsList(_httpClient, "[" + item + "]");
+        var result = await _validator.ValidateToolDiscoveryAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = version },
+            new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false });
+        var claim = AssuranceClaimProjector.Project(new ValidationResult { ToolValidation = result })
+            .Single(claim => claim.Metadata.TryGetValue("ruleId", out var rule) && rule == ValidationFindingRuleIds.ToolListItemInvalid);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.Violated);
+        claim.RequirementLevel.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task RejectedCatalogItems_ShouldPreserveMustFailureWhenAddingUnattributedMetadataInEitherOrder()
+    {
+        const string requiredFailure = """{"name":42}""";
+        const string metadataFailure = """{"name":"tool","description":42}""";
+        string? blockingClaimId = null;
+        string[]? combinedClaimIds = null;
+        foreach (var items in new[]
+        {
+            new[] { requiredFailure },
+            new[] { requiredFailure, metadataFailure },
+            new[] { metadataFailure, requiredFailure }
+        })
+        {
+            SetupToolsList(_httpClient, "[" + string.Join(",", items) + "]");
+            var result = await _validator.ValidateToolDiscoveryAsync(
+                new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+                new ToolTestingConfig { TestToolExecution = false, TestParameterValidation = false });
+            var assurance = AssuranceAssessmentEngine.Evaluate(
+                new ValidationResult { ToolValidation = result }, AssuranceProfileCatalog.Inventory);
+            assurance.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Nonconformant);
+            var blocker = assurance.Assessments.CoreConformance.BlockingClaimIds.Should().ContainSingle().Subject;
+            blockingClaimId ??= blocker;
+            blocker.Should().Be(blockingClaimId);
+            assurance.Claims.Single(claim => claim.ClaimId == blocker).RequirementLevel.Should().Be(AssuranceRequirementLevel.Must);
+            if (items.Length == 1) continue;
+            var claims = assurance.Claims.Where(claim => claim.Metadata.TryGetValue("ruleId", out var rule) &&
+                rule == ValidationFindingRuleIds.ToolListItemInvalid).ToArray();
+            claims.Should().HaveCount(2);
+            claims.Should().ContainSingle(claim => claim.RequirementLevel == AssuranceRequirementLevel.Unspecified &&
+                claim.Outcome == AssuranceClaimOutcome.Violated);
+            combinedClaimIds ??= claims.Select(claim => claim.ClaimId).ToArray();
+            claims.Select(claim => claim.ClaimId).Should().Equal(combinedClaimIds);
         }
     }
 
@@ -1089,12 +1231,12 @@ public class ToolValidatorComprehensiveTests
 
         var result = await _validator.ValidateToolDiscoveryAsync(config, new ToolTestingConfig(), CancellationToken.None);
 
-        result.ToolResults.Should().Contain(t => t.Issues.Any(i => i.Contains("content")));
-        result.ToolResults.Should().Contain(t => t.Findings.Any(f => f.RuleId == ValidationFindingRuleIds.ToolCallMissingContentArray));
+        result.ToolResults.Should().Contain(t => t.Status == TestStatus.Failed && !t.ExecutionSuccessful);
+        result.ToolResults.Should().Contain(t => t.Findings.Any(f => f.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed));
     }
 
     [Fact]
-    public async Task ValidateToolDiscovery_WithJsonRpcErrorResponse_ShouldPassAsCompliant()
+    public async Task ValidateToolDiscovery_WithJsonRpcErrorResponse_ShouldNotCreditPositiveExecution()
     {
         var config = new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http" };
         SetupToolsList(_httpClient, "[{\"name\":\"strict_tool\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}}]");
@@ -1104,11 +1246,9 @@ public class ToolValidatorComprehensiveTests
 
         var toolResult = result.ToolResults.FirstOrDefault(t => t.ToolName == "strict_tool");
         toolResult.Should().NotBeNull();
-        toolResult!.Status.Should().Be(TestStatus.Passed);
-        toolResult.Issues.Should().Contain(i => i.Contains("correctly validated input"));
-        // Should also have LLM-friendliness grade
-        toolResult.Issues.Should().Contain(i => i.Contains("LLM-Friendliness"));
-        toolResult.Findings.Should().Contain(f => f.RuleId == ValidationFindingRuleIds.ToolLlmFriendliness);
+        toolResult!.Status.Should().Be(TestStatus.Failed);
+        toolResult.ExecutionSuccessful.Should().BeFalse();
+        toolResult.Findings.Should().NotContain(f => f.EffectiveSource == ValidationRuleSource.Spec);
     }
 
     [Fact]
@@ -1394,7 +1534,7 @@ public class ToolValidatorComprehensiveTests
 
         var tool = result.ToolResults.Single(tool => tool.ToolName == "structured_tool");
         tool.Status.Should().Be(expectedPass ? TestStatus.Passed : TestStatus.Failed);
-        tool.Findings.Any(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallStructuredContentInvalid).Should().Be(!expectedPass);
+        tool.Findings.Any(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed).Should().Be(!expectedPass);
     }
 
     [Fact]

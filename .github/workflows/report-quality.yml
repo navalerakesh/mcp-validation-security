@@ -6,8 +6,7 @@ on:
       - 'Mcp.Benchmark.Core/**'
       - 'Mcp.Benchmark.ClientProfiles/**'
       - 'Mcp.Compliance.Spec/**'
-      - 'Mcp.Benchmark.Infrastructure/*.csproj'
-      - 'Mcp.Benchmark.Infrastructure/Services/Reporting/**'
+      - 'Mcp.Benchmark.Infrastructure/**'
       - 'Mcp.Benchmark.CLI/**'
       - 'Mcp.Benchmark.Tests/Unit/Reporting/**'
       - 'Mcp.Benchmark.Tests/Unit/Commands/ReportCommandTests.cs'
@@ -27,6 +26,7 @@ on:
       - 'Directory.Build.props'
       - 'global.json'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

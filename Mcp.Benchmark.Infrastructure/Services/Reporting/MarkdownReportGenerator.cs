@@ -38,7 +38,11 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine($"| **Server Endpoint** | `{EscapeInlineCode(result.ServerConfig.Endpoint)}` |");
         sb.AppendLine($"| **Validation Identifier** | `{result.ValidationId}` |");
         sb.AppendLine($"| **Assurance Profile** | `{EscapeInlineCode(result.Assurance.Profile.ProfileId)}` |");
-        sb.AppendLine($"| **Certificate Eligibility** | **{result.Assurance.CertificateEligibility.Status}** |");
+        if (result.Assurance.Assessments.NativeAssessment is { } native)
+            sb.AppendLine($"| **Native Assessment** | **{native.Status}** · `{EscapeInlineCode(native.Revision)}` |");
+        sb.AppendLine(result.Assurance.Profile.CertificateEligible
+            ? $"| **Certificate Eligibility** | **{result.Assurance.CertificateEligibility.Status}** |"
+            : "| **Certificate Outcome** | This profile does not issue certificates. |");
         sb.AppendLine($"| **Core Conformance** | **{result.Assurance.Assessments.CoreConformance.Status}** |");
         sb.AppendLine($"| **Security Assurance** | **{result.Assurance.Assessments.SecurityAssurance.Status}** |");
         sb.AppendLine($"| **Operational Readiness** | **{result.Assurance.Assessments.OperationalReadiness.Status}** |");
@@ -750,6 +754,18 @@ public class MarkdownReportGenerator : IReportGenerator
     {
         sb.AppendLine($"## {sectionNumber++}. Assurance Decision");
         sb.AppendLine();
+        if (assurance.Assessments.NativeAssessment is { } native)
+        {
+            sb.AppendLine(EscapeMarkdownText(NativeAssessmentPresentation.Summary(native)));
+            sb.AppendLine();
+            sb.AppendLine(NativeAssessment.ScopeLimitation);
+            sb.AppendLine();
+            sb.AppendLine("| Native disposition | Scope | Outcome | Reason / configured checks / evidence |");
+            sb.AppendLine("| :--- | :--- | :--- | :--- |");
+            foreach (var (disposition, scope) in NativeAssessmentPresentation.Scopes(native))
+                sb.AppendLine($"| {disposition} | `{EscapeInlineCode(scope.LayerId)} / {EscapeInlineCode(scope.Scope)}` | {scope.Outcome} | {EscapeMarkdownText(scope.Reason)} / {EscapeMarkdownText(string.Join(", ", scope.ConfiguredChecks))} / {EscapeMarkdownText(string.Join(", ", scope.EvidenceIds))} |");
+            sb.AppendLine();
+        }
         foreach (var reason in assurance.CertificateEligibility.Reasons)
         {
             sb.AppendLine($"- {EscapeMarkdownText(reason)}");
@@ -775,11 +791,11 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine();
         foreach (var claim in claims)
         {
-            sb.AppendLine($"#### `{EscapeInlineCode(claim.ClaimId)}`");
+            sb.AppendLine($"#### {EscapeMarkdownText(claim.Subject)}");
             sb.AppendLine();
             sb.AppendLine($"{EscapeMarkdownText(claim.Summary)}");
             sb.AppendLine();
-            sb.AppendLine($"- Subject: {EscapeMarkdownText(claim.Subject)}");
+            sb.AppendLine($"- Claim ID: `{EscapeInlineCode(claim.ClaimId)}`");
             sb.AppendLine($"- Outcome: **{claim.Outcome}**; dimension: {claim.Dimension}; requirement: {claim.RequirementLevel}");
             sb.AppendLine($"- Authority: {claim.Authority}; recorded confidence: {claim.Confidence}");
             sb.AppendLine($"- Applicability: {claim.Applicability}; {EscapeMarkdownText(claim.ApplicabilityReason ?? "No reason recorded.")}");

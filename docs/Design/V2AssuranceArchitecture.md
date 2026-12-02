@@ -87,6 +87,60 @@ Rules:
 - Not-applicable requires a recorded applicability reason.
 - Unknown values fail closed as review-required contract errors.
 
+### Producer-Owned Normative Attribution (reviewed 2026-12-01)
+
+`ComplianceViolation` and `ValidationFinding` carry optional `requirement`
+(`ProtocolRuleRequirement`) and `requirementRevision`; findings also carry an
+optional `observedOutcome`. The producer must supply a source reference and the
+revision governing the actual check. Severity, rejection policy, catalog revision,
+and historical free-form `metadata.requirementLevel` do not establish MUST/SHOULD.
+Missing or undefined normative attribution projects as `unspecified`, never an
+invented MUST or SHOULD. A negative observation remains negative even at low
+severity; an unattributed core claim remains conformance debt beside successful
+required claims. Framework coverage debt takes precedence over findings, including
+schema processing failures. An untyped historical finding requires review rather
+than becoming a measured failure merely because it was high severity.
+
+The existing protocol rule matrix remains the normative owner for its probes:
+
+- The case-sensitivity probe replaces `jsonrpc` with `JsonRpc`. Its MUST is the
+  missing required JSON-RPC 2.0 member, not the general case-matching recommendation
+  in JSON-RPC section 2. The stable rule ID is retained, with a precise title and
+  section 4 citation.
+- Sending valid JSON with `text/plain` tests a strict-media-type policy, not a
+  documented server MUST reject. Its result is advisory, with no core compliance
+  score credit or penalty. A client obligation does not imply server rejection.
+- Strict tool schema field constraints and completed tool/prompt schema failures
+  are attributed at the checking producer. Tool-name formatting remains SHOULD.
+  Optional extension findings never become core claims. Apps resource *declaration*
+  MIME guidance is SHOULD; the content returned by `resources/read` has a distinct
+  MUST. Neither is inferred from finding severity.
+
+Verified sources and retained schema digests:
+
+| Source | Revision / SHA-256 | Governing evidence |
+| --- | --- | --- |
+| [JSON-RPC](https://www.jsonrpc.org/specification) | Updated `2013-01-04` | Sections 2, 4, 4.1, 5: generic matching recommendation, required `jsonrpc`, notification and response obligations. |
+| [Legacy MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) | `2025-11-25` | Client POST/Accept and server response media-type requirements; no server text/plain rejection requirement. |
+| [Modern MCP transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) | `2026-07-28` | Same client/server distinction; modern metadata and request-scoped transport must not inherit legacy lifecycle rules. |
+| `Mcp.Compliance.Spec/schema/2025-11-25/protocol/schema.json` | `64943aa6fe37f1434892b2d8ffd73fb732951f177604ac3e23cab90afee8c08a` | `JSONRPCRequest.required`, `InitializeResult`, `Implementation`, `Tool`, completed result definitions. |
+| `Mcp.Compliance.Spec/schema/2026-07-28/protocol/schema.json` | `e8c8ae56f7dd8eab465fb2740db54042761c4f9e0e19b23b98504cec27f4c91d` | Required `jsonrpc` and input schema object persist; output schema is no longer object-root-only; `InitializeResult` is absent. |
+| [Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/19256f52cad5517ba8272581ed2e11d6a81273d5/specification/2026-01-26/apps.mdx) | `2026-01-26`, commit `19256f52cad5517ba8272581ed2e11d6a81273d5` | Declaration MIME SHOULD differs from returned-content MUST; source digest remains in `McpExtensionCatalog.Apps`. |
+
+Unresolved attribution is explicit debt: mixed checks (for example missing **or
+empty** names, where schema `required` alone does not prohibit empty strings),
+transport probes with combined policy/schema predicates, unsupported validator
+schema versions, and unreviewed extension checks are not blanket-stamped MUST.
+Each requires verification of its exact predicate and source before attribution.
+This repair does not retroactively label saved results from their rule IDs.
+
+Canonical cloning/redaction preserves these fields. Exact observation identities
+include supplied attribution and outcomes, so differently attributed observations
+do not deduplicate. Unattributed legacy observation IDs remain unchanged; obligation
+IDs remain stable when severity, outcome, or requirement changes. Conflicting
+requirement levels retain all observations and project unspecified attribution
+instead of selecting a stronger requirement by sort order.
+
 ## Independent Assessments
 
 ### Core Conformance

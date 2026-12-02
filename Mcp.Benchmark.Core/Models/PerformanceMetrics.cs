@@ -20,17 +20,18 @@ public class LoadTestResult
     public int MaxConcurrentConnections { get; set; } = 0;
 
     /// <summary>
-    /// Gets or sets the total number of requests sent during load testing.
+    /// Gets or sets attempts started by load workers, excluding known pre-dispatch policy denials.
+    /// Interrupted attempts may lack a success or failure observation.
     /// </summary>
     public int TotalRequests { get; set; } = 0;
 
     /// <summary>
-    /// Gets or sets the number of successful requests.
+    /// Gets or sets completed successful catalog operations, not merely successful HTTP responses.
     /// </summary>
     public int SuccessfulRequests { get; set; } = 0;
 
     /// <summary>
-    /// Gets or sets the number of failed requests.
+    /// Gets or sets observed non-success responses. Local exceptions and unobserved completions are not target failures.
     /// </summary>
     public int FailedRequests { get; set; } = 0;
 
@@ -329,7 +330,8 @@ public class ThroughputMetrics
     public double PeakThroughput { get; set; } = 0.0;
 
     /// <summary>
-    /// Gets or sets whether the throughput meets expected performance targets.
+    /// Gets or sets whether a complete selected latency objective was met with successful catalog observations.
+    /// False also covers unmeasured, unselected, interrupted or failed catalog evidence; inspect the recorded outcome.
     /// </summary>
     public bool MeetsPerformanceTargets { get; set; } = false;
 }

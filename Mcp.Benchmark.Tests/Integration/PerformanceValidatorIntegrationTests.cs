@@ -9,11 +9,237 @@ using Moq;
 using FluentAssertions;
 using System.Threading;
 using Xunit;
+using System.Text.Json;
+using System.Net;
+using System.Text;
+using Moq.Protected;
+using Mcp.Benchmark.Infrastructure.Http;
 
 namespace Mcp.Benchmark.Tests.Integration;
 
 public class PerformanceValidatorIntegrationTests
 {
+    private static JsonRpcResponse CatalogReply(double? elapsed = 50) => new()
+    {
+        StatusCode = 200, IsSuccess = true, ElapsedMs = elapsed,
+        RawJson = """{"jsonrpc":"2.0","id":"owned","result":{"tools":[]}}"""
+    };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task InvalidLatencyThreshold_ShouldFailAdmissionBeforeDispatch(int threshold)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = "native";
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        configuration.Validation.Categories.PerformanceTesting.ResponseTimeThresholdMs = threshold;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false)
+            .Should().ContainSingle().Which.Should().Contain("ResponseTimeThresholdMs");
+        var run = () => _validator.PerformLoadTestingAsync(configuration.Server, configuration.Validation.Categories.PerformanceTesting);
+        await run.Should().ThrowAsync<NotSupportedException>();
+        _httpClient.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("inventory")]
+    [InlineData("ci")]
+    [InlineData("native")]
+    [InlineData("comprehensive")]
+    [InlineData("provider")]
+    public async Task TargetMemoryRequest_ShouldFailAdmissionWithoutAnObserverForEveryProfile(string profile)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = profile;
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        configuration.Validation.Categories.PerformanceTesting.TestMemoryUsage = true;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true)
+            .Should().Contain(error => error.Contains("target-memory", StringComparison.OrdinalIgnoreCase));
+        var run = () => _validator.PerformLoadTestingAsync(configuration.Server, configuration.Validation.Categories.PerformanceTesting);
+        await run.Should().ThrowAsync<NotSupportedException>();
+        _httpClient.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("2025-11-25", """{"jsonrpc":"2.0","id":"owned","result":{"tools":[]}}""", TestStatus.Passed)]
+    [InlineData("2026-07-28", """{"jsonrpc":"2.0","id":"owned","result":{"resultType":"complete","tools":[]}}""", TestStatus.Passed)]
+    [InlineData("2026-07-28", """{"jsonrpc":"2.0","id":"owned","result":{"resultType":"input_required","requestState":"owned","inputRequests":{"input":{"method":"roots/list"}}}}""", TestStatus.Inconclusive)]
+    [InlineData("2025-11-25", "{}", TestStatus.Failed)]
+    [InlineData("2025-11-25", "", TestStatus.Inconclusive)]
+    public async Task CatalogCompletion_ShouldDistinguishCompletedInvalidAndUnobservedReplies(string revision, string raw, TestStatus expected)
+    {
+        var response = CatalogReply();
+        response.RawJson = raw;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>())).ReturnsAsync(response);
+        var measured = await _validator.PerformLoadTestingAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = revision },
+            new() { TestConcurrentRequests = false });
+        measured.Status.Should().Be(expected);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(expected == TestStatus.Passed ? measured.LoadTesting.TotalRequests : 0);
+        if (expected != TestStatus.Passed)
+            measured.Findings.Should().Contain(item => item.ObservedOutcome == (expected == TestStatus.Failed ? ValidationOutcome.Failed : ValidationOutcome.Inconclusive));
+    }
+
+    [Theory]
+    [InlineData(50, 100, true)]
+    [InlineData(500, 100, false)]
+    [InlineData(100, 100, true)]
+    [InlineData(2000, 5000, true)]
+    public async Task ConfiguredLatencyObjective_ShouldUseAnInclusiveBoundaryAndPolicyFinding(double elapsed, int threshold, bool met)
+    {
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>())).ReturnsAsync(CatalogReply(elapsed));
+        var server = new McpServerConfig { Endpoint = "https://owned.invalid/mcp", Transport = "http", Profile = McpServerProfile.Public };
+        var measured = await _validator.PerformLoadTestingAsync(server,
+            new() { TestConcurrentRequests = false, ResponseTimeThresholdMs = threshold });
+        ValidationCalibration.ApplyPerformanceOutcomeCalibration(server, measured);
+        measured.Status.Should().Be(met ? TestStatus.Passed : TestStatus.Failed);
+        measured.Throughput.MeetsPerformanceTargets.Should().Be(met);
+        AssertNativeOutcome(measured, met ? NativeAssessmentStatus.Satisfied : NativeAssessmentStatus.IssuesFound);
+        var findings = measured.Findings.Where(item => item.RuleId == ValidationFindingRuleIds.PerformanceResponseTimeThreshold);
+        if (met) findings.Should().BeEmpty();
+        else
+        {
+            var finding = findings.Should().ContainSingle().Subject;
+            finding.ObservedOutcome.Should().Be(ValidationOutcome.Failed);
+            finding.EffectiveSource.Should().Be(ValidationRuleSource.Guideline);
+            finding.Requirement.Should().BeNull();
+            finding.Metadata["thresholdMs"].Should().Be(threshold.ToString());
+            finding.Metadata["comparison"].Should().Be("less-than-or-equal");
+            measured.PerformanceBottlenecks.Should().Contain(finding.Summary);
+        }
+    }
+
+    [Fact]
+    public async Task CorrelatedHttpRpcErrors_ShouldNeverBecomeCompletedCatalogSuccess()
+    {
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+            ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns(async (HttpRequestMessage request, CancellationToken token) =>
+            {
+                using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                var json = JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0", id = document.RootElement.GetProperty("id").Clone(),
+                    error = new { code = -32601, message = "private-error-canary" }
+                });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            });
+        using var http = new HttpClient(handler.Object);
+        using var client = new McpHttpClient(http, Mock.Of<ILogger<McpHttpClient>>(), Mock.Of<IMcpClient>());
+        client.SetProtocolVersion("2025-11-25");
+        var validator = new PerformanceValidator(Mock.Of<ILogger<PerformanceValidator>>(), client);
+        var measured = await validator.PerformLoadTestingAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new() { TestConcurrentRequests = false });
+        measured.Status.Should().Be(TestStatus.Failed);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(0);
+        measured.LoadTesting.FailedRequests.Should().Be(measured.LoadTesting.TotalRequests);
+        measured.LoadTesting.RequestsPerSecond.Should().Be(0);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        AssertNativeOutcome(measured, NativeAssessmentStatus.IssuesFound);
+        var finding = measured.Findings.Single(item => item.RuleId == ValidationFindingRuleIds.PerformanceCatalogOperationFailed);
+        finding.ObservedOutcome.Should().Be(ValidationOutcome.Failed);
+        finding.Metadata["rpcErrorCount"].Should().Be(measured.LoadTesting.TotalRequests.ToString());
+        finding.Metadata["rpcErrorCodes"].Should().Be("-32601");
+        JsonSerializer.Serialize(measured).Should().NotContain("private-error-canary");
+    }
+
+    [Fact]
+    public async Task LocalExceptionAfterValidReplies_ShouldPreserveMeasurementsWithoutInventingTargetFailures()
+    {
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns(() => ++calls < 4 ? Task.FromResult(CatalogReply()) : throw new InvalidOperationException("private-fault-canary"));
+        var server = new McpServerConfig { Endpoint = "https://owned.invalid/mcp", Transport = "http", Profile = McpServerProfile.Public };
+        var measured = await _validator.PerformLoadTestingAsync(server, new() { TestConcurrentRequests = false });
+        ValidationCalibration.ApplyPerformanceOutcomeCalibration(server, measured);
+        measured.Status.Should().Be(TestStatus.Error);
+        measured.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.Unavailable);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(2);
+        measured.LoadTesting.FailedRequests.Should().Be(0);
+        measured.LoadTesting.TimingSampleCount.Should().Be(2);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        measured.Findings.Single(item => item.RuleId == ValidationFindingRuleIds.PerformanceMeasurementIntegrity)
+            .ObservedOutcome.Should().Be(ValidationOutcome.Error);
+        measured.CriticalErrors.Should().ContainSingle();
+        AssertNativeOutcome(measured, NativeAssessmentStatus.IssuesFound);
+        JsonSerializer.Serialize(measured).Should().NotContain("private-fault-canary");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SingleRpcFailure_ShouldNotBeCalibratedAwayOrConfusedWithAnAuthChallenge(bool authChallenge)
+    {
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ++calls == 3 ? new JsonRpcResponse
+            {
+                StatusCode = authChallenge ? 401 : 200, IsSuccess = !authChallenge, ElapsedMs = 50,
+                RawJson = """{"jsonrpc":"2.0","id":"owned","error":{"code":-32601,"message":"owned-control"}}"""
+            } : CatalogReply());
+        var server = new McpServerConfig { Endpoint = "https://owned.invalid/mcp", Transport = "http", Profile = McpServerProfile.Public };
+        var measured = await _validator.PerformLoadTestingAsync(server, new() { TestConcurrentRequests = false });
+        ValidationCalibration.ApplyPerformanceOutcomeCalibration(server, measured);
+        measured.Status.Should().Be(authChallenge ? TestStatus.AuthRequired : TestStatus.Failed);
+        measured.LoadTesting.FailedRequests.Should().Be(authChallenge ? 0 : 1);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        if (authChallenge)
+            measured.Findings.Single(item => item.RuleId == ValidationFindingRuleIds.PerformanceMeasurementIntegrity)
+                .Metadata["termination"].Should().Be("authentication-required");
+        else
+            AssertNativeOutcome(measured, NativeAssessmentStatus.IssuesFound);
+    }
+
+    private static void AssertNativeOutcome(PerformanceTestResult performance, NativeAssessmentStatus expected)
+    {
+        var result = Mcp.Benchmark.Tests.Unit.Services.NativeAssessmentEvaluatorTests.CompleteResult();
+        result.PerformanceTesting = performance;
+        var index = result.Evidence.Coverage.FindIndex(item => item.LayerId == "performance");
+        result.Evidence.Coverage[index] = ValidationCoverageFactory.FromTestStatus("performance", "load-testing", performance.Status);
+        result.Assurance = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Native);
+        result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, ValidationPolicyModes.Balanced);
+        result.Assurance.Assessments.NativeAssessment!.Status.Should().Be(expected);
+        AssuranceExitCodeMapper.Map(result).Should().Be(expected == NativeAssessmentStatus.Satisfied ? 0 : 1);
+        result.CloneWithoutSecrets().PerformanceTesting!.Status.Should().Be(performance.Status);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SequentialMeasurementFlags_ShouldDispatchOnlyWhenSelectedWithoutConcurrencyEscalation(bool latency, bool throughput)
+    {
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+                It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CatalogReply(10));
+        var result = await _validator.PerformLoadTestingAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
+            new PerformanceTestingConfig
+            {
+                TestConcurrentRequests = false, TestResponseTimes = latency, TestThroughput = throughput,
+                MaxConcurrentConnections = 32
+            });
+        if (!latency && !throughput)
+        {
+            result.Status.Should().Be(TestStatus.Skipped);
+            result.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.NotEvaluated);
+            _httpClient.VerifyNoOtherCalls();
+        }
+        else
+        {
+            result.LoadTesting.TotalRequests.Should().BeGreaterThan(0);
+            result.LoadTesting.MaxConcurrentConnections.Should().Be(1);
+            result.LoadTesting.PeakInFlightRequests.Should().BeLessThanOrEqualTo(1);
+        }
+    }
+
     [Fact]
     public async Task CustomPerformanceScenarios_ShouldBeRejectedBeforeDirectValidatorDispatchForEveryServerProfile()
     {
@@ -66,7 +292,7 @@ public class PerformanceValidatorIntegrationTests
             {
                 if (Interlocked.Increment(ref calls) > 1)
                     clock.Advance(TimeSpan.FromSeconds((seconds ?? 1) / 4.0));
-                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+                return CatalogReply();
             });
         var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
 
@@ -118,7 +344,7 @@ public class PerformanceValidatorIntegrationTests
                     throw new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("Execution request budget exceeded.");
                 }
                 if (calls > 1) clock.Advance(TimeSpan.FromMilliseconds(100));
-                return Task.FromResult(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 });
+                return Task.FromResult(CatalogReply());
             });
         var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
 
@@ -136,6 +362,8 @@ public class PerformanceValidatorIntegrationTests
         result.Score.Should().Be(0);
         result.Throughput.MeetsPerformanceTargets.Should().BeFalse();
         calls.Should().Be(4, "an exhausted budget must not trigger calibration retries");
+        result.Findings.Single(item => item.RuleId == ValidationFindingRuleIds.PerformanceMeasurementIntegrity)
+            .ObservedOutcome.Should().Be(ValidationOutcome.Inconclusive);
     }
 
     [Fact]
@@ -160,7 +388,7 @@ public class PerformanceValidatorIntegrationTests
     public async Task LoadDuration_ShouldBoundDispatchEvenWithoutTransportBudgetEnforcement()
     {
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 });
+            .ReturnsAsync(CatalogReply());
         var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, new LoadClock());
 
         var result = await validator.PerformLoadTestingAsync(
@@ -193,7 +421,7 @@ public class PerformanceValidatorIntegrationTests
                     }
                     await wave.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 }
-                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+                return CatalogReply();
             });
         var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
 
@@ -222,7 +450,7 @@ public class PerformanceValidatorIntegrationTests
                     pending.SetResult();
                     await Task.Delay(Timeout.InfiniteTimeSpan, ct);
                 }
-                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+                return CatalogReply();
             });
         var validator = new PerformanceValidator(new Mock<ILogger<PerformanceValidator>>().Object, _httpClient.Object, clock);
         var measurement = validator.PerformLoadTestingAsync(
@@ -303,7 +531,7 @@ public class PerformanceValidatorIntegrationTests
                     if (call == 3) overlap.TrySetResult();
                     await overlap.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 }
-                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = 50 };
+                return CatalogReply();
             });
         var configuration = new McpValidatorConfiguration();
         configuration.Server.Endpoint = "https://example.invalid/mcp";
@@ -348,7 +576,7 @@ public class PerformanceValidatorIntegrationTests
     public async Task LoadTimings_ShouldDistinguishObservedZeroFromMissingAndInvalidSamples(double? elapsed, bool captured)
     {
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, ElapsedMs = elapsed });
+            .ReturnsAsync(CatalogReply(elapsed));
         var measured = await _validator.PerformLoadTestingAsync(
             new McpServerConfig { Endpoint = "https://example.invalid/mcp", Transport = "http" },
             new PerformanceTestingConfig { MaxConcurrentConnections = 1 });
@@ -399,7 +627,7 @@ public class PerformanceValidatorIntegrationTests
     public async Task MeasuredPerformance_ShouldNotTurnScopeAdviceIntoRequiredEvidenceDebt(bool missingObjective, OperationalReadinessStatus expected)
     {
         _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 50 });
+            .ReturnsAsync(CatalogReply());
         var performance = await _validator.PerformLoadTestingAsync(new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http" },
             new PerformanceTestingConfig { MaxConcurrentConnections = 1 }, CancellationToken.None);
         var result = new ValidationResult { PerformanceTesting = performance };
@@ -430,7 +658,7 @@ public class PerformanceValidatorIntegrationTests
     {
         var config = new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http" };
         _httpClient.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 50 });
+            .ReturnsAsync(CatalogReply());
 
         var result = await _validator.PerformLoadTestingAsync(config,
             new PerformanceTestingConfig { MaxConcurrentConnections = 2 }, CancellationToken.None);
@@ -458,7 +686,7 @@ public class PerformanceValidatorIntegrationTests
         };
 
         _httpClient.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 50 });
+            .ReturnsAsync(CatalogReply());
 
         var result = await _validator.PerformLoadTestingAsync(config,
             new PerformanceTestingConfig { MaxConcurrentConnections = 10 }, CancellationToken.None);
@@ -485,7 +713,7 @@ public class PerformanceValidatorIntegrationTests
     {
         var config = new McpServerConfig { Endpoint = "npx test-server", Transport = "stdio" };
         _httpClient.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 10 });
+            .ReturnsAsync(CatalogReply(10));
 
         var result = await _validator.PerformLoadTestingAsync(config,
             new PerformanceTestingConfig { MaxConcurrentConnections = 1 }, CancellationToken.None);
@@ -498,7 +726,7 @@ public class PerformanceValidatorIntegrationTests
     {
         var config = new McpServerConfig { Endpoint = "npx test-server", Transport = "stdio" };
         _httpClient.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 0.6 });
+            .ReturnsAsync(CatalogReply(0.6));
 
         var result = await _validator.PerformLoadTestingAsync(config,
             new PerformanceTestingConfig { MaxConcurrentConnections = 1 }, CancellationToken.None);
@@ -526,7 +754,7 @@ public class PerformanceValidatorIntegrationTests
                 var currentCall = Interlocked.Increment(ref callIndex);
                 if (currentCall == 0)
                 {
-                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 20 };
+                    return CatalogReply(20);
                 }
 
                 return new JsonRpcResponse { StatusCode = 429, IsSuccess = false, ElapsedMs = 20 };
@@ -558,17 +786,17 @@ public class PerformanceValidatorIntegrationTests
                 var currentCall = Interlocked.Increment(ref callIndex);
                 if (currentCall == 0)
                 {
-                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 20 };
+                    return CatalogReply(20);
                 }
 
                 if (currentCall <= 20)
                 {
                     return currentCall % 2 == 0
                         ? new JsonRpcResponse { StatusCode = 429, IsSuccess = false, ElapsedMs = 20 }
-                        : new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 20 };
+                        : CatalogReply(20);
                 }
 
-                return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = "{}", ElapsedMs = 20 };
+                return CatalogReply(20);
             });
 
         var result = await _validator.PerformLoadTestingAsync(config,

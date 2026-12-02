@@ -45,6 +45,8 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
     private AuthenticationConfig? _defaultAuthentication;
     private OperationPolicySnapshot? _executionPolicy;
     private int _requestCount;
+    private int _retryAttempts = ValidationReliability.DefaultRpcMaxAttempts - 1;
+    private int _retryDelayMs = 1000;
     private string? _sessionId;
     private const int DefaultRequestTimeoutSeconds = 60;
     private const string ProtocolVersionHeaderName = McpSpecConstants.ProtocolVersionHeader;
@@ -111,6 +113,13 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
         }
 
         _logger.LogDebug("HTTP concurrency limit set to {MaxConcurrency}", normalized);
+    }
+
+    public void ConfigureHttpDiscoveryRetries(int retryAttempts, int retryDelayMs)
+    {
+        ValidationReliability.ValidateRetrySettings(retryAttempts, retryDelayMs);
+        _retryAttempts = retryAttempts;
+        _retryDelayMs = retryDelayMs;
     }
 
     /// <summary>
@@ -267,7 +276,7 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
         var method = identity.Method;
         var requestId = identity.RequestId;
         var maxAttempts = ValidationReliability.CanAutomaticallyRetryRpcMethod(method)
-            ? ValidationReliability.DefaultRpcMaxAttempts : 1;
+            ? _retryAttempts + 1 : 1;
         var attempt = 0;
         double? lastAttemptElapsedMs = null;
         var authApplied = false;
@@ -337,7 +346,7 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
                 }
                 catch (Exception ex) when (ValidationReliability.ShouldRetryException(ex, cancellationToken) && attempt < maxAttempts)
                 {
-                    var delay = ValidationReliability.GetRetryDelay(attempt);
+                    var delay = ValidationReliability.GetRetryDelay(attempt, initialDelayMs: _retryDelayMs);
                     ValidationObservability.RecordRetry(delay);
                     _logger.LogWarning("Transient transport failure ({ExceptionType}). Retrying in {Delay}s (Attempt {Attempt}/{MaxAttempts})...", ex.GetType().Name, delay.TotalSeconds, attempt, maxAttempts);
                     await Task.Delay(delay, cancellationToken);
@@ -354,7 +363,7 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
                         header => header.Key,
                         header => string.Join(",", header.Value),
                         StringComparer.OrdinalIgnoreCase);
-                    var delay = httpResponse.Headers.RetryAfter?.Delta ?? ValidationReliability.GetRetryDelay(attempt, responseHeaders);
+                    var delay = httpResponse.Headers.RetryAfter?.Delta ?? ValidationReliability.GetRetryDelay(attempt, responseHeaders, _retryDelayMs);
                     ValidationObservability.RecordRetry(delay);
 
                     if ((int)httpResponse.StatusCode == (int)HttpStatusCode.TooManyRequests)
@@ -1168,11 +1177,11 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
             var responseHeaders = BuildHeaderDictionary(httpResponse);
             var contentType = httpResponse.Content.Headers.ContentType?.MediaType;
             var preview = IsEventStreamContentType(contentType)
-                ? await ReadRawResponsePreviewAsync(httpResponse.Content, cancellationToken).ConfigureAwait(false)
-                : (Body: await ReadRawResponseContentAsync(httpResponse.Content, cancellationToken, httpResponse.IsSuccessStatusCode).ConfigureAwait(false), TimedOut: false);
+                ? await ReadRawResponsePreviewAsync(httpResponse.Content, identity.Method, identity.RequestId, cancellationToken).ConfigureAwait(false)
+                : (Body: await ReadRawResponseContentAsync(httpResponse.Content, cancellationToken, httpResponse.IsSuccessStatusCode).ConfigureAwait(false), TimedOut: false, Incomplete: false);
             var body = preview.Body;
             var sseEvents = IsEventStreamContentType(contentType)
-                ? SseEventStreamParser.Parse(body).ToList()
+                ? SseEventStreamParser.Parse(body[..CompleteSsePrefixLength(body)]).ToList()
                 : new List<SseEventRecord>();
 
             if (request.CaptureSessionId)
@@ -1196,15 +1205,17 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
                 TimedOut = preview.TimedOut,
                 SseEvents = sseEvents,
                 ProbeContext = CreateProbeContext(
-                    null,
-                    null,
-                    _protocolVersion,
+                    identity.Method,
+                    identity.RequestId,
+                    identity.ProtocolVersion,
                     requestMessage.Headers.Authorization is not null,
                     requestMessage.Headers.Authorization?.Scheme,
                     (int)httpResponse.StatusCode,
                     httpResponse.IsSuccessStatusCode,
                     httpResponse.IsSuccessStatusCode ? null : $"HTTP {(int)httpResponse.StatusCode} {httpResponse.ReasonPhrase}",
-                    responseHeaders)
+                    responseHeaders,
+                    preview.TimedOut ? ProbeResponseClassification.Timeout :
+                        preview.Incomplete ? ProbeResponseClassification.NoResponse : null)
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1692,38 +1703,43 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
         }
     }
 
-    private async Task<(string Body, bool TimedOut)> ReadRawResponsePreviewAsync(HttpContent content, CancellationToken cancellationToken)
+    private async Task<(string Body, bool TimedOut, bool Incomplete)> ReadRawResponsePreviewAsync(
+        HttpContent content, string? method, string? requestId, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        var maxBytes = Math.Min(32 * 1024, _executionPolicy?.MaxResponseBytes ?? ExecutionPolicyDefaults.DefaultMaxResponseBytes);
+        using var body = new MemoryStream();
 
         try
         {
             using var stream = await content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var buffer = new char[4096];
-            var builder = new StringBuilder();
+            var buffer = new byte[4096];
 
-            while (builder.Length < 32 * 1024)
+            while (body.Length < maxBytes)
             {
-                var read = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, 32 * 1024 - builder.Length)), timeout.Token).ConfigureAwait(false);
+                var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxBytes - (int)body.Length)), timeout.Token).ConfigureAwait(false);
                 if (read == 0)
                 {
-                    break;
+                    var completedBody = GetBody();
+                    return (completedBody, false, CompleteSsePrefixLength(completedBody) < completedBody.Length &&
+                        !string.IsNullOrWhiteSpace(completedBody[CompleteSsePrefixLength(completedBody)..]));
                 }
 
-                builder.Append(buffer, 0, read);
-                if (builder.ToString().Contains("\n\n", StringComparison.Ordinal) || builder.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                body.Write(buffer, 0, read);
+                var preview = GetBody();
+                var events = SseEventStreamParser.Parse(preview[..CompleteSsePrefixLength(preview)]);
+                if (events.Any(evt => IsPreviewComplete(evt.Data)))
                 {
-                    break;
+                    return (preview, false, false);
                 }
             }
 
-            return (builder.ToString(), false);
+            return (GetBody(), false, true);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return (string.Empty, true);
+            return (GetBody(), true, true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1732,8 +1748,38 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Unable to read SSE response preview");
-            return (string.Empty, false);
+            return (GetBody(), false, true);
         }
+
+        string GetBody() => Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
+
+        bool IsPreviewComplete(string data)
+        {
+            if (string.IsNullOrEmpty(data)) return false;
+            if (requestId is null || method == "subscriptions/listen") return true;
+            try
+            {
+                using var document = JsonDocument.Parse(data);
+                return JsonRpcResponseIdentity.Matches(document.RootElement, requestId);
+            }
+            catch (JsonException) { return false; }
+        }
+    }
+
+    // The shared parser also flushes at EOF; previews must only expose dispatched (blank-line terminated) events.
+    private static int CompleteSsePrefixLength(string body)
+    {
+        var lineStart = 0;
+        var completeLength = 0;
+        for (var index = 0; index < body.Length; index++)
+        {
+            if (body[index] is not ('\r' or '\n')) continue;
+            var emptyLine = index == lineStart;
+            if (body[index] == '\r' && index + 1 < body.Length && body[index + 1] == '\n') index++;
+            lineStart = index + 1;
+            if (emptyLine) completeLength = lineStart;
+        }
+        return completeLength;
     }
 
     private string ParseSseResponse(string sseContent)

@@ -8,7 +8,13 @@ The original requirement inventory and package integrity remain owned by
 `Mcp.Benchmark.Core/Resources/official-conformance-pin.json`; dependencies remain
 owned by `scripts/official-conformance-package{,-lock}.json`.
 
-Adapter revision **1.0.2** retains the 1.0.1 fix that explicitly passes `pin.requirementSet.revision` as
+Adapter revision **1.0.3** updates the locked `cross-spawn` dependency to 7.1.2
+for GHSA-ghv9-86vm-4v8m. Its manifest and dependency-lock digests are registered
+as a new exact identity; the upstream runner, requirement set and adapter code
+bytes are unchanged. Historical 1.0.1/1.0.2 evidence retains its original identity
+and cannot be relabeled as 1.0.3 evidence.
+
+The current revision retains the 1.0.1 fix that explicitly passes `pin.requirementSet.revision` as
 the upstream runner's protocol-version argument for every scenario. Scenario
 introduction dates are not execution-version selectors. Earlier adapter
 revision 1.0.0 inferred the version and could run older scenarios as 2025-11-25 while

@@ -1,6 +1,6 @@
 {
   "id": "mcpval.pinned-http-conformance",
-  "revision": "1.0.2",
+  "revision": "1.0.3",
   "execution": "adapted",
   "blockedEvidenceContract": {
     "notStarted": "scenario invocation was not admitted; no scenario checks permitted",

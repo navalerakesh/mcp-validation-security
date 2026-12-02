@@ -396,7 +396,8 @@ public sealed class ValidateCommandTests : IDisposable
             _sessionRoots.Add(baselineRoot);
             baselineFile = new FileInfo(Path.Combine(baselineRoot, "baseline.json"));
             var baseline = new ValidationResult { OverallStatus = ValidationStatus.Passed };
-            baseline.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(baseline, AssuranceProfileCatalog.Inventory);
+            baseline.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(baseline,
+                new AssuranceProfileManifest { ProfileId = "inventory", Revision = "2026-11-05.1" });
             await File.WriteAllTextAsync(baselineFile.FullName, JsonSerializer.Serialize(baseline, ArtifactJsonOptions.Create()));
         }
 

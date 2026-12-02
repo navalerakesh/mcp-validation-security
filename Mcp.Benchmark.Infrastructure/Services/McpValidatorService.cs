@@ -103,7 +103,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         ArgumentNullException.ThrowIfNull(request);
         var configuration = request.CreateConfiguration();
         cancellationToken.ThrowIfCancellationRequested();
-        var globalTimeout = configuration.TestExecution?.GlobalTimeoutMinutes ?? new TestExecutionConfig().GlobalTimeoutMinutes;
+        var testExecution = configuration.TestExecution ?? new TestExecutionConfig();
+        var globalTimeout = testExecution.GlobalTimeoutMinutes;
         if (globalTimeout <= 0 || globalTimeout > ExecutionPolicyDefaults.MaximumTimeoutSeconds / 60)
             throw new ValidationSessionException("GlobalTimeoutMinutes must be a positive, supported total-run deadline.", ValidationStatus.Failed);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(globalTimeout), _timeProvider);
@@ -140,6 +141,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             identityBaselinePack = new ControlledIdentityScenarioPack(assessment, request.IdentityControls.Admission);
         }
         ConfigureTransportPolicy(configuration.Server, configuration.Execution, force: true);
+        if (!string.Equals(configuration.Server.Transport, "stdio", StringComparison.OrdinalIgnoreCase))
+            _httpClient.ConfigureHttpDiscoveryRetries(testExecution.RetryAttempts, testExecution.RetryDelayMs);
         var safeTarget = configuration.Server.CloneWithoutSecrets().Endpoint ?? "Unknown";
         _logger.LogInformation("Starting comprehensive validation for target: {Target}", safeTarget);
         _telemetryService.TrackEvent("ValidationStarted", new Dictionary<string, string> { { "Target", safeTarget } });
@@ -156,6 +159,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         result.ValidationId = request.RequestId;
         result.Run.TargetIdentitySha256 = request.TargetIdentitySha256;
         result.Run.ExecutionMode = configuration.Execution?.Mode ?? ExecutionMode.Safe;
+        result.Run.AssessmentScopeSha256 = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
         var categoryEvidenceProjected = false;
         var scenarioEvidenceProjected = false;
         IReadOnlyList<ScenarioPackExecutionPlan> scenarioPlans = [];
@@ -373,6 +377,11 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                     _logger.LogError("Scenario planning failed with {ExceptionType}", planningException.GetType().Name);
                 }
             }
+            if (AssuranceProfileCatalog.Resolve(configuration.Assurance.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId)
+                result.Run.NativeScopeInventory = scenarioPlans.Where(plan => plan.Descriptor.ExtensionId == null)
+                    .SelectMany(plan => plan.Pending.Where(scenario =>
+                        (scenario.Descriptor.Lane ?? plan.Descriptor.Lane ?? EvaluationLane.Baseline) == EvaluationLane.Baseline))
+                    .Select(scenario => new NativeScopeIdentity(scenario.Descriptor.LayerKey, scenario.Descriptor.Key.Value)).ToArray();
             if (planningFailed) throw new InvalidOperationException("Scenario planning did not complete.");
 
             configuration.Validation ??= new ValidationConfig();
@@ -463,7 +472,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                 }
             }
 
-            if (IsErrorHandlingEnabled(categories.ErrorHandling))
+            if (ValidationCategoryCoverageCatalog.IsErrorHandlingEnabled(categories.ErrorHandling))
             {
                 try
                 {
@@ -491,7 +500,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
 
             // Performance testing runs after functional validation so load generation
             // cannot cause false negatives in protocol, auth, or capability checks.
-            if (categories.PerformanceTesting.TestConcurrentRequests)
+            if (categories.PerformanceTesting.HasCatalogWork)
             {
                 try
                 {
@@ -803,13 +812,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
     {
         result.Evidence.Coverage.Clear();
 
-        AddCoverage(result.Evidence.Coverage, "protocol-core", "json-rpc", categories.ProtocolCompliance.TestJsonRpcCompliance, result.ProtocolCompliance, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "tool-surface", "tools/list", categories.ToolTesting.TestToolDiscovery, result.ToolValidation, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "resource-surface", "resources/list", categories.ResourceTesting.TestResourceDiscovery, result.ResourceTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "prompt-surface", "prompts/list", categories.PromptTesting.TestPromptDiscovery, result.PromptTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "security-boundaries", "security-assessment", categories.SecurityTesting.TestInputValidation, result.SecurityTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "performance", "load-testing", categories.PerformanceTesting.TestConcurrentRequests, result.PerformanceTesting, terminalStatus);
-        AddCoverage(result.Evidence.Coverage, "error-handling", "error-handling", IsErrorHandlingEnabled(categories.ErrorHandling), result.ErrorHandling, terminalStatus);
+        foreach (var category in ValidationCategoryCoverageCatalog.Get(categories, result))
+            AddCoverage(result.Evidence.Coverage, category.LayerId, category.Scope, category.Enabled, category.Result, terminalStatus);
     }
 
     private static void AddCoverage(
@@ -1097,16 +1101,6 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         ICollection<ValidationObservation> target,
         IEnumerable<ValidationObservation> observations) =>
         ValidationObservationMerger.AddDistinct(target, observations);
-
-    private static bool IsErrorHandlingEnabled(ErrorHandlingConfig config)
-    {
-        return config.TestInvalidMethods ||
-            config.TestMalformedJson ||
-            config.TestConnectionInterruption ||
-            config.TestTimeoutHandling ||
-            config.TestGracefulDegradation ||
-            config.CustomErrorScenarios.Count > 0;
-    }
 
     /// <summary>
     /// Performs a quick health check on the MCP server to verify basic connectivity.
@@ -1513,14 +1507,9 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         // Aggregate tool validation results
         if (result.ToolValidation != null)
         {
-            totalTests += result.ToolValidation.ToolsDiscovered;
-            passedTests += result.ToolValidation.ToolsTestPassed;
-            failedTests += result.ToolValidation.ToolsTestFailed;
             var discoveredTools = result.ToolValidation.DiscoveredToolNames.ToHashSet(StringComparer.Ordinal);
             var recordedTools = result.ToolValidation.ToolResults.Where(tool => discoveredTools.Contains(tool.ToolName)).ToArray();
-            skippedTests += recordedTools.Count(tool => tool.Status == TestStatus.Skipped);
-            authRequiredTests += recordedTools.Count(tool => tool.Status == TestStatus.AuthRequired);
-            inconclusiveTests += recordedTools.Count(tool => tool.Status == TestStatus.Inconclusive);
+            AddCatalogOutcomes(result.ToolValidation.ToolsDiscovered, recordedTools.Select(tool => tool.Status), result.ToolValidation.Status);
         }
 
         if (result.ResourceTesting is { } resources)

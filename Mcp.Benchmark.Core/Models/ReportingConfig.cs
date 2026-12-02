@@ -198,8 +198,10 @@ public enum LogLevel
 /// </summary>
 public class TestExecutionConfig
 {
+    public const int DefaultTestTimeoutMilliseconds = 120000;
+
     /// <summary>
-    /// Gets or sets whether to continue testing after encountering failures.
+    /// Legacy control; only true is supported. Fail-fast execution is not implemented.
     /// </summary>
     public bool ContinueOnFailure { get; set; } = true;
 
@@ -215,9 +217,9 @@ public class TestExecutionConfig
     public int MaxParallelThreads { get; set; } = 10;
 
     /// <summary>
-    /// Gets or sets the default timeout for individual tests in milliseconds.
+    /// Legacy timeout mirror. Configure Server.TimeoutMs or Execution.TimeoutSeconds instead.
     /// </summary>
-    public int DefaultTestTimeoutMs { get; set; } = 120000;
+    public int DefaultTestTimeoutMs { get; set; } = DefaultTestTimeoutMilliseconds;
 
     /// <summary>
     /// Gets or sets the total active validation deadline in minutes.
@@ -226,47 +228,69 @@ public class TestExecutionConfig
     public int GlobalTimeoutMinutes { get; set; } = 60;
 
     /// <summary>
-    /// Gets or sets the number of retry attempts for flaky tests.
+    /// Gets or sets retries after the first transient HTTP discovery failure (0-10).
+    /// Effectful requests, initialization and STDIO exchanges are never automatically replayed.
     /// </summary>
     public int RetryAttempts { get; set; } = 3;
 
     /// <summary>
-    /// Gets or sets the delay between retry attempts in milliseconds.
+    /// Gets or sets initial HTTP discovery backoff in milliseconds (0-60000).
+    /// Backoff doubles up to eight times this value, capped at 60000 ms; Retry-After takes precedence.
     /// </summary>
     public int RetryDelayMs { get; set; } = 1000;
 
     /// <summary>
-    /// Gets or sets whether to randomize test execution order.
+    /// Legacy control; only false is supported. Runs preserve deterministic execution order.
     /// </summary>
     public bool RandomizeExecutionOrder { get; set; } = false;
 
     /// <summary>
-    /// Gets or sets specific test categories to include (empty means all).
+    /// Legacy control; only an empty list is supported. Use validation category flags.
     /// </summary>
     public List<string> IncludeCategories { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets specific test categories to exclude.
+    /// Legacy control; only an empty list is supported. Use validation category flags.
     /// </summary>
     public List<string> ExcludeCategories { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets custom test filters using tag expressions.
+    /// Legacy control; only an empty list is supported. Use exact operation selections.
     /// </summary>
     public List<string> CustomFilters { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets whether to enable real-time progress reporting.
+    /// Legacy control; only true is supported. Use the CLI structured output mode for automation.
     /// </summary>
     public bool EnableProgressReporting { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets whether to capture screenshots/snapshots for UI-related tests.
+    /// Legacy control; only false is supported. Native validation does not execute target UIs.
     /// </summary>
     public bool CaptureSnapshots { get; set; } = false;
 
     /// <summary>
-    /// Gets or sets environment variables to set during test execution.
+    /// Legacy control; only an empty dictionary is supported. Use explicitly admitted Server.Environment settings.
     /// </summary>
     public Dictionary<string, string> EnvironmentVariables { get; set; } = new();
+
+    public void ValidateSupportedSettings(int serverTimeoutMs, int? executionTimeoutSeconds)
+    {
+        var unsupported = !ContinueOnFailure ? nameof(ContinueOnFailure)
+            : RandomizeExecutionOrder ? nameof(RandomizeExecutionOrder)
+            : IncludeCategories is { Count: > 0 } ? nameof(IncludeCategories)
+            : ExcludeCategories is { Count: > 0 } ? nameof(ExcludeCategories)
+            : CustomFilters is { Count: > 0 } ? nameof(CustomFilters)
+            : !EnableProgressReporting ? nameof(EnableProgressReporting)
+            : CaptureSnapshots ? nameof(CaptureSnapshots)
+            : EnvironmentVariables is { Count: > 0 } ? nameof(EnvironmentVariables)
+            : null;
+        if (unsupported != null)
+            throw new NotSupportedException($"TestExecution.{unsupported} is not implemented and cannot silently change execution scope. Use supported validation category flags, exact operation selections, Server.Environment, or CLI output options.");
+        if (DefaultTestTimeoutMs != DefaultTestTimeoutMilliseconds &&
+            DefaultTestTimeoutMs != serverTimeoutMs &&
+            DefaultTestTimeoutMs != Math.Max(1000, serverTimeoutMs) &&
+            (!executionTimeoutSeconds.HasValue || DefaultTestTimeoutMs != Math.Max(1000L, (long)executionTimeoutSeconds.Value * 1000)))
+            throw new NotSupportedException("TestExecution.DefaultTestTimeoutMs is a legacy timeout mirror, not an independent timeout. Configure Server.TimeoutMs or Execution.TimeoutSeconds.");
+    }
 }

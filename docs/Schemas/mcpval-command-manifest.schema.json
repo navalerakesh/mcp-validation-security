@@ -5,7 +5,19 @@
   "required": ["documentType", "documentSchemaVersion", "precedence", "validation", "rootOptions", "commands"],
   "properties": {
     "documentType": { "const": "mcpval.command-manifest" },
-    "documentSchemaVersion": { "const": "1.0.0" },
+    "documentSchemaVersion": { "enum": ["1.0.0", "1.1.0"] },
+    "assuranceProfiles": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["profileId", "revision", "minimumExecutionMode"],
+        "properties": {
+          "profileId": { "type": "string", "minLength": 1 },
+          "revision": { "type": "string", "minLength": 1 },
+          "minimumExecutionMode": { "enum": ["safe", "standard", "elevated"] }
+        },
+        "additionalProperties": false
+      }
+    },
     "precedence": { "type": "string" },
     "validation": { "type": "string" },
     "rootOptions": { "type": "array", "items": { "$ref": "#/properties/commands/items/properties/options/items" } },

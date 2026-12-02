@@ -238,6 +238,11 @@ internal class Program
                     documentType = ArtifactContracts.CommandManifestDocumentType, documentSchemaVersion = ArtifactContracts.CommandManifestSchemaVersion,
                     precedence = "Explicit CLI input overrides configuration/profile/default values; invocation governance can further restrict authority.",
                     validation = "The execution command parser and configuration admission remain authoritative.",
+                    assuranceProfiles = AssuranceProfileCatalog.Profiles.Select(profile => new
+                    {
+                        profileId = profile.ProfileId, revision = profile.Revision,
+                        minimumExecutionMode = profile.MinimumExecutionMode.ToString().ToLowerInvariant()
+                    }).ToArray(),
                     rootOptions = root.Options.Select(option => DescribeOption(option, root.Parse([]))).ToArray(),
                     commands
                 }, new JsonSerializerOptions { WriteIndented = true }));
@@ -676,10 +681,10 @@ internal class Program
 
         var assuranceProfileOption = new Option<string?>("--assurance")
         {
-            Description = "Assurance profile (comprehensive by default, inventory, ci, provider)",
+            Description = "Assurance profile (comprehensive by default, inventory, ci, provider, native). Native is versioned selected-scope diagnostics, requires explicit Standard admission, and does not issue certificates.",
             DefaultValueFactory = _ => null
         };
-        assuranceProfileOption.AcceptOnlyFromAmong("comprehensive", "inventory", "ci", "provider");
+        assuranceProfileOption.AcceptOnlyFromAmong(AssuranceProfileCatalog.Profiles.Select(profile => profile.ProfileId).ToArray());
 
         var baselineOption = new Option<FileInfo?>("--baseline")
         {

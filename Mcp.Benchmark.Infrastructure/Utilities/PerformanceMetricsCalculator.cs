@@ -39,16 +39,7 @@ public static class PerformanceMetricsCalculator
         double? toolCallLatencyMs = null,
         string? toolName = null)
     {
-        var findings = new List<string>();
-
-        if (avgResponseTimeMs > 2000)
-            findings.Add($"Average response time ({avgResponseTimeMs:F0}ms) exceeds 2000ms threshold");
-
-        if (errorRate > 5.0)
-            findings.Add($"Error rate: {errorRate:F1}% (above 5% threshold)");
-
-        if (p99ResponseTimeMs > 5000)
-            findings.Add($"P99 latency ({p99ResponseTimeMs:F0}ms) exceeds 5000ms — tail latency concern");
+        var findings = AssessLoadMetrics(avgResponseTimeMs, errorRate, p99ResponseTimeMs, 2000).Bottlenecks;
 
         if (toolCallLatencyMs.HasValue && toolName != null && toolCallLatencyMs > 5000)
         {
@@ -56,5 +47,21 @@ public static class PerformanceMetricsCalculator
         }
 
         return findings;
+    }
+
+    internal static (bool? ResponseTimeTargetMet, string? ResponseTimeBreach, List<string> Bottlenecks) AssessLoadMetrics(
+        double averageMs, double errorRate, double p99Ms, int? responseTimeThresholdMs)
+    {
+        bool? met = responseTimeThresholdMs.HasValue ? averageMs <= responseTimeThresholdMs.Value : null;
+        var breach = met == false
+            ? FormattableString.Invariant($"Average response time ({averageMs:G}ms) exceeds {responseTimeThresholdMs}ms threshold")
+            : null;
+        var findings = new List<string>();
+        if (breach != null) findings.Add(breach);
+        if (errorRate > 5.0)
+            findings.Add($"Error rate: {errorRate:F1}% (above 5% threshold)");
+        if (responseTimeThresholdMs.HasValue && p99Ms > 5000)
+            findings.Add($"P99 latency ({p99Ms:F0}ms) exceeds 5000ms — tail latency concern");
+        return (met, breach, findings);
     }
 }

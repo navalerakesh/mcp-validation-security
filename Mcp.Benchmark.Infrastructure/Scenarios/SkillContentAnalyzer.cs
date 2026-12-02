@@ -26,8 +26,16 @@ internal static class SkillContentAnalyzer
         string rawJson)
     {
         var findings = new List<ValidationFinding>();
-        if (!TryReadContent(entry.Uri, rawJson, findings, out var bytes, out var mimeType))
+        byte[] bytes;
+        string? mimeType;
+        try
         {
+            if (!TryReadContent(entry.Uri, rawJson, findings, out bytes, out mimeType, out var bounded))
+                return new SkillContentAnalysis(entry.Uri, null, findings, !bounded);
+        }
+        catch (JsonException)
+        {
+            findings.Add(InvalidContent(entry.Uri, "resources/read returned malformed JSON; no content bytes could be verified."));
             return new SkillContentAnalysis(entry.Uri, null, findings);
         }
 
@@ -47,7 +55,7 @@ internal static class SkillContentAnalyzer
         if (!string.Equals(mimeType, "text/markdown", StringComparison.OrdinalIgnoreCase))
         {
             findings.Add(Finding(
-                ValidationFindingRuleIds.SkillsContentIntegrityMismatch,
+                ValidationFindingRuleIds.SkillsContentReadInvalid,
                 entry.Uri,
                 ValidationFindingSeverity.Medium,
                 ValidationRuleSource.Guideline,
@@ -56,14 +64,16 @@ internal static class SkillContentAnalyzer
         }
 
         var text = Encoding.UTF8.GetString(bytes);
-        if (!TryParseFrontmatter(text, out var parsedFrontmatter, out var body))
+        if (!TryParseFrontmatter(text, out var parsedFrontmatter, out var body, out var frontmatterBounded))
         {
+            if (frontmatterBounded)
+                return new SkillContentAnalysis(entry.Uri, digest, findings, false);
             findings.Add(Finding(
                 ValidationFindingRuleIds.SkillsFrontmatterMismatch,
                 entry.Uri,
                 ValidationFindingSeverity.High,
                 ValidationRuleSource.Spec,
-                "SKILL.md frontmatter is missing, malformed, or exceeds parser bounds.",
+                "SKILL.md frontmatter is missing or malformed.",
                 "Return bounded YAML frontmatter matching the catalog entry exactly."));
         }
         else
@@ -91,17 +101,21 @@ internal static class SkillContentAnalyzer
         string rawJson,
         ICollection<ValidationFinding> findings,
         out byte[] bytes,
-        out string? mimeType)
+        out string? mimeType,
+        out bool bounded)
     {
         bytes = [];
         mimeType = null;
+        bounded = false;
         using var document = JsonDocument.Parse(rawJson, new JsonDocumentOptions
         {
             MaxDepth = 64,
+            AllowDuplicateProperties = false,
             CommentHandling = JsonCommentHandling.Disallow,
             AllowTrailingCommas = false
         });
-        if (!document.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object ||
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object ||
             !result.TryGetProperty("contents", out var contents) || contents.ValueKind != JsonValueKind.Array ||
             contents.GetArrayLength() != 1 || contents[0].ValueKind != JsonValueKind.Object)
         {
@@ -127,6 +141,12 @@ internal static class SkillContentAnalyzer
             return false;
         }
 
+        if (hasText && Encoding.UTF8.GetByteCount(text.GetString()!) > MaximumSkillDocumentBytes ||
+            hasBlob && blob.GetString()!.Length > ((MaximumSkillDocumentBytes + 2) / 3) * 4)
+        {
+            bounded = true;
+            return false;
+        }
         try
         {
             bytes = hasText ? Encoding.UTF8.GetBytes(text.GetString()!) : Convert.FromBase64String(blob.GetString()!);
@@ -138,7 +158,7 @@ internal static class SkillContentAnalyzer
         }
         if (bytes.Length > MaximumSkillDocumentBytes)
         {
-            findings.Add(InvalidContent(requestedUri, "SKILL.md exceeds the bounded 1 MiB content-analysis limit."));
+            bounded = true;
             return false;
         }
         return true;
@@ -147,10 +167,12 @@ internal static class SkillContentAnalyzer
     private static bool TryParseFrontmatter(
         string text,
         out JsonElement frontmatter,
-        out string body)
+        out string body,
+        out bool bounded)
     {
         frontmatter = default;
         body = string.Empty;
+        bounded = false;
         using var reader = new StringReader(text);
         if (!string.Equals(reader.ReadLine(), "---", StringComparison.Ordinal))
         {
@@ -164,6 +186,7 @@ internal static class SkillContentAnalyzer
             yaml.AppendLine(line);
             if (Encoding.UTF8.GetByteCount(yaml.ToString()) > MaximumFrontmatterBytes)
             {
+                bounded = true;
                 return false;
             }
         }
@@ -177,6 +200,7 @@ internal static class SkillContentAnalyzer
         {
             if (!IsYamlWithinBounds(yaml.ToString()))
             {
+                bounded = true;
                 return false;
             }
             var deserializer = new DeserializerBuilder().Build();
@@ -285,7 +309,7 @@ internal static class SkillContentAnalyzer
     }
 
     private static ValidationFinding InvalidContent(string component, string summary) => Finding(
-        ValidationFindingRuleIds.SkillsContentIntegrityMismatch,
+        ValidationFindingRuleIds.SkillsContentReadInvalid,
         component,
         ValidationFindingSeverity.High,
         ValidationRuleSource.Spec,
@@ -315,4 +339,5 @@ internal static class SkillContentAnalyzer
 internal sealed record SkillContentAnalysis(
     string SkillUri,
     string? ContentSha256,
-    IReadOnlyList<ValidationFinding> Findings);
+    IReadOnlyList<ValidationFinding> Findings,
+    bool AnalysisComplete = true);

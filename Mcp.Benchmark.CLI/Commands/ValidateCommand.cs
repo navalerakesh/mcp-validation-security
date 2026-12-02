@@ -445,6 +445,8 @@ public class ValidateCommand
             transportExecutionPolicy.AllowedHosts = executionPlan.AllowedHosts.ToList();
             transportExecutionPolicy.AllowedOrigins = executionPlan.AllowedOrigins.ToList();
             _httpClient.ConfigureExecutionPolicy(transportExecutionPolicy);
+            if (!string.Equals(configuration.Server.Transport, "stdio", StringComparison.OrdinalIgnoreCase))
+                _httpClient.ConfigureHttpDiscoveryRetries(configuration.TestExecution.RetryAttempts, configuration.TestExecution.RetryDelayMs);
             configuration.Server.ProtocolVersion = executionPlan.ResolvedSchemaVersion;
 
             await _httpClient.StartSessionAsync(configuration.Server.Endpoint!, configuration.Server.Environment, cts.Token);
@@ -530,6 +532,8 @@ public class ValidateCommand
                     InvalidWaiverCount = suppressionAssessment.InvalidSuppressions.Count
                 });
 
+            result.Run.TargetIdentitySha256 = executionPlan.TargetDigest;
+            result.Run.AssessmentScopeSha256 = ValidationComparisonIdentity.ComputeScopeDigest(configuration);
             if (baselineResult != null)
             {
                 result.BaselineComparison = ValidationBaselineEvaluator.Compare(
@@ -538,7 +542,6 @@ public class ValidateCommand
             }
             result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, configuration.Policy);
 
-            result.Run.TargetIdentitySha256 = executionPlan.TargetDigest;
             result.Run.ExecutionPlanSha256 = providerExecutionPlanDigest;
             result.Run.ExecutionMode = configuration.Execution.Mode;
             result.Run.PlannedChecks = executionPlan.PlannedChecks.ToArray();
@@ -1113,6 +1116,13 @@ public class ValidateCommand
         }
 
         var assessments = assurance.Assessments;
+        if (assessments.NativeAssessment is { } native)
+        {
+            _consoleOutput.WriteWarning($"Native {native.Status} ({native.Name} / {native.Revision}): {native.Reason}");
+            _consoleOutput.WriteWarning(NativeAssessment.ScopeLimitation);
+            foreach (var scope in native.MissingScopes.Concat(native.ExcludedScopes))
+                _consoleOutput.WriteWarning($"Native {scope.Outcome}: {scope.LayerId}/{scope.Scope}: {scope.Reason}");
+        }
         var summary = $"Assurance {assurance.Profile.ProfileId.ToUpperInvariant()}: " +
             $"core={assessments.CoreConformance.Status}, " +
             $"security={assessments.SecurityAssurance.Status}, " +
@@ -1520,6 +1530,8 @@ public class ValidateCommand
             validatorVersion = result.Producer.Version,
             serverEndpoint = result.ServerConfig.Endpoint,
             assuranceProfile = result.Assurance.Profile.ProfileId,
+            nativeAssessmentStatus = result.Assurance.Assessments.NativeAssessment?.Status,
+            nativeAssessmentRevision = result.Assurance.Assessments.NativeAssessment?.Revision,
             certificateEligibility = result.Assurance.CertificateEligibility.Status,
             coreConformance = result.Assurance.Assessments.CoreConformance.Status,
             securityAssurance = result.Assurance.Assessments.SecurityAssurance.Status,

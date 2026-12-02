@@ -14,6 +14,16 @@ namespace Mcp.Benchmark.Core.Services;
 public static class ValidationReliability
 {
     public const int DefaultRpcMaxAttempts = 4;
+    public const int MaximumConfiguredRetries = 10;
+    public const int MaximumRetryDelayMs = 60000;
+
+    public static void ValidateRetrySettings(int retryAttempts, int retryDelayMs)
+    {
+        if (retryAttempts is < 0 or > MaximumConfiguredRetries)
+            throw new ArgumentOutOfRangeException(nameof(retryAttempts), $"HTTP discovery retries must be between 0 and {MaximumConfiguredRetries}.");
+        if (retryDelayMs is < 0 or > MaximumRetryDelayMs)
+            throw new ArgumentOutOfRangeException(nameof(retryDelayMs), $"Initial HTTP discovery retry delay must be between 0 and {MaximumRetryDelayMs} milliseconds.");
+    }
     public const int DefaultPerformanceCalibrationAttempts = 3;
 
     public static bool CanAutomaticallyRetryRpcMethod(string? method) => IsDiscoveryRpcMethod(method);
@@ -203,7 +213,7 @@ public static class ValidationReliability
         return false;
     }
 
-    public static TimeSpan GetRetryDelay(int attemptNumber, IReadOnlyDictionary<string, string>? headers = null)
+    public static TimeSpan GetRetryDelay(int attemptNumber, IReadOnlyDictionary<string, string>? headers = null, int initialDelayMs = 1000)
     {
         if (attemptNumber < 1)
         {
@@ -235,8 +245,8 @@ public static class ValidationReliability
             }
         }
 
-        var exponentialSeconds = Math.Min(8, Math.Pow(2, attemptNumber - 1));
-        return TimeSpan.FromSeconds(exponentialSeconds);
+        var multiplier = Math.Min(8, Math.Pow(2, attemptNumber - 1));
+        return TimeSpan.FromMilliseconds(Math.Min(MaximumRetryDelayMs, initialDelayMs * multiplier));
     }
 
     public static bool ShouldRetryPerformanceCalibration(

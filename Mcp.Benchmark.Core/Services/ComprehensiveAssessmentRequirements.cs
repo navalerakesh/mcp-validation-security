@@ -10,8 +10,12 @@ public static class ComprehensiveAssessmentRequirements
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
-        try { configuration.Validation?.Categories?.PerformanceTesting?.ValidateSupportedWorkload(); }
-        catch (NotSupportedException exception) { errors.Add(exception.Message); }
+        errors.AddRange(configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? []);
+        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId &&
+            (!planningOnly || describeExecutionRequirements) &&
+            (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
+             configuration.Execution.Mode < AssuranceProfileCatalog.Native.MinimumExecutionMode))
+            errors.Add("Native assessment requires explicit standard or elevated execution admission. No execution permission is granted by selecting this profile.");
         if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId ||
             (planningOnly && !describeExecutionRequirements)) return errors;
         if (configuration.Execution?.DryRun == true && !planningOnly)
@@ -34,8 +38,6 @@ public static class ComprehensiveAssessmentRequirements
                     errors.Add($"Comprehensive assessment requires category {categoryProperty.Name}.");
                     continue;
                 }
-                if (category is PerformanceTestingConfig { TestMemoryUsage: true })
-                    errors.Add("Target-memory assessment requires an operator-owned observer; this build has no target-memory observer admission contract.");
                 if (category is ToolTestingConfig tools)
                 {
                     try { ToolScenarioInputs.CaptureScenarios(tools); }

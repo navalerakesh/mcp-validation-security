@@ -21,6 +21,63 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Unreleased assurance-result `3.9.0` includes optional
+`assurance.assessments.nativeAssessment` and `run.nativeScopeInventory`.
+Native contract `mcpval.native-selected-scope` / `1.0.0` records required,
+observed, missing and excluded scopes with exact evidence references.
+Absence is not a successful native assessment. The `native` profile is
+non-issuing and never changes the meaning of full official core conformance.
+Command manifest `1.1.0` adds typed assurance-profile capabilities. Audit `2.7.0`
+and client-profile summary `2.2.0` add optional native status/revision; model
+advisory schema `2.2.0` permits the new profile without promoting advisory output.
+
+Previously inert non-default `TestExecution` controls now fail before target
+execution instead of silently ignoring operator intent: fail-fast mode,
+randomization, include/exclude category lists, custom filters, progress
+suppression, UI snapshots and the legacy environment dictionary. Use typed
+category flags, exact operation selections, CLI output options and the supported
+`server.Environment` boundary. The legacy timeout field is only a mirror of
+declared server/execution timeout settings, not an independent deadline.
+Private legacy environment values are removed from saved configuration/results.
+
+The `3.9.0` repair also records optional producer-owned `requirement` and
+`requirementRevision` on protocol violations and structured findings, plus
+`observedOutcome` on findings. Assurance requirement level `unspecified` means
+the recorded producer evidence does not establish a normative level. Severity
+and enforcement policy cannot manufacture MUST/SHOULD, an observed violation
+or positive evidence. Historical absent attribution stays unestablished.
+Policy/rule revision `2026-12-01.2` identifies this change. See the
+[source review and attribution limits](Design/V2AssuranceArchitecture.md).
+
+Assurance profile and rule catalog revision `2026-12-01.1` identify the exact
+claim/evidence identity and observation-preserving reduction contract. New
+identities use versioned digests of exact components, not lowercased or lossy
+punctuation-normalized names. Outcome changes do not change obligation identity.
+Duplicate observations retain their evidence references and explicit conflict
+metadata rather than silently selecting the first result. Exact component
+suppression matching is case-sensitive. Reconciliation retains every matching
+native failure reference; no previous artifact is rewritten to these semantics.
+
+Apps/Skills pack revision `2026-12-01.1` distinguishes unavailable reads,
+authentication, local admission, client-input requests and parser limits from
+observed content violations. Digest mismatch requires obtained content bytes.
+Parser limits retain incomplete evidence rather than declaring a specification
+failure. Actual malformed responses remain separately identified content errors.
+
+Assurance-result `3.9.0` adds the optional run `assessmentScopeSha256` and baseline
+`notObservedClaimIds`, `isComparable` and `incompatibilityReason`. New comparisons require recorded matching target, protocol
+and material assessment scope identities. Historical results without that scope
+identity remain renderable but cannot establish a comparable regression baseline.
+An incompatible comparison explicitly blocks policy instead of aborting artifact
+publication; its default counters/statuses are not comparative evidence.
+Changing credentials, report destination or planning-only state does not change
+the material scope digest; effective category settings, explicit inputs,
+extensions, calibration profile and effective collection limits/retries do.
+Digests do not expose the original inputs. Profile/revision mismatches are also
+recorded as incompatible without discarding newly collected partial artifacts.
+Disappeared non-success claims remain unobserved, not resolved; only explicit
+successful/inapplicable current observations can close their prior IDs.
+
 Audit manifest `2.6.0` adds optional `conformanceCollection.feasibility`, bound to the embedded adapter manifest hash. `canCompleteRequiredCollection: false` means a known required structural blocker; null means completion has not been established, not that it is possible or successful. Planning never contacts the target or proves credentials, runtime or fixtures. Historical absent feasibility remains unknown. Comprehensive/provider collection with known required blockers now fails before package setup; explicitly selected inventory/CI diagnostics can retain partial evidence without changing their assessment rules.
 
 The same revision adds optional `preparationErrors` to dry-run plans/audits. These describe known execution prerequisites using the existing comprehensive admission checks. A valid plan and exit zero mean planning succeeded, not that the selected assessment can execute or pass. Missing historical preparation data remains unknown; an empty list does not establish live credential, fixture or observer availability.

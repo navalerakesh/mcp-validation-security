@@ -177,8 +177,12 @@ public static class ValidationFormatter
         };
 
         FormatterUtils.WriteWithColor("Certificate: ", ConsoleColor.Gray, useColors);
-        FormatterUtils.WriteLineWithColor(assurance.CertificateEligibility.Status.ToString().ToUpperInvariant(), certificateColor, useColors);
+        FormatterUtils.WriteLineWithColor(assurance.Profile.CertificateEligible
+            ? assurance.CertificateEligibility.Status.ToString().ToUpperInvariant() : "NOT ISSUED BY THIS PROFILE",
+            assurance.Profile.CertificateEligible ? certificateColor : ConsoleColor.Gray, useColors);
         WriteKeyValue("Profile", assurance.Profile.ProfileId, useColors);
+        if (assurance.Assessments.NativeAssessment is { } native)
+            WriteKeyValue("Native", $"{native.Status} ({native.Revision}); selected-scope diagnostics, not official conformance", useColors);
         WriteKeyValue("Core", assurance.Assessments.CoreConformance.Status.ToString(), useColors);
         WriteKeyValue("Security", assurance.Assessments.SecurityAssurance.Status.ToString(), useColors);
         WriteKeyValue("Operations", assurance.Assessments.OperationalReadiness.Status.ToString(), useColors);

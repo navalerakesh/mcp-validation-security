@@ -6,6 +6,7 @@ using Mcp.Compliance.Spec;
 using Mcp.Benchmark.Infrastructure.Registries;
 using Mcp.Benchmark.Infrastructure.Services;
 using Mcp.Benchmark.Infrastructure.Validators;
+using Mcp.Benchmark.Infrastructure.Rules.Protocol;
 using Mcp.Benchmark.Infrastructure.Services.Reporting;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,57 @@ namespace Mcp.Benchmark.Tests.Unit;
 
 public class ProtocolComplianceValidatorUnitTests : IDisposable
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyProbes_ShouldAttributeTheActualRequirementRatherThanSeverity(bool contentType)
+    {
+        if (contentType)
+            _mcpHttpClientMock.Setup(client => client.SendAsync(It.IsAny<string>(), It.IsAny<HttpContent>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        else
+            _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(),
+                    It.Is<string>(raw => raw.Contains("\"JsonRpc\"", StringComparison.Ordinal)),
+                    It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .ReturnsAsync(CreateSuccessResponse("""{"jsonrpc":"2.0","id":1,"result":{}}"""));
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
+        if (contentType)
+        {
+            result.Violations.Should().NotContain(violation => violation.CheckId == ValidationConstants.CheckIds.HttpContentType);
+            result.Findings.Should().ContainSingle(finding =>
+                finding.RuleId == BuiltInProtocolRuleMatrix.RuleIds.HttpRequestContentType &&
+                finding.Source == ValidationRuleSource.Guideline && finding.Requirement == null);
+        }
+        else
+        {
+            var violation = result.Violations.Should().ContainSingle(violation =>
+                violation.CheckId == BuiltInProtocolRuleMatrix.RuleIds.JsonRpcCaseSensitive).Subject;
+            violation.Requirement.Should().Be(ProtocolRuleRequirement.Must);
+            violation.RequirementRevision.Should().Be("2013-01-04");
+            violation.Description.Should().Contain("required jsonrpc member");
+            AssuranceClaimProjector.Project(new ValidationResult { ProtocolCompliance = result })
+                .Should().Contain(claim => claim.Source.Revision == "2013-01-04" &&
+                    claim.RequirementLevel == AssuranceRequirementLevel.Must && claim.Outcome == AssuranceClaimOutcome.Violated);
+        }
+    }
+
+    [Fact]
+    public async Task InitializeRequiredFields_ShouldRetainSchemaAttributionAtMediumSeverity()
+    {
+        _mcpHttpClientMock.Setup(client => client.CallAsync(It.IsAny<string>(), ValidationConstants.Methods.Initialize,
+                It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateSuccessResponse("""{"jsonrpc":"2.0","id":"init","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{}}}"""));
+        var result = await CreateValidator().ValidateInitializationAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
+        result.Violations.Should().HaveCount(2).And.OnlyContain(violation =>
+            violation.Severity == ViolationSeverity.Medium && violation.Requirement == ProtocolRuleRequirement.Must &&
+            violation.RequirementRevision == "2025-11-25");
+    }
+
     [Theory]
     [InlineData("2025-11-25", ValidationConstants.Methods.Ping)]
     [InlineData("2026-07-28", ValidationConstants.Methods.ServerDiscover)]
@@ -28,6 +80,108 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
         if (method == ValidationConstants.Methods.ServerDiscover)
             _mcpHttpClientMock.Verify(client => client.CallAsync(It.IsAny<string>(), ValidationConstants.Methods.Ping,
                 It.IsAny<object?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true, 415, "", true)]
+    [InlineData(true, 406, "", true)]
+    [InlineData(true, 200, "", false)]
+    [InlineData(true, 400, "", false)]
+    [InlineData(false, 406, "", true)]
+    [InlineData(false, 400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"invalid\"},\"id\":null}", true)]
+    [InlineData(false, 200, "{\"jsonrpc\":\"2.0\",\"result\":{},\"id\":1}", false)]
+    [InlineData(false, 400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,\"message\":\"wrong\"},\"id\":1}", false)]
+    [InlineData(false, 400, "<html>rejected</html>", false)]
+    [InlineData(false, 200, "{\"error\":\"invalid\"}", false)]
+    public async Task LegacyProtocolRule_ObservedResponse_ShouldPreserveVerdict(bool contentType, int status, string body, bool expected)
+    {
+        IValidationRule<ProtocolValidationContext> rule = contentType ? new ContentTypeRule() : new CaseSensitivityRule();
+        _mcpHttpClientMock.Setup(client => client.SendAsync(It.IsAny<string>(), It.IsAny<HttpContent>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HttpResponseMessage((System.Net.HttpStatusCode)status));
+        _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+            .ReturnsAsync(new JsonRpcResponse { StatusCode = status, IsSuccess = status < 300, RawJson = body });
+
+        var result = await rule.EvaluateAsync(new ProtocolValidationContext(_mcpHttpClientMock.Object, "https://example.test/mcp"),
+            CancellationToken.None);
+
+        result.IsCompliant.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true, 401, ProbeResponseClassification.AuthenticationChallenge)]
+    [InlineData(true, 403, ProbeResponseClassification.AuthenticationChallenge)]
+    [InlineData(true, 429, ProbeResponseClassification.TransientFailure)]
+    [InlineData(true, 503, ProbeResponseClassification.TransientFailure)]
+    [InlineData(true, -1, ProbeResponseClassification.PolicyBlocked)]
+    [InlineData(true, -1, ProbeResponseClassification.Timeout)]
+    [InlineData(true, -1, ProbeResponseClassification.TransportFailure)]
+    [InlineData(false, 401, ProbeResponseClassification.AuthenticationChallenge)]
+    [InlineData(false, 403, ProbeResponseClassification.AuthenticationChallenge)]
+    [InlineData(false, 429, ProbeResponseClassification.TransientFailure)]
+    [InlineData(false, 503, ProbeResponseClassification.TransientFailure)]
+    [InlineData(false, -1, ProbeResponseClassification.PolicyBlocked)]
+    [InlineData(false, -1, ProbeResponseClassification.Timeout)]
+    [InlineData(false, -1, ProbeResponseClassification.TransportFailure)]
+    public async Task LegacyProtocolRule_Unavailable_ShouldPreserveDebt(bool contentType, int status, ProbeResponseClassification classification)
+    {
+        if (contentType)
+        {
+            var setup = _mcpHttpClientMock.Setup(client =>
+                client.SendAsync(It.IsAny<string>(), It.IsAny<HttpContent>(), It.IsAny<CancellationToken>()));
+            if (status > 0) setup.ReturnsAsync(new HttpResponseMessage((System.Net.HttpStatusCode)status));
+            else setup.ThrowsAsync(classification switch
+            {
+                ProbeResponseClassification.PolicyBlocked => new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("Owned admission denial"),
+                ProbeResponseClassification.Timeout => new TimeoutException("Owned timeout"),
+                _ => new HttpRequestException("Owned transport interruption")
+            });
+        }
+        else
+        {
+            _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(),
+                    It.Is<string>(raw => raw.Contains("\"JsonRpc\"", StringComparison.Ordinal)),
+                    It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .ReturnsAsync(new JsonRpcResponse
+                {
+                    StatusCode = status,
+                    ProbeContext = new ProbeContext { ResponseClassification = classification }
+                });
+        }
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
+
+        result.Status.Should().Be(classification == ProbeResponseClassification.AuthenticationChallenge
+            ? TestStatus.AuthRequired : TestStatus.Inconclusive);
+        result.Violations.Should().BeEmpty();
+        var ruleId = contentType ? new ContentTypeRule().Id : new CaseSensitivityRule().Id;
+        result.Findings.Should().ContainSingle(finding => finding.Component == ruleId &&
+            finding.Metadata["responseClassification"] == classification.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyProtocolRule_CallerCancellation_ShouldRemainCancelled(bool contentType)
+    {
+        using var cancellation = new CancellationTokenSource();
+        if (contentType)
+            _mcpHttpClientMock.Setup(client => client.SendAsync(It.IsAny<string>(), It.IsAny<HttpContent>(), It.IsAny<CancellationToken>()))
+                .Callback(() => cancellation.Cancel()).ThrowsAsync(new OperationCanceledException());
+        else
+            _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(),
+                    It.Is<string>(raw => raw.Contains("\"JsonRpc\"", StringComparison.Ordinal)),
+                    It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .Callback(() => cancellation.Cancel()).ThrowsAsync(new OperationCanceledException());
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" }, cancellation.Token);
+
+        result.Status.Should().Be(TestStatus.Cancelled);
+        result.Violations.Should().BeEmpty();
     }
 
     private readonly Mock<ILogger<ProtocolComplianceValidator>> _loggerMock;
@@ -598,6 +752,216 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
         result.StreamableHttpTransport!.Probes.Should().ContainSingle(probe =>
             probe.CheckId == ValidationConstants.CheckIds.ModernSubscriptionAcknowledged && probe.Passed == null);
         result.Violations.Should().NotContain(violation => violation.CheckId == ValidationConstants.CheckIds.ModernSubscriptionAcknowledged);
+    }
+
+    [Theory]
+    [InlineData(false, "complete", true)]
+    [InlineData(true, "complete", true)]
+    [InlineData(false, "invalid", false)]
+    [InlineData(true, "invalid", false)]
+    public async Task ModernResult_ShouldAssessCorrelatedJsonAndSseEqually(bool sse, string resultType, bool valid)
+    {
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "modern-matching", result = new { resultType } });
+        _mcpHttpClientMock
+            .Setup(client => client.SendHttpTransportProbeAsync(It.IsAny<HttpTransportProbeRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((HttpTransportProbeRequest request, CancellationToken _) =>
+            {
+                if (request.Body?.Contains("modern-matching", StringComparison.Ordinal) != true)
+                    return CreateDefaultTransportProbeResponse(request);
+                var framed = ": keepalive\n\n" +
+                    "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n" +
+                    "data: {\"jsonrpc\":\"2.0\",\"id\":\"unrelated\",\"result\":{\"resultType\":\"invalid\"}}\n\n" +
+                    "data: " + json.Replace(",\"result\"", ",\ndata: \"result\"", StringComparison.Ordinal) + "\n\n";
+                return new HttpTransportProbeResponse
+                {
+                    StatusCode = 200, IsSuccess = true,
+                    ContentType = sse ? "text/event-stream" : "application/json",
+                    Body = sse ? framed : json,
+                    SseEvents = sse ? SseEventStreamParser.Parse(framed).ToList() : []
+                };
+            });
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2026-07-28" });
+
+        result.StreamableHttpTransport!.Probes.Should().ContainSingle(probe =>
+            probe.CheckId == ValidationConstants.CheckIds.HttpModernResultType && probe.Passed == valid);
+    }
+
+    [Theory]
+    [InlineData("http", ProbeResponseClassification.PolicyBlocked)]
+    [InlineData("stdio", ProbeResponseClassification.PolicyBlocked)]
+    [InlineData("http", ProbeResponseClassification.Timeout)]
+    [InlineData("stdio", ProbeResponseClassification.TransportFailure)]
+    public async Task UnobservedErrorProbes_ShouldNotBecomeTargetViolations(string transport, ProbeResponseClassification classification)
+    {
+        var unavailable = new JsonRpcResponse
+        {
+            StatusCode = -1,
+            ProbeContext = new ProbeContext { ResponseClassification = classification }
+        };
+        _mcpHttpClientMock.Setup(client => client.ValidateErrorCodesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcErrorValidationResult
+            {
+                Tests =
+                [
+                    new JsonRpcErrorTest { Name = "Parse Error", ExpectedErrorCode = -32700, ActualResponse = unavailable },
+                    new JsonRpcErrorTest { Name = "Invalid Params", ExpectedErrorCode = -32602, ActualResponse = unavailable },
+                    new JsonRpcErrorTest
+                    {
+                        Name = "Observed wrong error", ExpectedErrorCode = -32601, IsValid = false,
+                        ActualResponse = CreateSuccessResponse("{\"jsonrpc\":\"2.0\",\"id\":\"error\",\"error\":{\"code\":-32600,\"message\":\"wrong\"}}")
+                    }
+                ]
+            });
+        _mcpHttpClientMock.Setup(client => client.CallAsync(It.IsAny<string>(), ValidationConstants.Methods.ServerDiscover,
+            It.IsAny<object?>(), It.IsAny<CancellationToken>())).ReturnsAsync(unavailable);
+        _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<bool>())).ReturnsAsync(unavailable);
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = transport == "http" ? "https://example.test/mcp" : "owned-server", Transport = transport, ProtocolVersion = "2026-07-28" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2026-07-28" });
+
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.MessageFormat.RequestFormatValid.Should().BeNull();
+        result.MessageFormat.ResponseFormatValid.Should().BeNull();
+        result.NotificationHandling.NotificationFormatCorrect.Should().BeNull();
+        result.Violations.Should().NotContain(violation =>
+            violation.Description.Contains("Parse Error", StringComparison.Ordinal) ||
+            violation.Description.Contains("Invalid Params", StringComparison.Ordinal) ||
+            violation.Description.Contains("format does not comply", StringComparison.Ordinal));
+        result.Violations.Should().Contain(violation => violation.Description.Contains("Observed wrong error", StringComparison.Ordinal));
+        result.Findings.Should().Contain(finding => finding.Component == "Parse Error" &&
+            finding.Metadata["responseClassification"] == classification.ToString());
+    }
+
+    [Fact]
+    public async Task LocalRawAdmission_ShouldLeaveErrorHandlingUnverifiedWithoutTargetDispatch()
+    {
+        var dispatches = 0;
+        using var http = new HttpClient(new ProtocolProbeHandler(_ =>
+        {
+            dispatches++;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }));
+        using var realClient = new Mcp.Benchmark.Infrastructure.Http.McpHttpClient(http,
+            Mock.Of<ILogger<Mcp.Benchmark.Infrastructure.Http.McpHttpClient>>(), Mock.Of<IMcpClient>());
+        var categories = new ValidationScenarios();
+        categories.ToolTesting.SpecificTools = ["owned"];
+        using var scope = ValidationInvocationScope.BeginRun(categories);
+        var parse = await realClient.SendRawJsonAsync("https://127.0.0.1/mcp", "{ invalid json }", CancellationToken.None);
+        var parameters = await realClient.SendRawJsonAsync("https://127.0.0.1/mcp",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"probe\",\"method\":\"tools/call\",\"params\":\"invalid\"}", CancellationToken.None);
+        _mcpHttpClientMock.Setup(client => client.ValidateErrorCodesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcErrorValidationResult
+            {
+                Tests =
+                [
+                    new JsonRpcErrorTest { Name = "Parse Error", ExpectedErrorCode = -32700, ActualResponse = parse },
+                    new JsonRpcErrorTest { Name = "Invalid Params", ExpectedErrorCode = -32602, ActualResponse = parameters }
+                ]
+            });
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://127.0.0.1/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2026-07-28" });
+
+        dispatches.Should().Be(0);
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.JsonRpcCompliance.ErrorHandlingEvaluated.Should().BeFalse();
+        result.JsonRpcCompliance.ErrorHandlingCompliant.Should().BeFalse();
+        result.MessageFormat.ErrorFormatValid.Should().BeNull();
+        result.MessageFormat.RequestFormatValid.Should().BeNull();
+        result.Violations.Should().NotContain(violation => violation.CheckId == ValidationConstants.CheckIds.ProtocolErrorHandling);
+        result.Findings.Count(finding => finding.Metadata.GetValueOrDefault("responseClassification") == "PolicyBlocked").Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, null)]
+    public async Task ModernSseWithoutCorrelatedResponse_ShouldDistinguishWrongIdFromIncomplete(bool incomplete, bool? expected)
+    {
+        _mcpHttpClientMock.Setup(client => client.SendHttpTransportProbeAsync(
+                It.Is<HttpTransportProbeRequest>(request => request.Body != null && request.Body.Contains("modern-matching", StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HttpTransportProbeResponse
+            {
+                StatusCode = 200, IsSuccess = true, ContentType = "text/event-stream",
+                SseEvents = [new SseEventRecord { Data = "{\"jsonrpc\":\"2.0\",\"id\":\"unrelated\",\"result\":{\"resultType\":\"complete\"}}" }],
+                ProbeContext = new ProbeContext { ResponseClassification = incomplete ? ProbeResponseClassification.NoResponse : ProbeResponseClassification.Success }
+            });
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2026-07-28" });
+
+        result.StreamableHttpTransport!.Probes.Should().ContainSingle(probe =>
+            probe.CheckId == ValidationConstants.CheckIds.HttpModernResultType && probe.Passed == expected);
+    }
+
+    [Theory]
+    [InlineData("matching", true)]
+    [InlineData("wrong", false)]
+    [InlineData("missing", false)]
+    [InlineData("json-error", false)]
+    [InlineData("auth", null)]
+    public async Task SubscriptionProbe_ShouldOfferBothMediaTypesBeforeAssessingAcknowledgment(string scenario, bool? expected)
+    {
+        var accepts = new List<string>();
+        using var http = new HttpClient(new ProtocolProbeHandler(request =>
+        {
+            var accept = string.Join(", ", request.Headers.Accept);
+            accepts.Add(accept);
+            if (!accept.Contains("application/json", StringComparison.Ordinal) ||
+                !accept.Contains("text/event-stream", StringComparison.Ordinal))
+                return new HttpResponseMessage(System.Net.HttpStatusCode.NotAcceptable);
+            if (scenario == "auth") return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized);
+            if (scenario == "json-error")
+                return new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":\"mcpval-subscription-http\",\"error\":{\"code\":-32601,\"message\":\"unsupported\"}}",
+                        System.Text.Encoding.UTF8, "application/json")
+                };
+            var subscriptionId = scenario == "matching" ? "mcpval-subscription-http" : "wrong";
+            var data = scenario == "missing" ? "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\",\"params\":{}}" :
+                JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0", method = "notifications/subscriptions/acknowledged",
+                    @params = new
+                    {
+                        _meta = new Dictionary<string, string> { ["io.modelcontextprotocol/subscriptionId"] = subscriptionId },
+                        notifications = new { }
+                    }
+                });
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(": keepalive\n\nid: metadata-only\n\ndata: " + data + "\n\n",
+                    System.Text.Encoding.UTF8, "text/event-stream")
+            };
+        }));
+        using var realClient = new Mcp.Benchmark.Infrastructure.Http.McpHttpClient(http,
+            Mock.Of<ILogger<Mcp.Benchmark.Infrastructure.Http.McpHttpClient>>(), Mock.Of<IMcpClient>());
+        realClient.SetProtocolVersion("2026-07-28");
+        _mcpHttpClientMock.Setup(client => client.SendHttpTransportProbeAsync(
+                It.Is<HttpTransportProbeRequest>(request => request.Body != null && request.Body.Contains("subscriptions/listen", StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()))
+            .Returns((HttpTransportProbeRequest request, CancellationToken token) => realClient.SendHttpTransportProbeAsync(request, token));
+
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new ProtocolComplianceConfig { ProtocolVersion = "2026-07-28" });
+
+        accepts.Should().ContainSingle().Which.Should().Contain("application/json").And.Contain("text/event-stream");
+        result.StreamableHttpTransport!.Probes.Should().ContainSingle(probe =>
+            probe.CheckId == ValidationConstants.CheckIds.ModernSubscriptionAcknowledged && probe.Passed == expected);
+    }
+
+    private sealed class ProtocolProbeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     [Fact]
@@ -1393,7 +1757,7 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
             new McpServerConfig { Endpoint = "npx -y mcpval-localmcp", Transport = "stdio", ProtocolVersion = "2025-11-25" },
             new ProtocolComplianceConfig { ProtocolVersion = "2025-11-25" });
 
-        result.MessageFormat.RequestFormatValid.Should().BeTrue();
+        result.MessageFormat.RequestFormatValid.Should().BeNull();
         result.JsonRpcCompliance.ErrorHandlingCompliant.Should().BeTrue();
         result.Violations.Should().NotContain(v => v.Description.Contains("Parse Error", StringComparison.Ordinal));
         result.Violations.Should().NotContain(v => v.Description.Contains("Invalid Request - Missing jsonrpc", StringComparison.Ordinal));

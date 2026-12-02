@@ -3,13 +3,13 @@ namespace Mcp.Benchmark.Core.Constants;
 public static class ArtifactContracts
 {
     public const string SchemaVersion = "1.0.0";
-    public const string ValidationResultSchemaVersion = "3.8.0";
-    public const string AuditManifestSchemaVersion = "2.6.0";
-    public const string ClientProfileSummarySchemaVersion = "2.1.0";
+    public const string ValidationResultSchemaVersion = "3.9.0";
+    public const string AuditManifestSchemaVersion = "2.7.0";
+    public const string ClientProfileSummarySchemaVersion = "2.2.0";
     public const string OfficialConformanceEvidenceSchemaVersion = "1.0.0";
     public const string AdaptedConformanceEvidenceSchemaVersion = "2.0.0";
     public const string ProviderHarnessSchemaVersion = "2.0.0";
-    public const string CommandManifestSchemaVersion = "1.0.0";
+    public const string CommandManifestSchemaVersion = "1.1.0";
     public const string CommandManifestDocumentType = "mcpval.command-manifest";
     public const string ValidationResultDocumentType = "mcpval.assurance-result";
     public const string AuditManifestDocumentType = "mcpval.audit-manifest";
@@ -20,7 +20,7 @@ public static class ArtifactContracts
     public const string CliResultDocumentType = "mcpval.cli-result";
     public const string CliErrorDocumentType = "mcpval.cli-error";
     public const string ValidationAttestationDocumentType = "mcpval.validation-attestation";
-    public const string ModelEvaluationSchemaVersion = "2.1.0";
+    public const string ModelEvaluationSchemaVersion = "2.2.0";
 
     public static bool IsCompatible(string documentType, string schemaVersion)
     {

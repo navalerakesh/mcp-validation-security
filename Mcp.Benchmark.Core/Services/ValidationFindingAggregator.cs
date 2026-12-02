@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Utilities;
 
 namespace Mcp.Benchmark.Core.Services;
 
@@ -15,6 +16,12 @@ public static class ValidationFindingAggregator
             return 0;
         }
 
+        if (toolValidation.DiscoveredToolNames.Count > 0)
+        {
+            return toolValidation.DiscoveredToolNames.Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.Ordinal).Count();
+        }
+
         if (toolValidation.ToolsDiscovered > 0)
         {
             return toolValidation.ToolsDiscovered;
@@ -22,8 +29,10 @@ public static class ValidationFindingAggregator
 
         return toolValidation.ToolResults
             .Select(tool => tool.ToolName)
-            .Where(name => !string.IsNullOrWhiteSpace(name) && !name.Contains("auth", StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            // Only historical synthetic records are excluded; "auth" is legal in a tool name.
+            .Where(name => !string.IsNullOrWhiteSpace(name) &&
+                name is not ("Authentication Discovery" or "tools/list (Auth Check)" or "tools/list"))
+            .Distinct(StringComparer.Ordinal)
             .Count();
     }
 
@@ -52,8 +61,8 @@ public static class ValidationFindingAggregator
         var distinctFindings = findings
             .Where(finding => !string.IsNullOrWhiteSpace(finding.RuleId))
             .GroupBy(
-                finding => $"{finding.RuleId}|{finding.Category}|{finding.Component}|{finding.Summary}",
-                StringComparer.OrdinalIgnoreCase)
+                finding => CanonicalJsonDigest.ComputeObject(finding),
+                StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();
 
@@ -64,18 +73,18 @@ public static class ValidationFindingAggregator
 
         return distinctFindings
             .GroupBy(
-                finding => $"{finding.RuleId}|{finding.Category}|{finding.EffectiveSourceLabel}",
-                StringComparer.OrdinalIgnoreCase)
+                finding => (finding.RuleId, finding.Category, finding.EffectiveSourceLabel))
             .Select(group =>
             {
                 var ordered = group
                     .OrderByDescending(finding => finding.Severity)
-                    .ThenBy(finding => finding.Component, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(finding => finding.Component, StringComparer.Ordinal)
+                    .ThenBy(finding => CanonicalJsonDigest.ComputeObject(finding), StringComparer.Ordinal)
                     .ToList();
                 var representative = ordered[0];
                 var components = ordered
-                    .Select(finding => string.IsNullOrWhiteSpace(finding.Component) ? "unknown" : finding.Component)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(finding => finding.Component)
+                    .Distinct(StringComparer.Ordinal)
                     .ToList();
                 var affectedComponents = components.Count;
                 var denominator = totalComponents > 0 ? Math.Max(totalComponents, affectedComponents) : affectedComponents;
@@ -94,12 +103,21 @@ public static class ValidationFindingAggregator
                     AffectedComponents = affectedComponents,
                     TotalComponents = denominator,
                     CoverageRatio = CalculateCoverageRatio(affectedComponents, denominator),
-                    ExampleComponents = new ReadOnlyCollection<string>(components.Take(3).ToList())
+                    ExampleComponents = new ReadOnlyCollection<string>(components.Take(3)
+                        .Select(component => string.IsNullOrWhiteSpace(component) ? "unknown" : component).ToList()),
+                    Findings = ordered.AsReadOnly(),
+                    EvidenceIds = ordered.SelectMany(finding =>
+                            finding.Metadata.TryGetValue("evidenceId", out var id)
+                                ? new[] { ValidationEvidenceIdBuilder.ForFinding(finding), id }
+                                : new[] { ValidationEvidenceIdBuilder.ForFinding(finding) })
+                        .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
                 };
             })
             .OrderByDescending(rollup => rollup.Severity)
             .ThenByDescending(rollup => rollup.CoverageRatio)
-            .ThenBy(rollup => rollup.RuleId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(rollup => rollup.RuleId, StringComparer.Ordinal)
+            .ThenBy(rollup => rollup.Category, StringComparer.Ordinal)
+            .ThenBy(rollup => rollup.SourceLabel, StringComparer.Ordinal)
             .ToList();
     }
 }
@@ -127,4 +145,8 @@ public sealed class ValidationFindingCoverage
     public double CoverageRatio { get; init; }
 
     public IReadOnlyList<string> ExampleComponents { get; init; } = Array.Empty<string>();
+
+    public IReadOnlyList<ValidationFinding> Findings { get; init; } = Array.Empty<ValidationFinding>();
+
+    public IReadOnlyList<string> EvidenceIds { get; init; } = Array.Empty<string>();
 }

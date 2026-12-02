@@ -18,6 +18,15 @@ public class ValidationFinding
 
     public string? SpecReference { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ProtocolRuleRequirement? Requirement { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequirementRevision { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ValidationOutcome? ObservedOutcome { get; set; }
+
     public Dictionary<string, string> Metadata { get; set; } = new();
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -58,7 +67,7 @@ public enum ValidationFindingSeverity
 
 public static class ValidationFindingRuleIds
 {
-    public const string CatalogVersion = "2026-11-28.1";
+    public const string CatalogVersion = "2026-12-01.2";
 
     private static readonly IReadOnlyDictionary<string, string> VersionedRules = BuildVersionedRules();
 
@@ -80,6 +89,9 @@ public static class ValidationFindingRuleIds
     public const string PerformancePublicRemoteTimeoutAdvisory = "MCP.GUIDELINE.PERFORMANCE.PUBLIC_REMOTE_TIMEOUT_ADVISORY";
     public const string PerformancePublicRemoteRampUp = "MCP.GUIDELINE.PERFORMANCE.PUBLIC_REMOTE_RAMP_UP";
     public const string PerformancePressureSignalsObserved = "MCP.GUIDELINE.PERFORMANCE.PRESSURE_SIGNALS_OBSERVED";
+    public const string PerformanceResponseTimeThreshold = "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD";
+    public const string PerformanceCatalogOperationFailed = "MCP.POLICY.PERFORMANCE.CATALOG_OPERATION_FAILED";
+    public const string PerformanceMeasurementIntegrity = "MCP.POLICY.PERFORMANCE.MEASUREMENT_INTEGRITY";
     public const string ProtocolActiveProbesNotRun = "MCP.GUIDELINE.COVERAGE.PROTOCOL_ACTIVE_PROBES_NOT_RUN";
 
     public const string AuthWwwAuthenticateMissing = "MCP.AUTH.WWW_AUTHENTICATE_MISSING";
@@ -149,6 +161,7 @@ public static class ValidationFindingRuleIds
     public const string SkillsNameCollision = "MCP.SKILLS.CATALOG.NAME_COLLISION";
     public const string SkillsCapabilitySettingsInvalid = "MCP.SKILLS.CAPABILITY.SETTINGS_INVALID";
     public const string SkillsContentIntegrityMismatch = "MCP.SKILLS.CONTENT.INTEGRITY_MISMATCH";
+    public const string SkillsContentReadInvalid = "MCP.SKILLS.CONTENT.READ_INVALID";
     public const string SkillsFrontmatterMismatch = "MCP.SKILLS.CONTENT.FRONTMATTER_MISMATCH";
     public const string SkillsPromptInjectionRisk = "MCP.SKILLS.CONTENT.PROMPT_INJECTION_RISK";
     public const string SkillsSecretRequestRisk = "MCP.SKILLS.CONTENT.SECRET_REQUEST_RISK";

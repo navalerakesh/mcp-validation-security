@@ -16,10 +16,29 @@ internal static class McpAppResourceAnalyzer
 
     public static AppsResourceAnalysis Analyze(string requestedUri, string rawJson)
     {
+        try
+        {
+            return AnalyzeDocument(requestedUri, rawJson);
+        }
+        catch (JsonException)
+        {
+            return new AppsResourceAnalysis(requestedUri, null, EmptyCsp(), [],
+            [
+                Finding(ValidationFindingRuleIds.AppsResourceReadInvalid, requestedUri,
+                    ValidationFindingSeverity.High, ValidationRuleSource.Spec,
+                    "MCP Apps resources/read returned malformed JSON.",
+                    "Return a valid resources/read response containing the requested UI resource.")
+            ]);
+        }
+    }
+
+    private static AppsResourceAnalysis AnalyzeDocument(string requestedUri, string rawJson)
+    {
         var findings = new List<ValidationFinding>();
         using var document = JsonDocument.Parse(rawJson, new JsonDocumentOptions
         {
             MaxDepth = 64,
+            AllowDuplicateProperties = false,
             CommentHandling = JsonCommentHandling.Disallow,
             AllowTrailingCommas = false
         });
@@ -57,6 +76,9 @@ internal static class McpAppResourceAnalyzer
         }
 
         byte[] htmlBytes;
+        if (hasText && Encoding.UTF8.GetByteCount(textElement.GetString()!) > MaximumHtmlBytes ||
+            hasBlob && blobElement.GetString()!.Length > ((MaximumHtmlBytes + 2) / 3) * 4)
+            return new AppsResourceAnalysis(requestedUri, null, EmptyCsp(), [], findings, false);
         try
         {
             htmlBytes = hasText
@@ -77,14 +99,7 @@ internal static class McpAppResourceAnalyzer
 
         if (htmlBytes.Length > MaximumHtmlBytes)
         {
-            findings.Add(Finding(
-                ValidationFindingRuleIds.AppsResourceReadInvalid,
-                requestedUri,
-                ValidationFindingSeverity.High,
-                ValidationRuleSource.Heuristic,
-                $"MCP Apps HTML exceeds the bounded {MaximumHtmlBytes}-byte analysis limit.",
-                "Reduce UI resource size or review it with a separately governed artifact scanner."));
-            return new AppsResourceAnalysis(requestedUri, null, EmptyCsp(), [], findings);
+            return new AppsResourceAnalysis(requestedUri, null, EmptyCsp(), [], findings, false);
         }
 
         var csp = ReadCsp(content, requestedUri, findings);
@@ -375,4 +390,5 @@ internal sealed record AppsResourceAnalysis(
     string? ContentSha256,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Csp,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<ValidationFinding> Findings);
+    IReadOnlyList<ValidationFinding> Findings,
+    bool AnalysisComplete = true);

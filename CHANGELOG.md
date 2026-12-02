@@ -6,6 +6,71 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Added
+
+- Opt-in `native` selected-scope assessment contract 1.0.0 with explicit
+  Standard/Elevated admission, recorded required/observed/missing/excluded scope,
+  and independent full-conformance/security outcomes. This profile never issues
+  certificates or substitutes for official conformance.
+
+### Fixed
+
+- Count completed catalog operations rather than HTTP success during performance
+  measurement; preserve bounded RPC-error evidence without retaining error text.
+- Enforce the configured positive average-response-time threshold with inclusive
+  equality and a scoped operator-policy finding. Keep target attainment and
+  report wording consistent; descriptive scores do not override the decision.
+- Preserve partial performance observations on local validator faults without
+  inventing target failures or passing incomplete measurements.
+- Reject unsupported target-memory observation requests consistently across
+  assurance profiles instead of silently ignoring them outside comprehensive.
+- Admit the already-documented `native` profile in the GitHub Action's argument
+  validation; active execution still requires CLI policy admission.
+- Preserve extension read availability, authentication, cancellation and admission
+  debt without calling unread content a verified integrity failure.
+- Honor latency-only and throughput-only catalog measurement selection across
+  demand planning, dispatch and coverage; disabled concurrency stays sequential.
+- Require comparable target/protocol/material-scope identities for regression
+  baselines, and distinguish disappeared observations from demonstrated resolution.
+- Preserve exact evidence/claim identities and stronger conflicting observations,
+  complete reconciliation references, and case-sensitive suppression targets.
+- Correlate bounded HTTP SSE probe results, retain local denial as missing
+  evidence, and advertise both required subscription response media types.
+- Validate positive tool/prompt/resource responses against the negotiated schema;
+  JSON-RPC errors are not successful executions and advertised catalog
+  contradictions cannot become unadvertised passes.
+- Preserve first-page resource-template debt and count empty tool discovery
+  consistently in summary totals.
+- Apply configured HTTP discovery retries/backoff without replaying initialization
+  or content/effectful operations; cancellation and shared budgets remain binding.
+- Update the wrapper and pinned conformance companion's SDK-compatible
+  `cross-spawn` dependency to resolve GHSA-ghv9-86vm-4v8m without enabling shell
+  or batch-file target execution. Adapter 1.0.3 registers its new manifest/lock
+  identity without relabeling historical evidence.
+- Retain typed wrapper rejection causes for oversized, malformed, missing,
+  ambiguous and unsupported canonical results while preserving nonzero CLI exits
+  and temporary-artifact cleanup.
+- Align wrapper text with recorded execution, policy, blocking claims, coverage
+  denominators and non-issuing profile semantics without recomputing assessments.
+- Preserve producer-declared normative requirements and observed outcomes rather
+  than deriving MUST/SHOULD or violations from severity; missing attribution stays
+  explicit and cannot establish normative conformance.
+- Require same-source report quality before release reservation and verify the
+  full decision, reason and scope limitation on the first PDF page.
+- Reject unsupported non-default execution controls before target work and strip
+  private legacy execution-environment values from persisted clones.
+- Preserve native facts across console, wrapper, human/machine reports, audit
+  and client summaries; do not rewrite legitimate `schema` identifiers in SARIF.
+- Use the actual canonical `policyDecision` field in wrapper summaries, with
+  installed-CLI integration coverage rather than fixture-only property guesses.
+
+### Changed
+
+- Separate merge qualification from publication. Main pushes and default manual
+  runs do not publish; release processing requires explicit `publish: true`
+  manual admission on `main`, with all existing qualification, immutable-tag,
+  protected-environment and retry protections retained.
+
 ## 3.2.0 - 2026-11-30
 
 Release preparation only. Publication requires final qualification and protected release checks.

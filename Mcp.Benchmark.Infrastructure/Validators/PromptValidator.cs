@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Models;
@@ -153,12 +152,17 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                 return result;
             }
 
-            if (JsonRpcResponseInspector.IsMethodNotFound(response))
+            if (ContentExecutionEvidence.IsMethodNotFound(response, serverConfig.ProtocolVersion, _schemaRegistry, _schemaValidator))
             {
-                result.Status = TestStatus.Passed;
+                var advertised = CapabilitySnapshotUtils.IsCapabilityAdvertised(capabilitySnapshot, McpSpecConstants.Capabilities.Prompts);
+                result.Status = advertised ? TestStatus.Failed : TestStatus.Inconclusive;
                 result.PromptsDiscovered = 0;
-                result.Score = 100;
-                result.Issues.Add("✅ COMPLIANT: No prompts were advertised; no prompt executions were required");
+                result.Score = 0;
+                result.CatalogEnumeration = new CatalogEnumerationEvidence
+                { PageAttempts = 1, Termination = CatalogEnumerationTermination.TransportFailure };
+                result.Issues.Add(advertised
+                    ? "The advertised prompts capability contradicts prompts/list returning MethodNotFound."
+                    : "prompts/list returned MethodNotFound without capability declarations; prompt absence is not established.");
                 return result;
             }
 
@@ -389,13 +393,11 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                             var inspectContent = promptResult.Status == TestStatus.Passed;
                             if (promptResult.Status == TestStatus.Passed)
                             {
-                                var selectedVersion = SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, serverConfig.ProtocolVersion);
-                                var payload = JsonNode.Parse(getResponse.RawJson!)!["result"]!;
-                                var validation = SchemaValidationHelpers.ValidateDefinition(_schemaRegistry, _schemaValidator,
-                                    selectedVersion, "GetPromptResult", payload);
-                                if (!validation.IsValid)
+                                var validation = ContentExecutionEvidence.ValidateCompletedResponse(getResponse, serverConfig.ProtocolVersion,
+                                    "GetPromptResult", _schemaRegistry, _schemaValidator);
+                                if (validation?.IsValid != true)
                                 {
-                                    var unavailable = SchemaValidationHelpers.HasSchemaProcessingError(validation);
+                                    var unavailable = validation is null || SchemaValidationHelpers.HasSchemaProcessingError(validation);
                                     promptResult.Status = unavailable ? TestStatus.Inconclusive : TestStatus.Failed;
                                     inspectContent = !unavailable;
                                     if (unavailable)
@@ -406,6 +408,12 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                                             RuleId = ValidationFindingRuleIds.PromptGetResultInvalid,
                                             Category = "ProtocolCompliance", Component = promptResult.PromptName,
                                             Severity = ValidationFindingSeverity.High,
+                                            Source = ValidationRuleSource.Spec,
+                                            Requirement = ProtocolRuleRequirement.Must,
+                                            RequirementRevision = SchemaRegistryProtocolVersions.IsAvailableVersion(serverConfig.ProtocolVersion)
+                                                ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(serverConfig.ProtocolVersion, _schemaRegistry) : null,
+                                            ObservedOutcome = ValidationOutcome.Failed,
+                                            SpecReference = $"https://modelcontextprotocol.io/specification/{SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, serverConfig.ProtocolVersion).Value}/schema#getpromptresult",
                                             Summary = "Completed prompts/get content does not satisfy the selected GetPromptResult schema.",
                                             Recommendation = "Return messages with valid roles and schema-valid content blocks for the negotiated protocol revision."
                                         }, "Completed prompt content violates its dated response contract; private content is not retained.");
@@ -847,11 +855,11 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
         }
 
         var hasUri = resource.TryGetProperty("uri", out var uri) && uri.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(uri.GetString());
-        var hasMimeType = resource.TryGetProperty("mimeType", out var mimeType) && mimeType.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(mimeType.GetString());
+        var validMimeType = !resource.TryGetProperty("mimeType", out var mimeType) || mimeType.ValueKind == JsonValueKind.String;
         var hasText = resource.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String;
         var hasBlob = resource.TryGetProperty("blob", out var blob) && blob.ValueKind == JsonValueKind.String;
 
-        if (!hasUri || !hasMimeType || (!hasText && !hasBlob))
+        if (!hasUri || !validMimeType || (!hasText && !hasBlob))
         {
             AddPromptFinding(aggregateResult, promptResult, new ValidationFinding
             {
@@ -859,15 +867,15 @@ public class PromptValidator : BaseValidator<PromptValidator>, IPromptValidator
                 Category = "ProtocolCompliance",
                 Component = component,
                 Severity = ValidationFindingSeverity.High,
-                Summary = "Prompt embedded resource must include uri, mimeType, and either text or blob content.",
-                Recommendation = "Return embedded resources with a valid uri, mimeType, and exactly one usable text or base64 blob payload.",
+                Summary = "Prompt embedded resource must include uri and text or blob content; optional mimeType must be a string.",
+                Recommendation = "Return embedded resources with a valid uri and text or base64 blob payload; mimeType is optional.",
                 Metadata =
                 {
                     ["hasUri"] = hasUri.ToString().ToLowerInvariant(),
-                    ["hasMimeType"] = hasMimeType.ToString().ToLowerInvariant(),
+                    ["validMimeType"] = validMimeType.ToString().ToLowerInvariant(),
                     ["hasPayload"] = (hasText || hasBlob).ToString().ToLowerInvariant()
                 }
-            }, "❌ MCP Compliance: embedded resource missing uri, mimeType, or payload");
+            }, "❌ MCP Compliance: embedded resource has an invalid uri, optional mimeType, or payload");
         }
 
         if (hasBlob && !McpContentValidationUtils.IsValidBase64(blob.GetString()))

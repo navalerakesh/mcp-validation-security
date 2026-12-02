@@ -36,7 +36,7 @@ inputs:
     required: false
     default: balanced
   assurance:
-    description: Assurance profile (inventory, ci, comprehensive, provider). Active comprehensive requires admitted mode, conformance-results, identity-baseline and validation-id.
+    description: Assurance profile (inventory, ci, comprehensive, provider, native). Native requires explicit standard/elevated mode and is non-certifying. Active comprehensive requires admitted mode, conformance-results, identity-baseline and validation-id.
     required: false
     default: inventory
   max-concurrency:
@@ -313,8 +313,8 @@ runs:
 
         cmd=(mcpval validate --policy "$INPUT_POLICY")
 
-        if [[ "$INPUT_ASSURANCE" != "inventory" && "$INPUT_ASSURANCE" != "ci" && "$INPUT_ASSURANCE" != "comprehensive" && "$INPUT_ASSURANCE" != "provider" ]]; then
-          echo "'assurance' must be 'inventory', 'ci', 'comprehensive', or 'provider'." >&2
+        if [[ "$INPUT_ASSURANCE" != "inventory" && "$INPUT_ASSURANCE" != "ci" && "$INPUT_ASSURANCE" != "comprehensive" && "$INPUT_ASSURANCE" != "provider" && "$INPUT_ASSURANCE" != "native" ]]; then
+          echo "'assurance' must be 'inventory', 'ci', 'comprehensive', 'provider', or 'native'." >&2
           exit 1
         fi
         cmd+=(--assurance "$INPUT_ASSURANCE")

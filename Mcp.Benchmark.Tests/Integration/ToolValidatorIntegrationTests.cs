@@ -36,7 +36,7 @@ public class ToolValidatorIntegrationTests : IClassFixture<McpServerTestFixture>
         _schemaRegistryMock = new Mock<ISchemaRegistry>();
         _contentSafetyAnalyzerMock = new Mock<IContentSafetyAnalyzer>();
 
-        // By default, behave as if schemas are not present so validation gracefully skips
+        // Missing schemas cannot establish positive execution evidence.
         _schemaRegistryMock
             .Setup(r => r.GetSchema(It.IsAny<Mcp.Compliance.Spec.ProtocolVersion>(), It.IsAny<string>(), It.IsAny<string>()))
             .Throws(new FileNotFoundException("Schema not found"));
@@ -96,7 +96,7 @@ public class ToolValidatorIntegrationTests : IClassFixture<McpServerTestFixture>
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().BeOneOf(TestStatus.Passed, TestStatus.Failed, TestStatus.Error);
+        result.Status.Should().BeOneOf(TestStatus.Inconclusive, TestStatus.Failed, TestStatus.Error);
         result.Duration.Should().BeGreaterThan(TimeSpan.Zero);
         result.ToolResults.Should().NotBeNull();
 

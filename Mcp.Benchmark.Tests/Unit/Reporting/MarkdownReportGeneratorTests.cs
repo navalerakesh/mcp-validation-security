@@ -76,7 +76,7 @@ public class MarkdownReportGeneratorTests
 
         report.Should().Contain("Executive Summary");
         report.Should().Contain("Assurance Profile");
-        report.Should().Contain("Certificate Eligibility");
+        report.Should().Contain("Certificate Outcome").And.Contain("This profile does not issue certificates.");
         report.Should().Contain("test-endpoint");
     }
 

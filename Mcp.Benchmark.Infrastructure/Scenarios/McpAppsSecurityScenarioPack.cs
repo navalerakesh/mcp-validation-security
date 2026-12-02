@@ -17,7 +17,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
     {
         Key = new ValidationDescriptorKey("scenario-pack/apps-server-security"),
         Kind = ValidationPackKind.ScenarioPack,
-        Revision = new ValidationRevision("2026-11-28.1"),
+        Revision = new ValidationRevision("2026-12-01.2"),
         DisplayName = "MCP Apps Server Security",
         Stability = ValidationStability.Stable,
         DocumentationUrl = McpExtensionCatalog.Apps.SpecificationUrl,
@@ -42,7 +42,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("apps-linked-resource-security"),
-            Revision = new ValidationRevision("2026-11-28.1"),
+            Revision = new ValidationRevision("2026-12-01.1"),
             DisplayName = "Apps Linked Resource Security",
             LayerKey = "extension/apps",
             Stability = ValidationStability.Stable,
@@ -99,45 +99,26 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
             var analyses = new List<AppsResourceAnalysis>();
             var selection = Mcp.Benchmark.Core.Services.InvocationSelection.Capture(
                 context.ValidationConfiguration.Validation.Categories.ResourceTesting.SpecificResources);
-            var blockedReads = 0;
+            var reads = new ExtensionResourceReadEvidence(Descriptor.LayerKey, Descriptor.Key.Value,
+                ValidationFindingRuleIds.AppsResourceReadInvalid, McpExtensionCatalog.Apps.SpecificationUrl);
             foreach (var resourceUri in resourceUris)
             {
                 if (!selection.Includes(resourceUri))
                 {
-                    blockedReads++;
+                    reads.Excluded(resourceUri);
                     continue;
                 }
-                try
+                var response = await reads.ReadAsync(httpClient, context.ServerConfig, resourceUri, cancellationToken);
+                if (response != null)
                 {
-                    var response = await httpClient.CallAsync(
-                        context.ServerConfig.Endpoint!,
-                        McpSpecConstants.ResourceMethods.Read,
-                        new { uri = resourceUri },
-                        context.ServerConfig.Authentication,
-                        cancellationToken);
-                    if (response.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked)
-                    {
-                        blockedReads++;
-                        continue;
-                    }
-                    if (!response.IsSuccess || string.IsNullOrWhiteSpace(response.RawJson))
-                    {
-                        analyses.Add(FailedRead(resourceUri));
-                        continue;
-                    }
-                    analyses.Add(McpAppResourceAnalyzer.Analyze(resourceUri, response.RawJson));
-                }
-                catch (Mcp.Benchmark.Core.Exceptions.OperationAdmissionException)
-                {
-                    blockedReads++;
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    analyses.Add(FailedRead(resourceUri));
+                    var analysis = McpAppResourceAnalyzer.Analyze(resourceUri, response.RawJson!);
+                    analyses.Add(analysis);
+                    if (!analysis.AnalysisComplete)
+                        reads.ParserBoundary(resourceUri, analysis.ContentSha256 != null);
                 }
             }
 
-            var findings = analyses.SelectMany(analysis => analysis.Findings).ToList();
+            var findings = analyses.SelectMany(analysis => analysis.Findings).Concat(reads.Findings).ToList();
             var failed = findings.Any(finding =>
                 finding.Severity >= ValidationFindingSeverity.High &&
                 finding.Source is ValidationRuleSource.Spec or ValidationRuleSource.Heuristic);
@@ -147,22 +128,14 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                 {
                     ScenarioId = Descriptor.Key.Value,
                     DisplayName = Descriptor.DisplayName,
-                    Status = failed ? TestStatus.Failed : blockedReads > 0 ? TestStatus.Inconclusive : TestStatus.Passed,
-                    Summary = $"Read and statically analyzed {analyses.Count} linked MCP Apps UI resource(s); {blockedReads} read(s) excluded by operation selection.",
+                    Status = reads.Status(failed),
+                    Summary = $"Obtained and statically analyzed {analyses.Count(analysis => analysis.ContentSha256 != null)} linked MCP Apps UI resource(s); {reads.Gaps.Count} read(s) lack content evidence.",
                     Findings = findings
                 },
                 Coverage =
                 [
-                    new ValidationCoverageDeclaration
-                    {
-                        LayerId = Descriptor.LayerKey,
-                        Scope = Descriptor.Key.Value,
-                        Status = blockedReads > 0 && !failed ? ValidationCoverageStatus.Inconclusive : ValidationCoverageStatus.Covered,
-                        ObservedOutcome = failed ? ValidationOutcome.Failed : blockedReads > 0 ? ValidationOutcome.Inconclusive : ValidationOutcome.Succeeded,
-                        Lane = EvaluationLane.ExtensionReadiness,
-                        Origin = EvidenceOrigin.DeterministicObservation,
-                        Confidence = blockedReads > 0 && !failed ? EvidenceConfidenceLevel.None : EvidenceConfidenceLevel.High
-                    }
+                    reads.Aggregate(failed),
+                    .. reads.Gaps
                 ],
                 Observations = analyses.Select(analysis => new ValidationObservation
                 {
@@ -179,27 +152,9 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                         ["permissions"] = string.Join(",", analysis.Permissions),
                         ["cspDirectiveCount"] = analysis.Csp.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     }
-                }).ToList()
+                }).Concat(reads.Observations).ToList()
             };
         }
-
-        private static AppsResourceAnalysis FailedRead(string resourceUri) => new(
-            resourceUri,
-            null,
-            new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal),
-            [],
-            [new ValidationFinding
-            {
-                RuleId = ValidationFindingRuleIds.AppsResourceReadInvalid,
-                Category = "MCPApps",
-                Component = resourceUri,
-                Severity = ValidationFindingSeverity.High,
-                Source = ValidationRuleSource.Spec,
-                Summary = "Linked MCP Apps UI resource could not be read.",
-                Recommendation = "Serve every _meta.ui.resourceUri through resources/read under the active access policy.",
-                SpecReference = McpExtensionCatalog.Apps.SpecificationUrl,
-                ExcludedFromAggregate = true
-            }]);
 
         private ValidationScenarioExecutionResult NoEvidence(
             TestStatus status,
@@ -236,7 +191,7 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
         public ValidationScenarioDescriptor Descriptor => new()
         {
             Key = new ValidationDescriptorKey("apps-passive-tool-linkage"),
-            Revision = new ValidationRevision("2026-11-04.1"),
+            Revision = new ValidationRevision("2026-12-01.2"),
             DisplayName = "Apps Passive Tool And Resource Linkage",
             LayerKey = "extension/apps",
             Stability = ValidationStability.Stable,
@@ -394,7 +349,8 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
                     ValidationFindingSeverity.High,
                     ValidationRuleSource.Spec,
                     $"MCP Apps UI resource uses unsupported MIME type '{linkedResource.MimeType}'.",
-                    $"Return {McpExtensionCatalog.Apps.HtmlMimeType} for UI resources.");
+                    $"Return {McpExtensionCatalog.Apps.HtmlMimeType} for UI resources.",
+                    requirement: ProtocolRuleRequirement.Should);
             }
         }
 
@@ -414,13 +370,17 @@ public sealed class McpAppsSecurityScenarioPack : IValidationScenarioPack
             ValidationFindingSeverity severity,
             ValidationRuleSource source,
             string summary,
-            string recommendation) => new()
+            string recommendation,
+            ProtocolRuleRequirement? requirement = null) => new()
             {
                 RuleId = ruleId,
                 Category = "MCPApps",
                 Component = component,
                 Severity = severity,
                 Source = source,
+                Requirement = requirement,
+                RequirementRevision = requirement.HasValue ? McpExtensionCatalog.Apps.SpecificationRevision : null,
+                ObservedOutcome = ValidationOutcome.Failed,
                 Summary = summary,
                 Recommendation = recommendation,
                 SpecReference = McpExtensionCatalog.Apps.SpecificationUrl,

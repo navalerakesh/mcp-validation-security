@@ -14,6 +14,31 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 
 public class ValidationReportRendererTests
 {
+    [Fact]
+    public void NativeAssessment_ShouldRetainRecordedScopeAcrossMachineFormatsWithoutRewritingNames()
+    {
+        var result = Services.NativeAssessmentEvaluatorTests.CompleteResult();
+        result.Run.NativeScopeInventory = [new("owned", "schema")];
+        result.Evidence.Coverage.Add(ValidationCoverageFactory.FromOutcome("owned", "schema", ValidationOutcome.Succeeded));
+        result.Assurance = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Native);
+        var renderer = new ValidationReportRenderer();
+        var native = result.Assurance.Assessments.NativeAssessment!;
+        using var sarif = JsonDocument.Parse(renderer.GenerateSarifReport(result));
+        var properties = sarif.RootElement.GetProperty("runs")[0].GetProperty("invocations")[0].GetProperty("properties");
+        properties.GetProperty("nativeAssessment").GetProperty("status").GetString().Should().Be("Satisfied");
+        properties.GetProperty("nativeAssessment").GetProperty("scopes").EnumerateArray()
+            .Should().Contain(item => item.GetProperty("scope").GetString() == "schema");
+        var xml = System.Xml.Linq.XDocument.Parse(renderer.GenerateXmlReport(result, true));
+        xml.Descendants("NativeAssessment").Single().Attribute("status")!.Value.Should().Be("Satisfied");
+        var junit = System.Xml.Linq.XDocument.Parse(renderer.GenerateJunitReport(result));
+        junit.Descendants("testcase").Should().Contain(item => item.Attribute("name")!.Value == NativeAssessment.ContractName);
+        foreach (var id in native.RequiredScopes.SelectMany(scope => scope.EvidenceIds))
+        {
+            xml.Descendants("NativeAssessment").Single().Value.Should().Contain(id);
+            junit.Descendants("testsuite").Single(item => item.Attribute("name")!.Value == "assurance-native").Value.Should().Contain(id);
+        }
+    }
+
     private readonly ValidationReportRenderer _renderer = new();
 
     [Fact]
@@ -108,7 +133,8 @@ public class ValidationReportRendererTests
 
         foreach (var claim in result.Assurance.Claims)
         {
-            report.Should().Contain($"#### `{claim.ClaimId}`");
+            report.Should().Contain($"#### {claim.Subject}");
+            report.Should().Contain($"- Claim ID: `{claim.ClaimId}`");
             report.Should().Contain($"Evidence reference: `{claim.EvidenceIds[0]}`");
         }
         report.Should().Contain("| **Recommended Exit** | 124 |");

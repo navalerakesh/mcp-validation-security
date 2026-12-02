@@ -1,5 +1,5 @@
 #!/usr/bin/env node
 
-const { startFixtureServer } = require("./mcp-fixture-runtime.cjs");
+const { startFixtureServer, createMethodAudit } = require("./mcp-fixture-runtime.cjs");
 
-startFixtureServer("modern");
+startFixtureServer("modern", createMethodAudit(process.argv));
