@@ -6,6 +6,11 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.3.0 - 2026-12-02
+
+Release preparation. Publication follows successful merge qualification and
+protected deployment approvals; this heading does not claim publication.
+
 ### Added
 
 - One opt-in private result assertion per explicit read-only tool scenario:
@@ -103,10 +108,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Changed
 
-- Separate merge qualification from publication. Main pushes and default manual
-  runs do not publish; release processing requires explicit `publish: true`
-  manual admission on `main`, with all existing qualification, immutable-tag,
-  protected-environment and retry protections retained.
+- Publish approved version-bump merges on `main` after all qualification gates.
+  Same-version merges, PRs and default manual runs remain qualification-only.
+  Explicit `publish: true` manual runs support release retries; immutable-tag,
+  protected-environment and byte-aware retry protections remain required.
 
 ## 3.2.0 - 2026-11-30
 

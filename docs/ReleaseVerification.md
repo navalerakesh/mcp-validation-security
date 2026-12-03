@@ -6,31 +6,33 @@ Every published artifact must identify the same exact version from `Directory.Bu
 
 ## Qualification is not publication
 
-Pull requests, pushes to `main`, and manual runs with the default `publish: false`
-perform qualification and package preparation only. They do not reserve release
-tags, create GitHub releases, attest release packages, or publish registries.
-This permits a reviewed merge without a version bump or publication.
+Pull requests, same-version pushes to `main`, and manual runs with the default
+`publish: false` perform qualification and package preparation only.
 
-Only an explicitly authorized manual `Build & Release` run on `main` with
-`publish: true` admits release processing. It reruns the same qualification,
-including Windows supervision, mutation, report quality, package matrices and
-clean installs, before immutable tag reservation. Protected `NuGet`, `Npm` and
-`Ghcr` environment approvals and byte-identical retry checks remain required.
-Other branches cannot publish even when that input is true.
+A reviewed version increase in `Directory.Build.props` is release intent:
+merging it into `main` starts qualification and then publication in the same
+`Build & Release` run. The workflow compares the new version with the previous
+main revision from the push event. Missing history, invalid previous versions
+and version rollback fail explicitly rather than guessing release intent.
+Reviewers must approve the version and release notes before merging such a PR.
 
-Before that separate publication run, choose an explicitly approved version
-greater than every reserved or published immutable version. A merge-only change
-does not authorize a new version, and an existing version is never overwritten.
-The duplicate-tag guard remains defense in depth, not the mechanism for opting
-out of publication.
+An explicitly authorized manual run on `main` with `publish: true` remains
+available for retries. Both routes require Windows supervision, mutation,
+report quality, package matrices and clean installs before immutable tag
+reservation. Protected `NuGet`, `Npm` and `Ghcr` environment approvals and
+byte-aware retry checks remain required. Other branches cannot publish.
+
+Choose a version greater than every reserved or published immutable version.
+An existing version is never overwritten. The duplicate-tag guard remains
+defense in depth, not the mechanism for opting out of publication.
 
 ## Candidate operator journey
 
 The candidate is not a published release. Keep published and candidate installs
-separate, pin their exact bytes/source revisions, and do not infer capabilities
-from `--version` alone. Until an approved version change, a locally packed
-candidate can still print `3.2.0` despite containing unreleased code. Do not
-upload those bytes under the existing immutable registry version.
+separate, pin their exact bytes/source revisions, and do not infer publication
+from `--version` alone. The prepared candidate now prints `3.3.0`; older local
+rehearsals printed `3.2.0`. Do not upload rehearsal bytes under the existing
+immutable registry version.
 
 ### Install and switch explicitly
 
@@ -54,7 +56,7 @@ cat > ./candidate/NuGet.Config <<EOF
 </packageSources></configuration>
 EOF
 NUGET_PACKAGES="$PWD/candidate/cache" dotnet tool install McpVal \
-  --tool-path ./candidate/tool --version 3.2.0 \
+  --tool-path ./candidate/tool --version 3.3.0 \
   --configfile ./candidate/NuGet.Config
 npm install --prefix ./candidate/wrapper --ignore-scripts "$WRAPPER_TGZ"
 export MCPVAL_CLI_PATH="$PWD/candidate/tool/mcpval"
@@ -64,10 +66,14 @@ export MCPVAL_CLI_PATH="$PWD/candidate/tool/mcpval"
 
 Use an XML-safe feed path, or create the equivalent NuGet source with your
 package manager. The explicit local-only feed and empty cache prevent an
-already-cached published package with the same version from substituting for
-the candidate. Verify archive hashes against the candidate receipt before
-installing. The version argument above describes the current unversioned
-candidate rehearsal, not a future published 3.3.0 upgrade.
+already-cached package from substituting for the candidate. Verify archive
+hashes against the candidate receipt before installing. After publication is
+independently verified, install the same version from the public registries:
+
+```bash
+dotnet tool update --global McpVal --version 3.3.0
+npm install --global mcpval-localmcp@3.3.0
+```
 
 Configure the MCP host to launch the installed candidate wrapper, with
 `MCPVAL_CLI_PATH` set to the absolute candidate executable. Installing the npm
@@ -133,7 +139,7 @@ its selected outcome and exact required assertion claims.
 
 ### Version recommendation and channel reconciliation
 
-**Target: 3.3.0, pending version approval and final release qualification.**
+**Approved target: 3.3.0, pending final release qualification and publication.**
 Release size alone does not require a major version. The installed comparison
 against published 3.2.0 preserves all five commands and 101 parser-facing option
 contracts, including aliases, arity, defaults and secrecy. All 191 existing
@@ -189,13 +195,15 @@ Before publication:
 1. Reconcile the historical 3.2.0 channel ledger from original build artifacts,
    immutable tag/source and registry provenance. Do not attach rebuilt
    candidate binaries to a historical release or republish 3.2.0.
-2. Obtain version approval, synchronize the new version from
-   `Directory.Build.props`, then qualify those **new versioned bytes** on all
-   supported platforms. The current same-version rehearsal is not that proof.
-3. Obtain PR/merge authorization and complete exact-head protected checks.
-   Merge-only qualification remains separate from publication.
-4. With separate release approval, run the protected manual publication path;
-   verify GitHub, NuGet, npm and required distribution manifests independently.
+2. Synchronize the approved version from `Directory.Build.props`, then qualify
+   those **new versioned bytes** on all supported platforms. Historical
+   same-version rehearsals are not that proof.
+3. Complete exact-head protected checks and the entire package/install workflow
+   before merging. Merging this approved version increase starts release
+   processing automatically; same-version merges do not publish.
+4. Approve the protected deployment environments when requested, then verify
+   GitHub, NuGet, npm and required distribution manifests independently.
+   Use manual `publish: true` on the same source revision for an authorized retry.
    Update stable aliases only under the existing release workflow.
 5. If any channel fails or is indexing, report the partial state and follow the
    byte-aware retry rules below; never overwrite a mismatching immutable asset.

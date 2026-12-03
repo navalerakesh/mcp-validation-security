@@ -36,10 +36,12 @@ Self-review is owner review, not independent review. The public record must reta
 
 ## Release Tags
 
-Main-branch pushes qualify changes without publication. Publication requires a
-separately authorized manual run on `main` with `publish: true`; its default is
-false. This input supplements, and never replaces, the protected environments
-and qualification prerequisites described here.
+Main-branch pushes that increase `Directory.Build.props`'s version admit
+publication after qualification. Approve release intent while reviewing the
+version-bump PR. Same-version merges remain qualification-only. An explicitly
+authorized manual run on `main` with `publish: true` supports retries; its
+default is false. Neither route replaces the protected environments or
+qualification prerequisites described here.
 
 Protect immutable full-version tags matching `v[0-9]+.[0-9]+.[0-9]+*`:
 

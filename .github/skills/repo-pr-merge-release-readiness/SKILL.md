@@ -174,10 +174,13 @@ Run this phase when CLI arguments, assurance profiles, exits, canonical results,
 
 ## Phase 8: Explicit Release Admission And Publication Verification
 
-A merge is qualification-only, not publication authorization or release success.
+A same-version merge is qualification-only. A reviewed version increase on main
+admits publication after qualification; merging a version-bump PR therefore
+requires explicit release authorization. Neither admission nor merge proves
+release success.
 
-1. Verify the default-branch push started `.github/workflows/ci.yml` (`Build & Release`) for the merge commit. Its publication jobs must remain skipped.
-2. Only with separate explicit publication authorization, confirm the approved version in `Directory.Build.props` is greater than every immutable reserved or published version, and request a manual run on `main` with `publish: true`. Manual runs default to qualification-only. Confirm the run's source SHA and version before proceeding.
+1. Verify the default-branch push started `.github/workflows/ci.yml` (`Build & Release`) for the merge commit. Publication must stay skipped for a same-version merge; a version increase must proceed through qualification before release reservation.
+2. With explicit release authorization, confirm the approved version in `Directory.Build.props` is greater than every immutable reserved or published version before merging the version-bump PR. For an authorized retry, request a manual run on `main` with `publish: true`. Manual runs default to qualification-only. Confirm the run's source SHA and version before proceeding.
 3. Monitor all required jobs, especially:
    - build/test/security analysis;
    - package, standalone, container, and install smoke;
@@ -204,7 +207,7 @@ Report each phase with one of:
 - `PR READY`: branch pushed and PR created with local receipt;
 - `MERGE READY`: all protected checks/reviews passed;
 - `MERGED / QUALIFICATION RUNNING`: merge observed; no publication admitted;
-- `RELEASE RUNNING`: explicitly authorized manual publication run admitted on `main`;
+- `RELEASE RUNNING`: authorized version-bump merge or explicit manual publication run admitted on `main`;
 - `RELEASED`: immutable tag, GitHub release, NuGet, npm, and required distribution channels verified.
 
 Include exact commands, exits, test/audit/package counts, commit/PR/run/tag identifiers, skipped or remote-only gates, and residual risk. Never replace evidence with a confidence adjective.
