@@ -3,7 +3,7 @@
   "documentSchemaVersion": "3.9.0",
   "producer": {
     "name": "MCP Validator",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "packageId": "McpVal",
     "repositoryUrl": "https://github.com/navalerakesh/mcp-validation-security",
     "packageUrl": "https://www.nuget.org/packages/McpVal#versions-body-tab"
@@ -735,7 +735,7 @@
               "responseClassification": 3,
               "confidence": 3,
               "statusCode": 401,
-              "reason": "Unauthenticated tools/list returned WWW-Authenticate.",
+              "reason": null,
               "metadata": {}
             }
           }
@@ -1403,6 +1403,13 @@
     "totalSignalCount": 7,
     "unsuppressedSignalCount": 7,
     "blockingSignalCount": 6,
+    "blockingClaimIds": [
+      "coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d",
+      "finding:v2:48a9341fe8f1eab7dae521516d908e752bf5477dd999b40d4de39a99ba439014",
+      "finding:v2:8afdd4ac8bff05d4503ccaacbc863c0b05f58694f447c3ca8c88fb0688a17f61",
+      "protocol:v2:c14103a6fda83dcb4b3563c858111727beca46b3d29b6c1823897d780c031752",
+      "vulnerability:v2:67d449ae003c7763f0ddbe483f09c7d902de992b7771515df6aa0663e8be5201"
+    ],
     "reasons": [
       "Critical error recorded: Prompt validation hit an unsafe reflection path.",
       "Server does not advertise prompts capability.",
@@ -1715,7 +1722,7 @@
         "authority": 2,
         "source": {
           "uri": null,
-          "revision": "2026-12-01.2",
+          "revision": "2026-12-02.2",
           "sha256": null
         },
         "applicability": 0,

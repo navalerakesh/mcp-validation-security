@@ -99,7 +99,7 @@ if grep -Fq "github.event_name == 'push'" <<< "$install_smoke_job"; then
   echo "Cross-platform package install smoke must run on pull requests." >&2
   exit 1
 fi
-release_admission_guard="if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true"
+release_admission_guard="if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'"
 grep -Fq 'scripts/tests/release-admission.test.mjs' .github/workflows/ci.yml || {
   echo "Build qualification must execute the release admission contract tests." >&2
   exit 1
@@ -108,7 +108,7 @@ assert_release_admission_guard() {
   local job_name="$1"
   local job_block="$2"
   grep -Fq "$release_admission_guard" <<< "$job_block" || {
-    echo "$job_name requires explicit manual publication admission on refs/heads/main." >&2
+    echo "$job_name requires shared version-bump or manual publication admission on refs/heads/main." >&2
     exit 1
   }
 }

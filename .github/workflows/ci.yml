@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.release-admission.outputs.publish }}
     steps:
       - name: Require successful Windows qualification
         if: ${{ needs.windows-supervision.result != 'success' }}
@@ -70,6 +71,37 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: mcpval-mcp/package-lock.json
+
+      - name: Determine publication admission
+        id: release-admission
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUBLISH_REQUESTED: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$PUBLISH_REQUESTED" == "true" ]]; then
+              publish=true
+            elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ || "$BEFORE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+                echo "Cannot establish the previous main version; use an explicitly approved manual publication run." >&2
+                exit 1
+              fi
+              previous_version=$(git show "${BEFORE_SHA}:Directory.Build.props" | sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p')
+              if [[ ! "$previous_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                echo "Previous main revision must declare one exact VersionPrefix." >&2
+                exit 1
+              fi
+              if [[ "$RELEASE_VERSION" != "$previous_version" ]]; then
+                node scripts/verify-version-promotion.mjs "$previous_version" "$RELEASE_VERSION"
+                publish=true
+              fi
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies
         run: dotnet restore --locked-mode
@@ -343,7 +375,7 @@ jobs:
   release-reservation:
     name: Reserve Immutable Release Tag
     needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -505,11 +537,11 @@ jobs:
             --version "${{ needs.build-and-test.outputs.version }}" \
             --standalone "$executable"
 
-  # Create GitHub Release (Only on main push)
+  # Publish only after version-bump or explicit retry admission on main.
   publish:
     name: Publish Release
     needs: [build-and-test, package, nuget-publish, npm-publish, docker-publish]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1070,7 +1102,7 @@ jobs:
   package-attest:
     name: "Attest Packages (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, nuget-package, npm-package, package-install-smoke]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1097,7 +1129,7 @@ jobs:
   nuget-publish:
     name: "Publish NuGet (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, package, standalone-artifact-smoke, docker-package, package-install-smoke, package-attest, nuget-package, npm-package]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: NuGet
     permissions:
@@ -1169,7 +1201,7 @@ jobs:
   npm-publish:
     name: "Publish npm (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, npm-package, package-install-smoke, package-attest]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: Npm
     permissions:
@@ -1240,7 +1272,7 @@ jobs:
   docker-publish:
     name: "Publish Container (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, docker-package, npm-publish]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: Ghcr
     permissions:

@@ -21,6 +21,53 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Unreleased rule catalog `2026-12-02.2` adds the operator-policy tool
+positive-operation failure finding. A producer-owned policy rejection with an
+explicit observed failure may project a violated operational objective.
+Severity alone, an unobserved reject flag and heuristic findings cannot confer
+that outcome or specification authority. Historical reports are not
+re-evaluated to manufacture this newer attribution.
+
+Unreleased observed-surface scenario revision `2026-12-02.1` records corrected
+unavailable-evidence interpretation for resource/prompt enumeration,
+authentication and error-handling probes. A rejected first page does not
+establish a malformed catalog. Known local budget denial, transient failure
+and authentication requirements do not establish an error-handling violation;
+an unobserved injected interruption does not prove recovery. Earlier artifacts
+retain their original outcomes; re-rendering does not repair historical evidence.
+
+The unreleased `3.9.0` contract also permits optional
+`measurements.toolValidation.toolResults[].resultAssertion`, using the existing
+coverage shape. The `operator-result-assertions` scenario pack projects the
+same observation into canonical coverage and provenance, interpreted as an
+operator-policy objective in operations, not a protocol requirement.
+Private assertion pointer/expected values are omitted from persisted configs.
+Assertion probe provenance retains only allowlisted correlation, method,
+transport, authentication and outcome facts. Transport diagnostic reasons and
+arbitrary probe metadata are omitted before hashing and again during canonical
+cloning, including nested assertion records. Evidence IDs use the same redacted
+projection as persisted contexts.
+Scenarios without assertions retain their prior input-plan digest shape.
+The argument-only library capture helper rejects asserted scenarios rather than
+discarding the check; use `ToolScenarioInputs.CaptureScenarios` for the full plan.
+Changed assertions change material scope; removing a check cannot resolve an
+old failure through an incomparable baseline.
+
+The same unreleased contract adds optional `policyDecision.blockingClaimIds`.
+The policy evaluator records the exact unsuppressed blocking claim identities,
+including regression claims. Missing/null means historical attribution was not
+recorded; renderers do not re-evaluate old policy or infer IDs from reason text.
+An empty list does not imply success: configuration/comparison/integrity signals
+need not refer to a claim. Use `passed`, `reasons` and the recommended exit too.
+HTML, Markdown and wrapper summaries prioritize recorded blockers without
+changing evidence authority or the independent assurance outcomes.
+
+An opted-in incomplete result assertion now blocks balanced/strict policy on a
+first run, with existing policy exit `1` and a typed incomplete assertion claim.
+Completed mismatches also block policy but remain violated claims. Advisory,
+explicit suppressions and regression-only semantics are unchanged. Existing
+scenarios without assertions and historical artifact reading are unaffected.
+
 Unreleased assurance-result `3.9.0` includes optional
 `assurance.assessments.nativeAssessment` and `run.nativeScopeInventory`.
 Native contract `mcpval.native-selected-scope` / `1.0.0` records required,

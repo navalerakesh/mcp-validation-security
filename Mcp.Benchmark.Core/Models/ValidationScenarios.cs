@@ -155,6 +155,9 @@ public class ToolTestScenario
 
     public List<ToolClientInputRound>? ClientInputRounds { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToolResultAssertionConfig? ResultAssertion { get; set; }
+
     /// <summary>
     /// Gets or sets the expected result type or pattern.
     /// </summary>
@@ -164,6 +167,15 @@ public class ToolTestScenario
     /// Gets or sets whether this scenario should expect an error.
     /// </summary>
     public bool ExpectError { get; set; } = false;
+}
+
+public sealed class ToolResultAssertionConfig
+{
+    [JsonRequired]
+    public string Pointer { get; set; } = string.Empty;
+
+    [JsonRequired]
+    public System.Text.Json.JsonElement Expected { get; set; }
 }
 
 public sealed class ToolClientInputRound

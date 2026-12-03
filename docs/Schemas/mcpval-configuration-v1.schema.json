@@ -589,6 +589,44 @@
                           }
                         }
                       },
+                      "ResultAssertion": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "Pointer": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "^(?:/(?:[^~/]|~[01])*){1,16}$",
+                            "description": "Nonempty RFC 6901 JSON Pointer relative to the completed RPC result object; text form only, at most 16 segments. The pointer remains private."
+                          },
+                          "Expected": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "description": "Required private scalar. JSON numeric equality is exact without rounding; strings are ordinal. Encoded scalar is limited to 4096 UTF-8 bytes.",
+                            "maxLength": 4094
+                          }
+                        },
+                        "required": [
+                          "Pointer",
+                          "Expected"
+                        ],
+                        "additionalProperties": false,
+                        "patternProperties": {
+                          "^[pP][oO][iI][nN][tT][eE][rR]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios/items/properties/ResultAssertion/properties/Pointer"
+                          },
+                          "^[eE][xX][pP][eE][cC][tT][eE][dD]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios/items/properties/ResultAssertion/properties/Expected"
+                          }
+                        }
+                      },
                       "ExpectedResult": {
                         "type": [
                           "string",
@@ -609,6 +647,9 @@
                       },
                       "^[cC][lL][iI][eE][nN][tT][iI][nN][pP][uU][tT][rR][oO][uU][nN][dD][sS]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios/items/properties/ClientInputRounds"
+                      },
+                      "^[rR][eE][sS][uU][lL][tT][aA][sS][sS][eE][rR][tT][iI][oO][nN]$(?![\\s\\S])": {
+                        "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios/items/properties/ResultAssertion"
                       },
                       "^[eE][xX][pP][eE][cC][tT][eE][dD][rR][eE][sS][uU][lL][tT]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios/items/properties/ExpectedResult"

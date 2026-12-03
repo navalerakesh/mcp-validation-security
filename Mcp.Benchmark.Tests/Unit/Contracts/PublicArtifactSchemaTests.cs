@@ -11,6 +11,38 @@ namespace Mcp.Benchmark.Tests.Unit.Contracts;
 public sealed class PublicArtifactSchemaTests
 {
     [Theory]
+    [InlineData("/structuredContent/value", "42", true)]
+    [InlineData("/structuredContent/value", "null", true)]
+    [InlineData("/structuredContent/a~1b", "\"text\"", true)]
+    [InlineData("#/value", "42", false)]
+    [InlineData("/value~2", "42", false)]
+    [InlineData("/value", "[]", false)]
+    [InlineData("/value", "{}", false)]
+    public void OperatorAssertionSchema_ShouldRequireAPointerAndTypedScalar(string pointer, string expected, bool valid)
+    {
+        var configuration = JsonSerializer.SerializeToNode(new McpValidatorConfiguration())!;
+        configuration["validation"]!["categories"]!["tools"]!["CustomScenarios"] = new JsonArray(new JsonObject
+        {
+            ["ToolName"] = "owned-tool", ["Parameters"] = new JsonObject(),
+            ["ResultAssertion"] = new JsonObject { ["Pointer"] = pointer, ["Expected"] = JsonNode.Parse(expected) }
+        });
+        if (valid) AssertConforms("mcpval-configuration-v1.schema.json", configuration);
+        else AssertDoesNotConform("mcpval-configuration-v1.schema.json", configuration);
+    }
+
+    [Fact]
+    public void OperatorAssertionSchema_ShouldNotTreatMissingExpectedAsNull()
+    {
+        var configuration = JsonSerializer.SerializeToNode(new McpValidatorConfiguration())!;
+        configuration["validation"]!["categories"]!["tools"]!["CustomScenarios"] = new JsonArray(new JsonObject
+        {
+            ["ToolName"] = "owned-tool", ["Parameters"] = new JsonObject(),
+            ["ResultAssertion"] = new JsonObject { ["Pointer"] = "/value" }
+        });
+        AssertDoesNotConform("mcpval-configuration-v1.schema.json", configuration);
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(-1, false)]
     [InlineData(1, true)]

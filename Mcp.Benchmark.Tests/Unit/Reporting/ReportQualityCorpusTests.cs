@@ -10,6 +10,57 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 
 public class ReportQualityCorpusTests
 {
+    [Fact]
+    public void SafeInventoryScope_ShouldExplainBroaderAssuranceWithoutHidingBlockedObservations()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+            "owned-auth", "protected-catalog", ValidationOutcome.AuthRequired, "Approved credentials are required for this catalog."));
+        var before = JsonSerializer.Serialize(result);
+        var model = new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, false);
+        model.DecisionFacts.Single(fact => fact.Label == "Assurance").Value
+            .Should().StartWith("Discovery and static checks only.");
+        model.ScopeLimit.Should().Contain("Approved credentials are required");
+        new MarkdownReportGenerator().GenerateReport(result).Should()
+            .Contain("**Assessment Scope**").And.Contain("**Core Conformance** | **Incomplete**");
+        JsonSerializer.Serialize(result).Should().Be(before);
+
+        result.Assurance = new()
+        {
+            Profile = AssuranceProfileCatalog.Inventory, Claims = result.Assurance.Claims,
+            Assessments = new()
+            {
+                CoreConformance = new() { Status = CoreConformanceStatus.Nonconformant },
+                SecurityAssurance = new() { Status = SecurityAssuranceStatus.Incomplete },
+                OperationalReadiness = new() { Status = OperationalReadinessStatus.Incomplete }
+            },
+            CertificateEligibility = result.Assurance.CertificateEligibility
+        };
+        new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, false)
+            .DecisionFacts.Single(fact => fact.Label == "Assurance").Value.Should().Contain("Nonconformant");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void SuccessfulInventoryFollowUps_ShouldNotBePresentedAsCurrentGateBlockers(bool interrupted, bool expected)
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.PolicyOutcome = Mcp.Benchmark.Core.Services.ValidationPolicyEvaluator.Evaluate(result, "balanced");
+        if (interrupted) result.Run.TerminationOutcome = ValidationOutcome.Cancelled;
+        var document = new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, false);
+        document.ActionsAreFollowUpOnly.Should().Be(expected);
+        var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, false);
+        var markdown = new MarkdownReportGenerator().GenerateReport(result);
+        if (expected)
+        {
+            html.Should().Contain("Follow-up guidance").And.Contain("operator approves");
+            markdown.Should().Contain(RemediationOrderBuilder.FollowUpNotice)
+                .And.NotContain("Fix blocking dependencies in this order");
+        }
+        else html.Should().Contain("Next priority action");
+    }
+
     [Theory]
     [InlineData("native", NativeAssessmentStatus.Satisfied, 0)]
     [InlineData("native-failed", NativeAssessmentStatus.IssuesFound, 1)]

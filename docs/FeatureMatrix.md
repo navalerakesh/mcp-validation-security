@@ -60,6 +60,7 @@ Tool input/output schemas and returned `structuredContent` are evaluated with JS
 | --- | --- |
 | Protocol | JSON-RPC structure, initialization, capability negotiation, error handling, and response-shape validation |
 | Tools | Bounded `tools/list` pagination and exact observed counts; annotations; bounded local-reference/composition guidance; schema-validated synthetic candidates under execution policy |
+| Operator result assertion (unreleased) | One private pointer/scalar expectation on an admitted read-only tool's completed result; balanced/strict policy gates wrong or incomplete results from the first run, with distinct typed evidence and comparable baseline recovery. No added invocation permission, business load or workflow orchestration. |
 | Prompts | `prompts/list` and `prompts/get` structure, metadata quality, argument guidance, and prompt-safety checks |
 | Resources | `resources/list`, `resources/read`, `resources/templates/list`, URI clarity, MIME guidance, and template ergonomics |
 | Official conformance | Original pinned companion/import plus explicit `--collect-conformance` adapted collection with separate code provenance, run/target binding, credential intentions, aggregate budgets and retained partial debt. Applicability and qualified runtime/path limits remain explicit; ordinary validation does not launch a runner. |

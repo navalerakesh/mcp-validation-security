@@ -9,6 +9,32 @@ public class ValidationPolicyEvaluatorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void BlockingClaimReferences_ShouldExcludeSuppressedAndAdvisoryClaims(bool regressionOnly)
+    {
+        var claims = new[] { BoundaryClaim("blocked"), BoundaryClaim("waived"),
+            BoundaryClaim("advice", AssuranceClaimOutcome.ReviewRequired) };
+        var result = BoundaryResult(claims);
+        if (regressionOnly)
+            result.BaselineComparison = new()
+            {
+                ProfileId = "ci", ProfileRevision = "fixture", IsComparable = true, IsRegression = true,
+                NewNonSuccessClaims = claims.Where(claim => claim.Outcome == AssuranceClaimOutcome.Violated)
+                    .Select(claim => new BaselineClaimChange(claim.ClaimId, claim.Dimension, claim.Authority, claim.Outcome, claim.Subject)).ToList()
+            };
+        var waiver = BoundaryWaiver();
+        waiver.RuleId = "waived";
+        result.PolicyOutcome = ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
+        {
+            RegressionOnly = regressionOnly, Suppressions = [waiver]
+        });
+        result.PolicyOutcome.BlockingClaimIds.Should().Equal("blocked");
+        result.CloneWithoutSecrets().PolicyOutcome!.BlockingClaimIds.Should().Equal("blocked");
+        result.PolicyOutcome.SuppressedSignalCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void HistoricalBaselineWithoutComparabilityEvidence_ShouldBlockEvenAdvisoryPolicy(bool regressionOnly)
     {
         var result = BoundaryResult([]);

@@ -95,7 +95,7 @@ public static class ValidationEvidenceIdBuilder
         return ForCanonicalObservation("coverage", new
         {
             coverage.Blocker, coverage.Confidence, coverage.Lane, coverage.LayerId, coverage.ObservedOutcome, coverage.Origin,
-            Probe = coverage.ProbeContext == null ? null : ForProbe(ValidationResult.SanitizeAssessmentEvidence(coverage.ProbeContext)),
+            Probe = coverage.ProbeContext == null ? null : ForProbe(coverage.ProbeContext),
             coverage.Reason, coverage.Scope, coverage.Status
         });
     }
@@ -104,7 +104,7 @@ public static class ValidationEvidenceIdBuilder
     {
         ArgumentNullException.ThrowIfNull(probe);
 
-        return ForObservation("probe", probe);
+        return ForObservation("probe", ValidationResult.SanitizeProbeContext(probe));
     }
 
     /// <summary>Builds a display token only; never use this lossy form as semantic identity.</summary>

@@ -229,7 +229,8 @@ public static class AssuranceClaimProjector
                     _ => AssuranceRequirementLevel.Policy
                 },
                 Authority = AssuranceAuthority.ProviderPolicy,
-                Source = new AssuranceSourceReference { Revision = AssuranceProfileCatalog.Revision },
+                Source = new AssuranceSourceReference { Revision = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? OperatorResultAssertions.Revision : AssuranceProfileCatalog.Revision },
                 Applicability = coverage.Status == ValidationCoverageStatus.NotApplicable
                     ? AssuranceApplicability.NotApplicable
                     : AssuranceApplicability.Applicable,
@@ -239,7 +240,13 @@ public static class AssuranceClaimProjector
                 EvidenceIds = conflicts.Length == 0 ? [ValidationEvidenceIdBuilder.ForCoverage(coverage)]
                     : new[] { ValidationEvidenceIdBuilder.ForCoverage(coverage) }
                         .Concat(ConflictEvidenceIds(coverage, conflicts)).ToArray(),
-                Summary = coverage.Reason ?? $"Coverage outcome: {coverage.Outcome}."
+                Summary = coverage.Reason ?? $"Coverage outcome: {coverage.Outcome}.",
+                Remediation = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? OperatorResultAssertions.Remediation(coverage.Outcome) : null,
+                Metadata = coverage.LayerId == OperatorResultAssertions.LayerId
+                    ? new(StringComparer.Ordinal) { ["layerId"] = OperatorResultAssertions.LayerId,
+                        ["assertionRevision"] = OperatorResultAssertions.Revision }
+                    : new(StringComparer.Ordinal)
             });
         }
     }
@@ -464,7 +471,8 @@ public static class AssuranceClaimProjector
         if (lane == EvaluationLane.ClientCompatibility) return AssuranceDimension.ClientCompatibility;
         if (lane == EvaluationLane.ExternalConformance) return AssuranceDimension.ExternalConformance;
         if (layerId.Contains("security", StringComparison.OrdinalIgnoreCase)) return AssuranceDimension.Security;
-        if (layerId.Contains("performance", StringComparison.OrdinalIgnoreCase) || layerId.Contains("error", StringComparison.OrdinalIgnoreCase))
+        if (layerId == OperatorResultAssertions.LayerId ||
+            layerId.Contains("performance", StringComparison.OrdinalIgnoreCase) || layerId.Contains("error", StringComparison.OrdinalIgnoreCase))
             return AssuranceDimension.Operations;
         return AssuranceDimension.CoreProtocol;
     }
@@ -527,6 +535,9 @@ public static class AssuranceClaimProjector
                 ValidationOutcome.Skipped or ValidationOutcome.AuthRequired or ValidationOutcome.Cancelled or
                 ValidationOutcome.NotEvaluated or ValidationOutcome.Running)
             return AssuranceClaimOutcome.Incomplete;
+        if (authority == AssuranceAuthority.ProviderPolicy && finding.GateOverride == GateOutcome.Reject &&
+            finding.ObservedOutcome == ValidationOutcome.Failed)
+            return AssuranceClaimOutcome.Violated;
         if (authority is AssuranceAuthority.Heuristic or AssuranceAuthority.ProviderPolicy)
             return AssuranceClaimOutcome.ReviewRequired;
         return finding.ObservedOutcome switch

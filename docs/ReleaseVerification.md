@@ -6,23 +6,257 @@ Every published artifact must identify the same exact version from `Directory.Bu
 
 ## Qualification is not publication
 
-Pull requests, pushes to `main`, and manual runs with the default `publish: false`
-perform qualification and package preparation only. They do not reserve release
-tags, create GitHub releases, attest release packages, or publish registries.
-This permits a reviewed merge without a version bump or publication.
+Pull requests, same-version pushes to `main`, and manual runs with the default
+`publish: false` perform qualification and package preparation only.
 
-Only an explicitly authorized manual `Build & Release` run on `main` with
-`publish: true` admits release processing. It reruns the same qualification,
-including Windows supervision, mutation, report quality, package matrices and
-clean installs, before immutable tag reservation. Protected `NuGet`, `Npm` and
-`Ghcr` environment approvals and byte-identical retry checks remain required.
-Other branches cannot publish even when that input is true.
+A reviewed version increase in `Directory.Build.props` is release intent:
+merging it into `main` starts qualification and then publication in the same
+`Build & Release` run. The workflow compares the new version with the previous
+main revision from the push event. Missing history, invalid previous versions
+and version rollback fail explicitly rather than guessing release intent.
+Reviewers must approve the version and release notes before merging such a PR.
 
-Before that separate publication run, choose an explicitly approved version
-greater than every reserved or published immutable version. A merge-only change
-does not authorize a new version, and an existing version is never overwritten.
-The duplicate-tag guard remains defense in depth, not the mechanism for opting
-out of publication.
+An explicitly authorized manual run on `main` with `publish: true` remains
+available for retries. Both routes require Windows supervision, mutation,
+report quality, package matrices and clean installs before immutable tag
+reservation. Protected `NuGet`, `Npm` and `Ghcr` environment approvals and
+byte-aware retry checks remain required. Other branches cannot publish.
+
+Choose a version greater than every reserved or published immutable version.
+An existing version is never overwritten. The duplicate-tag guard remains
+defense in depth, not the mechanism for opting out of publication.
+
+## Candidate operator journey
+
+The candidate is not a published release. Keep published and candidate installs
+separate, pin their exact bytes/source revisions, and do not infer publication
+from `--version` alone. The prepared candidate now prints `3.3.0`; older local
+rehearsals printed `3.2.0`. Do not upload rehearsal bytes under the existing
+immutable registry version.
+
+### Install and switch explicitly
+
+Prerequisites: .NET 8 for the NuGet tool, or a supported standalone binary;
+Node 24.19.x through 24.x for the current npm wrapper. Native CLI validation
+does not require Node. Node is needed for the owned JavaScript fixture and
+for optional official collection under its separately qualified runtime.
+
+The following POSIX-shell example preserves the published installation.
+Set `CANDIDATE_FEED` to an absolute directory containing the reviewed candidate
+NuGet package and `WRAPPER_TGZ` to the matching reviewed npm archive:
+
+```bash
+dotnet tool install McpVal --tool-path ./published-cli --version 3.2.0
+./published-cli/mcpval --version
+
+mkdir -p ./candidate
+cat > ./candidate/NuGet.Config <<EOF
+<configuration><packageSources><clear />
+<add key="reviewed-candidate" value="$CANDIDATE_FEED" />
+</packageSources></configuration>
+EOF
+NUGET_PACKAGES="$PWD/candidate/cache" dotnet tool install McpVal \
+  --tool-path ./candidate/tool --version 3.3.0 \
+  --configfile ./candidate/NuGet.Config
+npm install --prefix ./candidate/wrapper --ignore-scripts "$WRAPPER_TGZ"
+export MCPVAL_CLI_PATH="$PWD/candidate/tool/mcpval"
+"$MCPVAL_CLI_PATH" config-schema --commands
+"$MCPVAL_CLI_PATH" config-schema
+```
+
+Use an XML-safe feed path, or create the equivalent NuGet source with your
+package manager. The explicit local-only feed and empty cache prevent an
+already-cached package from substituting for the candidate. Verify archive
+hashes against the candidate receipt before installing. After publication is
+independently verified, install the same version from the public registries:
+
+```bash
+dotnet tool update --global McpVal --version 3.3.0
+npm install --global mcpval-localmcp@3.3.0
+```
+
+Configure the MCP host to launch the installed candidate wrapper, with
+`MCPVAL_CLI_PATH` set to the absolute candidate executable. Installing the npm
+package does not install the CLI. Keep the two package sources paired.
+Upgrade both for new capabilities. An older same-major wrapper can continue
+using commands its manifest admits, but does not acquire new tool inputs merely
+because the CLI supports them. Cross-major compatibility is not implied.
+
+### Choose the route and decision
+
+| Operator task | Supported route | Decision and prerequisites |
+| --- | --- | --- |
+| First inspection | CLI `--assurance inventory` in default Safe mode | No active tool execution; incomplete independent assurance is expected |
+| Authenticated assessment | CLI plus environment `tokenRef` in [Quick Start](../QUICKSTART.md#3-validate-an-authenticated-server) | No credential in argv/config values; noninteractive CI needs provisioned credentials |
+| Approved active diagnostics | Candidate CLI `--assurance native --mode standard` | Inspect native status, independent findings and host policy; native satisfaction alone does not override a failed policy |
+| Reviewed local server | CLI `validate` or `health-check` with the exact reviewed STDIO command | Executes local code with caller privileges; `discover` is HTTP-only |
+| Saved read-only check | [Runnable owned check](AssessmentIntegration.md#runnable-owned-check), balanced policy | Matching first run `0`; wrong value or incomplete assertion blocked by policy `1`; invalid configuration `64` |
+| GitHub Action | Matching action source plus reviewed package; `config-file`, explicit `assurance` and `mode` | Inspect `exit-code`, `policy-passed`, `artifact-state` and `result-path`; artifact publication is not assessment success |
+| Approved active agent call | Local STDIO wrapper with an operator-provisioned HTTPS context | No arbitrary native STDIO context or agent-controlled execution mode; credentials use endpoint-bound aliases |
+| Read retained evidence | Wrapper `resources/read` on an issued artifact URI, or CLI offline `report` | Verifies retained evidence without a target call; reading does not renew or consume execution approval |
+| Rerun after correction | CLI/CI with the original private configuration, or a fresh approved wrapper context | Do not reuse a consumed context/run ID; do not execute redacted public result configuration |
+
+For a remote operator-owned target, set `MCP_TARGET` to its exact HTTPS endpoint:
+
+```bash
+"$MCPVAL_CLI_PATH" validate --server "$MCP_TARGET" --assurance inventory \
+  --output ./candidate/inventory
+"$MCPVAL_CLI_PATH" validate --server "$MCP_TARGET" --config ./auth.json \
+  --access authenticated --assurance native --mode standard \
+  --output ./candidate/native
+```
+
+The second command is active work and requires explicit target approval.
+For automated saved checks, follow the private configuration recipe rather
+than treating these generic diagnostics as a business assertion.
+
+**Exit `1` is a host decision, not a synonym for a target violation.** Read
+`policyDecision.reasons`, `blockingClaimIds` and the referenced claim outcome:
+`violated` means an observed assertion mismatch; `incomplete` means the needed
+completion was not established. The report's leading action links to that
+claim. Authentication, runtime and cancellation exits retain their documented
+precedence. CLI, Action and wrapper must preserve the same canonical outcome.
+
+### Migrate evidence without rewriting history
+
+Keep the published package and its original result for audit. Render it with
+the candidate without contacting the target:
+
+```bash
+"$MCPVAL_CLI_PATH" report --input "$PUBLISHED_RESULT" --format html \
+  --output ./candidate/historical.html
+"$MCPVAL_CLI_PATH" validate --server "$MCP_TARGET" --assurance inventory \
+  --baseline "$PUBLISHED_RESULT" --output ./candidate/comparison
+```
+
+The second command is a new assessment, not offline reading. A representative
+published 3.2.0 result (schema 3.8.0) is readable, but its old profile revision
+and absent material-scope identity cannot establish a comparable new baseline.
+Expect exit `1`, `baselineComparison.isComparable: false`, a reason and retained
+current artifacts, not silent resolution or a request to edit historical JSON.
+Establish a new approved baseline under the candidate only after examining
+its selected outcome and exact required assertion claims.
+
+### Version recommendation and channel reconciliation
+
+**Approved target: 3.3.0, pending final release qualification and publication.**
+Release size alone does not require a major version. The installed comparison
+against published 3.2.0 preserves all five commands and 101 parser-facing option
+contracts, including aliases, arity, defaults and secrecy. All 191 existing
+configuration properties remain with their types, enum values and required
+fields; the candidate exports 194 properties.
+
+The new native profile and result assertions are opt-in. The result schema's
+3.9.0 additions retain the historical 3.8.0 reader. Published-wrapper health,
+Safe inventory and retained-resource reads also passed with the candidate CLI;
+new wrapper capabilities still require its matching update. These observations
+support a minor release, not a claim that every consumer or setting was tested.
+
+There are intentional corrective behavior changes, not a zero-migration promise.
+Eleven schema admission constraints now bound retry/timeout values or reject
+formerly inert workload/execution settings. Corrected verdicts, exact claim
+identities and suppression matching can change CI outcomes. The published
+baseline comparator already required matching profile revisions; new results
+also require recorded target/protocol/material-scope identity. Never reproduce
+false passes or invent missing identity merely to make an old baseline compare.
+The migration table below is required release guidance. Any subsequently
+demonstrated removal of a supported public contract must be repaired or trigger
+a new version decision before publication.
+
+Unavailable catalog pages and unobserved error/recovery probes now retain
+incomplete evidence rather than inventing target failures. For example, an
+owned persistent-503 or authentication-required native assessment under an
+exhausted request budget returns incomplete exit `2`, not a framework error or
+an error-handling violation. This changes incorrect prior conclusions, not
+the meaning of the existing exit codes. A connection reset that prevents
+bootstrap remains target-unavailable exit `75`.
+
+| Consumer | Concrete migration |
+| --- | --- |
+| CLI | Select the assessment explicitly; `native` was unavailable in published 3.2.0. A previously ignored average-latency limit now gates completed catalog measurements. |
+| Private config | For example, `testExecution.continueOnFailure: false` is rejected rather than silently ignored; restore the supported default and use the documented scope controls. An explicit `responseTimeThresholdMs: 1000` now enforces the inclusive average catalog limit. Keep assertion/arguments private; redacted result configuration cannot replace them. |
+| Baseline automation | Archive 3.2.0 evidence; establish a new comparable baseline. Do not manufacture new scope hashes or carry old claim IDs into suppression rules. Component selectors now use exact case, so a waiver for `getfile` does not match `GetFile`. |
+| Artifact readers | Read schema version separately from package version. Handle optional native and blocker fields; absent historical attribution remains unknown. Exit `1` requires typed reason inspection. |
+| Action | Pin the matching action revision and CLI package; keep artifact publication separate from policy success. Use a protected secret input/environment, not a token embedded in config. |
+| Wrapper | Upgrade CLI and wrapper together. Reprovision operator-owned contexts for the intended version/configuration; resource references never become permission to rerun. |
+
+Observed on 2026-12-02: GitHub's latest release is v3.1.0, while NuGet and npm
+publish 3.2.0. The NuGet 3.2.0 archive identifies source `164bda7`; these are not
+the candidate bytes. Preserve existing packages, tags, signatures and digests.
+The immutable v3.2.0 tag and npm's published SLSA provenance also identify
+`164bda7`; the npm provenance subject digest matches the downloaded archive.
+Its referenced Actions run `46465673406` returned HTTP 404 during this review.
+That missing history does not establish which publication job failed or why
+GitHub has no corresponding release. Preserve the registry provenance and
+digest ledger; do not reconstruct an unavailable workflow receipt.
+
+Before publication:
+
+1. Reconcile the historical 3.2.0 channel ledger from original build artifacts,
+   immutable tag/source and registry provenance. Do not attach rebuilt
+   candidate binaries to a historical release or republish 3.2.0.
+2. Synchronize the approved version from `Directory.Build.props`, then qualify
+   those **new versioned bytes** on all supported platforms. Historical
+   same-version rehearsals are not that proof.
+3. Complete exact-head protected checks and the entire package/install workflow
+   before merging. Merging this approved version increase starts release
+   processing automatically; same-version merges do not publish.
+4. Approve the protected deployment environments when requested, then verify
+   GitHub, NuGet, npm and required distribution manifests independently.
+   Use manual `publish: true` on the same source revision for an authorized retry.
+   Update stable aliases only under the existing release workflow.
+5. If any channel fails or is indexing, report the partial state and follow the
+   byte-aware retry rules below; never overwrite a mismatching immutable asset.
+
+**Release gate: NO-GO** until the versioned candidate, hosted checks, required
+approvals and channel reconciliation are complete. This is separate from the
+local journey's passing controls. Independently operated HTTPS/authorization
+evidence remains necessary for claims about those deployments, not something
+inferred from owned fixture tests.
+
+### Independent and deferred sessions
+
+The following are acceptance protocols, not completed tests. Formal human
+screen-reader and comprehension studies are deferred and are **not blockers
+for the next scoped CLI/local-MCP release**. Automated accessibility, keyboard,
+reflow, visual inspection, report parity and supported print checks remain
+required. Do not claim full WCAG conformance, native screen-reader acceptance
+or independently validated usability. The existing
+[acceptance handoff](AssessmentIntegration.md#independent-pilot-and-acceptance-handoff)
+remains available for subsequent qualification.
+
+1. **Authenticated HTTPS and agent pilot.** A target owner approves the exact
+   HTTPS endpoint, read-only operation/arguments, protocol, request/time limits
+   and expected scalar. The operator provisions a least-privileged credential,
+   valid TLS trust, a private native config and a fresh wrapper context outside
+   the untrusted workspace. Follow the CLI health/native commands above, then
+   the wrapper's [context invocation](../mcpval-mcp/README.md#single-use-operator-approved-contexts).
+   Observe matching, wrong, missing-completion and recovery cases. Verify
+   identical claim/outcome/policy facts in CLI JSON, Action artifacts and wrapper
+   `structuredContent`, and no new target traffic during retained-resource reads.
+   Record consent, source/package hashes, redacted request audit, context-use
+   outcome, artifact digests and any assistance required. A second use of the
+   consumed context must be rejected; a legitimate rerun requires a fresh one.
+2. **Screen-reader and keyboard session.** A reviewer uses VoiceOver/Safari or
+   NVDA/Firefox with the retained pass, failed, incomplete and dense reports.
+   Without a mouse, locate target/job, decision, reason, current action and exact
+   evidence; open/close supporting disclosures and return to the action.
+   Repeat at 200% zoom and narrow reflow. Record browser/assistive-technology
+   versions, focus/reading-order failures, inaccessible names and completion
+   without assistance. Check print as a separate task; do not claim tagged PDF.
+3. **Comprehension session.** A maintainer unfamiliar with the implementation
+   follows installation and authentication docs, saves one check, introduces
+   an owned wrong value, and recovers using the unchanged private config.
+   Ask them to explain why an incomplete assertion can yield exit `1`, why
+   native satisfaction is not full conformance, and why evidence read access
+   does not authorize reruns. Retain the first point of confusion, corrections
+   needed and their unprompted explanation, not merely a satisfaction score.
+
+An owned loopback HTTP credential-reference check is not a substitute for the
+first pilot's HTTPS trust and independent operator boundary. Likewise, one
+bounded deadline test is not a production soak, and repository-authored labels
+are not independent AI-safety calibration holdouts. Qualification claims must
+name the exercised boundary and leave these wider claims pending.
 
 ## Standalone binaries
 

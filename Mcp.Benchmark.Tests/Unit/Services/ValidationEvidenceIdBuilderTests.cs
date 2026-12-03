@@ -144,11 +144,16 @@ public sealed class ValidationEvidenceIdBuilderTests
     }
 
     [Fact]
-    public void ProbeIdentity_ShouldRetainConflictingMetadataEvenWhenProbeIdIsReused()
+    public void ProbeIdentity_ShouldRetainCorrelationButExcludePrivateDiagnostics()
     {
         var first = new ProbeContext { ProbeId = "same", Method = "tools/call", Metadata = new() { ["tool"] = "Search" } };
         var second = new ProbeContext { ProbeId = "same", Method = "tools/call", Metadata = new() { ["tool"] = "search" } };
-        ValidationEvidenceIdBuilder.ForProbe(first).Should().NotBe(ValidationEvidenceIdBuilder.ForProbe(second));
+        ValidationEvidenceIdBuilder.ForProbe(first).Should().Be(ValidationEvidenceIdBuilder.ForProbe(second));
+        var differentRequest = new ProbeContext { ProbeId = "same", Method = "tools/call", RequestId = "other-request" };
+        ValidationEvidenceIdBuilder.ForProbe(first).Should().NotBe(ValidationEvidenceIdBuilder.ForProbe(differentRequest));
+        var differentOutcome = new ProbeContext
+        { ProbeId = "same", Method = "tools/call", ResponseClassification = ProbeResponseClassification.AuthenticationChallenge };
+        ValidationEvidenceIdBuilder.ForProbe(first).Should().NotBe(ValidationEvidenceIdBuilder.ForProbe(differentOutcome));
         ValidationEvidenceIdBuilder.ForExecutionError("a.b").Should().NotBe(ValidationEvidenceIdBuilder.ForExecutionError("a-b"));
     }
 

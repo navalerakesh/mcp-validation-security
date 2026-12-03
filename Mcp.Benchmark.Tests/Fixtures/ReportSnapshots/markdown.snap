@@ -188,7 +188,7 @@ Server reflected untrusted prompt content without sanitization.
 - Outcome: **Violated**; dimension: Security; requirement: SecurityControl
 - Authority: DeterministicSecurity; recorded confidence: High
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-01.2`; source: `Not recorded`
+- Source revision: `2026-12-02.2`; source: `Not recorded`
 - Recorded correction: Sanitize and label untrusted content before returning it.
 - Evidence reference: `probe-prompt-get-reflection-200`
 - Evidence reference: `security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f`
@@ -261,31 +261,24 @@ Compact next-step guidance derived from the highest-signal evidence in this run.
 
 Fix blocking dependencies in this order so later validation evidence becomes trustworthy instead of merely quieter.
 
-### Priority 1: Bootstrap & Protocol Version
+### Priority 1: Current policy blockers
 
-**Impact after fix:** Establish trustworthy protocol and execution evidence before interpreting dependent results.
+**Impact after fix:** Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.
 
 | Issue | Fix | Component | Evidence |
 | :--- | :--- | :--- | :--- |
+| Server reflected untrusted prompt content without sanitization. | Sanitize and label untrusted content before returning it. | `prompt:get` | [Guideline] · `MCP.SECURITY.PROMPT_INJECTION` · Critical |
 | Server ignored the requested MCP protocol version. | Echo the negotiated protocol version in initialize.result. | `Initialization` | [Spec] · `MCP.INIT.VERSION_NEGOTIATION` · High |
+| Tool 'delete_repo' does not declare annotations.destructiveHint. | Review the recorded finding and its source before deciding on a correction. | `delete_repo` | [Guideline] · `MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING` · High |
 | One tool response omitted the outer result object. | Review the recorded finding and its source before deciding on a correction. | `tools/call` | [Spec] · `MCP.TOOL.CALL.RESULT_OBJECT_MISSING` · Medium |
 | Server does not advertise prompts capability. | Collect the missing admitted evidence; absence is not proof of a server defect. | `prompts/list` | [Guideline] · `coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d` · Not recorded |
 
-### Priority 3: Advertised Capabilities
-
-**Impact after fix:** Align the recorded capability contracts and client expectations; preserve the distinction between discovery and execution.
-
-| Issue | Fix | Component | Evidence |
-| :--- | :--- | :--- | :--- |
-| Tool 'delete_repo' does not declare annotations.destructiveHint. | Review the recorded finding and its source before deciding on a correction. | `delete_repo` | [Guideline] · `MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING` · High |
-
-### Priority 4: AI Safety, Security, And Performance
+### Priority 5: AI Safety, Security, And Performance
 
 **Impact after fix:** Review advisory safety findings and measured operational evidence within their declared scope.
 
 | Issue | Fix | Component | Evidence |
 | :--- | :--- | :--- | :--- |
-| Server reflected untrusted prompt content without sanitization. | Sanitize and label untrusted content before returning it. | `prompt:get` | [Heuristic] · `MCP.SECURITY.PROMPT_INJECTION` · Critical |
 | Tool 'delete_repo' has parameters without descriptions. | Review the recorded finding and its source before deciding on a correction. | `delete_repo` | [Heuristic] · `AI.TOOL.SCHEMA.PARAMETER_DESCRIPTION_MISSING` · Medium |
 
 ## 7. Validation Envelope

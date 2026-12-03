@@ -339,7 +339,7 @@ button:disabled { color: var(--muted); cursor: default; }
       <section class="decision-panel" id="assessment-decision" aria-labelledby="assessment-decision-title">
         <div class="decision-grid"><div class="decision-narrative"><p class="section-kicker">Assessment decision</p>
         <h2 id="assessment-decision-title">Provider certificate requirements not met</h2>
-        <p class="decision-reason">Strict policy blocked the validation result with 6 blocking signal(s).</p>
+        <p class="decision-reason">Server reflected untrusted prompt content without sanitization.</p>
         <p class="scope-limit"><strong>Scope limit:</strong> prompt-surface / prompts/list: Skipped. Server does not advertise prompts capability.</p>
         </div><dl class="assessment-facts decision-facts">
           <div><dt><span>Execution</span></dt><dd>Completed</dd></div>
@@ -364,9 +364,9 @@ button:disabled { color: var(--muted); cursor: default; }
 </dl><p class="catalog-summary">Recorded catalog — Tools: 2; Resources: 1; Prompts: unavailable; Resource templates: unavailable (enumeration only; not resource reads).</p><a href="#technical-evidence">Explore capability evidence</a></section>
 <section class="support-card next-action-card" aria-labelledby="next-action-title"><div class="support-card-heading"><h2 id="next-action-title">Next priority action</h2>
 <span class="tone-chip tone-neutral">Priority 1</span></div>
-<h3 class="next-action-summary">Echo the negotiated protocol version in initialize.result.</h3><p class="action-component"><strong>Component:</strong> <code>Initialization</code></p>
-<p class="action-impact"><strong>Why it matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p><p class="action-kind">Remediation</p>
-<a class="next-action-link" href="#action-bc96e00c6dddc2f43706c99ffd6c7aee61544157fd04d7073d948a28f4545508">Review action and evidence</a></section>
+<h3 class="next-action-summary">Sanitize and label untrusted content before returning it.</h3><p class="action-component"><strong>Component:</strong> <code>prompt:get</code></p>
+<p class="action-impact"><strong>Why it matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p><p class="action-kind">Remediation</p>
+<a class="next-action-link" href="#action-bf077e5426aebf5f568c8833875155a1f6320198395f5a7c42150223e2cf8808">Review action and evidence</a></section>
 </div>
 
       <section class="assessment-section" id="evidence-and-actions" aria-labelledby="evidence-and-actions-title">
@@ -667,28 +667,54 @@ button:disabled { color: var(--muted); cursor: default; }
 <section class="assessment-section"><details class="report-section" open><summary class="section-summary"><span class="disclosure-chevron" aria-hidden="true"></span><h2 class="disclosure-label" id="priority-actions-title">Priority actions</h2><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
 <p>Address dependency gates in the recorded order. Remediation and collecting missing evidence are different tasks; neither changes an existing finding.</p>
           <ol class="priority-list">
-            <li class="action-row" id="action-bc96e00c6dddc2f43706c99ffd6c7aee61544157fd04d7073d948a28f4545508" data-action-kind="Remediation">
+            <li class="action-row" id="action-bf077e5426aebf5f568c8833875155a1f6320198395f5a7c42150223e2cf8808" data-action-kind="Remediation">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 1</div>
-                <div class="action-category">Bootstrap &amp; Protocol Version · Remediation</div>
+                <div class="action-category">Current policy blockers · Remediation</div>
+              </div>
+              <div class="ledger-body">
+<h3 class="action-title">Sanitize and label untrusted content before returning it.</h3><p>Server reflected untrusted prompt content without sanitization.</p>
+<p class="ledger-copy"><strong>Why this matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p>
+                    <div class="ledger-links"><strong>Component:</strong> <code>prompt:get</code> · <strong>Evidence:</strong> [Guideline] <code>MCP.SECURITY.PROMPT_INJECTION</code> · <strong>Severity:</strong> Critical</div>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Domain evidence: prompt:get</a> · <a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Exact claim</a></p>
+              </div>
+            </li>
+            <li class="action-row" id="action-953e54d593be683a6e8609531e2d2526853711be5ee988cbc6b82c2327992886" data-action-kind="Remediation">
+              <div class="ledger-rail">
+                <div class="ledger-kicker">Priority 1</div>
+                <div class="action-category">Current policy blockers · Remediation</div>
               </div>
               <div class="ledger-body">
 <h3 class="action-title">Echo the negotiated protocol version in initialize.result.</h3><p>Server ignored the requested MCP protocol version.</p>
-<p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
+<p class="ledger-copy"><strong>Why this matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>Initialization</code> · <strong>Evidence:</strong> [Spec] <code>MCP.INIT.VERSION_NEGOTIATION</code> · <strong>Severity:</strong> High</div>
                     <div class="ledger-links"><strong>Specification:</strong> <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle</a></div>
 <details class="assessment-reference evidence-peek" data-claim-target="claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Navigate to canonical claim</a></p></div></details>
 <p><a href="#domain-claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Domain evidence: Initialization</a> · <a href="#claim-62588902dc30e8867933f2d0589c5c7efd5bb6210423249d915bff585fbfa547">Exact claim</a></p>
               </div>
             </li>
+            <li class="action-row" id="action-0a6173dbd86728920e682631d163f728d8fcbf50668afb3e2855af6d4f757e1e" data-action-kind="Review evidence">
+              <div class="ledger-rail">
+                <div class="ledger-kicker">Priority 1</div>
+                <div class="action-category">Current policy blockers · Review evidence</div>
+              </div>
+              <div class="ledger-body">
+<h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
+<p class="ledger-copy"><strong>Why this matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p>
+                    <div class="ledger-links"><strong>Component:</strong> <code>delete_repo</code> · <strong>Evidence:</strong> [Guideline] <code>MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING</code> · <strong>Severity:</strong> High</div>
+<details class="assessment-reference evidence-peek" data-claim-target="claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Navigate to canonical claim</a></p></div></details>
+<p><a href="#domain-claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Domain evidence: delete_repo</a> · <a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Exact claim</a></p>
+              </div>
+            </li>
             <li class="action-row" id="action-1ffd692c9e4c654022b3967bd87f1e55950073ed522cd2fc00a889e2bd36134f" data-action-kind="Review evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 1</div>
-                <div class="action-category">Bootstrap &amp; Protocol Version · Review evidence</div>
+                <div class="action-category">Current policy blockers · Review evidence</div>
               </div>
               <div class="ledger-body">
 <h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>One tool response omitted the outer result object.</p>
-<p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
+<p class="ledger-copy"><strong>Why this matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>tools/call</code> · <strong>Evidence:</strong> [Spec] <code>MCP.TOOL.CALL.RESULT_OBJECT_MISSING</code> · <strong>Severity:</strong> Medium</div>
 <details class="assessment-reference evidence-peek" data-claim-target="claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Navigate to canonical claim</a></p></div></details>
 <p><a href="#domain-claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Domain evidence: tools/call</a> · <a href="#claim-7833af8cafc62aa0c5bf6189ff3c0ec6f113369393351a3ec194456870e4e8f7">Exact claim</a></p>
@@ -697,45 +723,19 @@ button:disabled { color: var(--muted); cursor: default; }
             <li class="action-row" id="action-ba1bd7cc1dbcece36785ec7eeab14242aa9bb445cb3c011f07b755f648e35288" data-action-kind="Collect evidence">
               <div class="ledger-rail">
                 <div class="ledger-kicker">Priority 1</div>
-                <div class="action-category">Bootstrap &amp; Protocol Version · Collect evidence</div>
+                <div class="action-category">Current policy blockers · Collect evidence</div>
               </div>
               <div class="ledger-body">
 <h3 class="action-title">Collect the missing admitted evidence; absence is not proof of a server defect.</h3><p>Server does not advertise prompts capability.</p>
-<p class="ledger-copy"><strong>Why this matters:</strong> Establish trustworthy protocol and execution evidence before interpreting dependent results.</p>
+<p class="ledger-copy"><strong>Why this matters:</strong> Resolve the recorded blockers of this selected job before optional advice or unrelated evidence collection.</p>
                     <div class="ledger-links"><strong>Component:</strong> <code>prompts/list</code> · <strong>Evidence:</strong> [Guideline] <code>coverage:v2:6f29d9375f9cc3a5f770fce8eacf6c5d1e1531d4e50c3bb1d3d8b74d7dd1429d</code> · <strong>Severity:</strong> Not recorded</div>
 <details class="assessment-reference evidence-peek" data-claim-target="claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Navigate to canonical claim</a></p></div></details>
 <p><a href="#domain-claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Domain evidence: prompts/list</a> · <a href="#claim-37d12fe984b167dbe6d550cb7350916a0facfa7a7767bc49eabbadd37439cf0c">Exact claim</a></p>
               </div>
             </li>
-            <li class="action-row" id="action-56cfd0b0a0034d827e6affd9510850a4fbc09a94c2fb77fec7cc21c8c8a957aa" data-action-kind="Review evidence">
+            <li class="action-row" id="action-d9835caa1ecffa029bc1e08479e34252f97d42775a8dd41cc7e84021fdec6fe5" data-action-kind="Review evidence">
               <div class="ledger-rail">
-                <div class="ledger-kicker">Priority 3</div>
-                <div class="action-category">Advertised Capabilities · Review evidence</div>
-              </div>
-              <div class="ledger-body">
-<h3 class="action-title">Review the recorded finding and its source before deciding on a correction.</h3><p>Tool &#39;delete_repo&#39; does not declare annotations.destructiveHint.</p>
-<p class="ledger-copy"><strong>Why this matters:</strong> Align the recorded capability contracts and client expectations; preserve the distinction between discovery and execution.</p>
-                    <div class="ledger-links"><strong>Component:</strong> <code>delete_repo</code> · <strong>Evidence:</strong> [Guideline] <code>MCP.GUIDELINE.TOOL.DESTRUCTIVE_HINT_MISSING</code> · <strong>Severity:</strong> High</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Domain evidence: delete_repo</a> · <a href="#claim-4b4431859513d6af8d7383ba2ff59b0fc13d0311a5c1436391541c018be5d40e">Exact claim</a></p>
-              </div>
-            </li>
-            <li class="action-row" id="action-e038b2cc80f09c7365a5f233855fd9de6e3d1ff0abe4e20e8c51a7769773a1cf" data-action-kind="Remediation">
-              <div class="ledger-rail">
-                <div class="ledger-kicker">Priority 4</div>
-                <div class="action-category">AI Safety, Security, And Performance · Remediation</div>
-              </div>
-              <div class="ledger-body">
-<h3 class="action-title">Sanitize and label untrusted content before returning it.</h3><p>Server reflected untrusted prompt content without sanitization.</p>
-<p class="ledger-copy"><strong>Why this matters:</strong> Review advisory safety findings and measured operational evidence within their declared scope.</p>
-                    <div class="ledger-links"><strong>Component:</strong> <code>prompt:get</code> · <strong>Evidence:</strong> [Heuristic] <code>MCP.SECURITY.PROMPT_INJECTION</code> · <strong>Severity:</strong> Critical</div>
-<details class="assessment-reference evidence-peek" data-claim-target="claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Read evidence here</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="peek-content"><p><a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Navigate to canonical claim</a></p></div></details>
-<p><a href="#domain-claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Domain evidence: prompt:get</a> · <a href="#claim-05a82f8e05bb2d196f9895647428c25363ebc351646410694e1fef9195cc861c">Exact claim</a></p>
-              </div>
-            </li>
-            <li class="action-row" id="action-6659fbd1368285b47c78dd28e943a417744a79e916da0ee8c7c55f1348993e3b" data-action-kind="Review evidence">
-              <div class="ledger-rail">
-                <div class="ledger-kicker">Priority 4</div>
+                <div class="ledger-kicker">Priority 5</div>
                 <div class="action-category">AI Safety, Security, And Performance · Review evidence</div>
               </div>
               <div class="ledger-body">
@@ -1563,7 +1563,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Server reflected untrusted prompt content without sanitization.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> DeterministicSecurity · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-12-01.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-02.2 · —</p>
           <p><strong>Recorded correction:</strong> Sanitize and label untrusted content before returning it.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>probe-prompt-get-reflection-200</code> (canonical reference; see the JSON evidence record)</li>
@@ -1572,7 +1572,7 @@ button:disabled { color: var(--muted); cursor: default; }
         </article>
       </details></details></section>
 
-      <footer class="footer">MCPVal 3.2.0 · Run <code>e2a02c699e24</code> · Full report · <a href="#method-and-provenance">Provenance</a></footer>
+      <footer class="footer">MCPVal 3.3.0 · Run <code>e2a02c699e24</code> · Full report · <a href="#method-and-provenance">Provenance</a></footer>
     </main>
   </div>
   <script>(() => {

@@ -7,7 +7,7 @@ namespace Mcp.Benchmark.Infrastructure.Scenarios;
 
 public sealed class BuiltInObservedSurfaceScenarioPack : IValidationScenarioPack
 {
-    private const string Revision = "2026-11-24.2";
+    private const string Revision = "2026-12-02.1";
     private readonly IReadOnlyList<IValidationScenario> _scenarios;
 
     public BuiltInObservedSurfaceScenarioPack()

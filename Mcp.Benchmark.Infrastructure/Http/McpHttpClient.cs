@@ -584,8 +584,7 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
             using var requestMessage = CreatePostRequestMessage(
                 endpoint,
                 new DelayedAbortJsonContent(payload, TimeSpan.FromMilliseconds(250)),
-                authentication: null,
-                acceptWildcard: true);
+                authentication: null);
 
             var observed = await SendObservedAsync(requestMessage, timeoutTokenSource.Token).ConfigureAwait(false);
             using var response = observed.Response;
@@ -639,8 +638,7 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
             using var requestMessage = CreatePostRequestMessage(
                 endpoint,
                 new InterruptingJsonContent(payload),
-                authentication: null,
-                acceptWildcard: true);
+                authentication: null);
 
             var observed = await SendObservedAsync(requestMessage, cancellationToken).ConfigureAwait(false);
             using var response = observed.Response;
@@ -1050,7 +1048,6 @@ public class McpHttpClient : IMcpHttpClient, IDisposable
                 endpoint,
                 content,
                 authentication: null,
-                acceptWildcard: true,
                 includeSessionId: ShouldIncludeSessionHeader(method),
                 identity: identity);
 

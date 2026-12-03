@@ -282,6 +282,9 @@ public class IndividualToolResult
     /// </summary>
     public bool ExecutionSuccessful { get; set; } = false;
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ValidationCoverageDeclaration? ResultAssertion { get; set; }
+
     /// <summary>
     /// Gets or sets the human-friendly display title for the tool, if declared.
     /// </summary>

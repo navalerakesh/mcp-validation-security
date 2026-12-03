@@ -12,6 +12,24 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class PromptValidatorUnitTests
 {
     [Theory]
+    [InlineData(503)]
+    [InlineData(-1)]
+    public async Task UnavailableFirstPromptPage_ShouldRetainEnumerationDebt(int status)
+    {
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(http => http.CallAsync(It.IsAny<string>(), "prompts/list", It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = false, StatusCode = status, Error = "private-unavailable-canary" });
+        var validator = new PromptValidator(Mock.Of<ILogger<PromptValidator>>(), client.Object,
+            new JsonSchemaValidator(), new EmbeddedSchemaRegistry(), Mock.Of<IContentSafetyAnalyzer>());
+        var result = await validator.ValidatePromptDiscoveryAsync(new() { Endpoint = "https://owned.invalid/mcp" }, new());
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.CatalogEnumeration.Should().NotBeNull();
+        result.CatalogEnumeration!.IsComplete.Should().BeFalse();
+        result.CatalogEnumeration.Termination.Should().Be(CatalogEnumerationTermination.TransportFailure);
+        result.Issues.Should().NotContain(issue => issue.Contains("NON-COMPLIANT") || issue.Contains("private-unavailable-canary"));
+    }
+
+    [Theory]
     [InlineData("2024-11-05", "text", false)]
     [InlineData("2025-11-25", "text", false)]
     [InlineData("2025-11-25", "blob", false)]

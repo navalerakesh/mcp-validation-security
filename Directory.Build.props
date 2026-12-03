@@ -13,7 +13,7 @@
     <RuntimeIdentifiers>$(McpValSupportedRuntimeIdentifiers)</RuntimeIdentifiers>
 
     <!-- Exact release version shared by builds, packages, tags, and the composite Action. -->
-    <VersionPrefix>3.2.0</VersionPrefix>
+    <VersionPrefix>3.3.0</VersionPrefix>
 
     <!-- Metadata -->
     <Authors>Rakesh Navale</Authors>

@@ -11,7 +11,8 @@ public static class ReportQualityTestData
     [
         "inventory", "mixed", "interrupted", "dense", "sparse", "ci",
         "comprehensive", "comprehensive-failed", "comprehensive-missing", "client-unverified", "client-undiscovered",
-        "adapted-conformance", "native", "native-failed", "native-missing"
+        "adapted-conformance", "native", "native-failed", "native-missing",
+        "assertion-passed", "assertion-failed", "assertion-incomplete"
     ];
 
     public static ValidationResult Create(string name)
@@ -64,6 +65,21 @@ public static class ReportQualityTestData
                 "tool-surface", "tools/list", ValidationOutcome.Succeeded, "Three synthetic catalog entries recorded."));
             result.Evidence.Coverage.Add(ValidationCoverageFactory.FromOutcome(
                 "tool-surface", "tools/call", ValidationOutcome.Skipped, "Inventory only; runtime invocation was not admitted."));
+        }
+        if (name.StartsWith("assertion-", StringComparison.Ordinal))
+        {
+            var assertion = OperatorResultAssertions.Capture(new()
+            {
+                Pointer = "/value", Expected = System.Text.Json.JsonSerializer.SerializeToElement(42)
+            });
+            result.Evidence.Coverage.Add(name == "assertion-incomplete"
+                ? OperatorResultAssertions.Incomplete("get_counter", TestStatus.Inconclusive,
+                    "required client input was not completed; no completed result was available.")
+                : OperatorResultAssertions.EvaluateCompleted("get_counter", assertion,
+                    System.Text.Json.JsonSerializer.SerializeToElement(new { value = name == "assertion-passed" ? 42 : 41 })));
+            result.Evidence.Coverage.Add(ValidationCoverageFactory.FromOutcome(
+                "protocol-core", "json-rpc", ValidationOutcome.Inconclusive,
+                "Broader protocol probes were not admitted for this saved check; full protocol conformance is not established."));
         }
         if (name == "interrupted")
         {
@@ -185,7 +201,10 @@ public static class ReportQualityTestData
             ? ValidationStatus.Cancelled : AssuranceAssessmentEngine.DetermineValidationStatus(result.Assurance);
         result.Run.TerminationOutcome = name == "interrupted" ? ValidationOutcome.Cancelled : ValidationOutcome.Succeeded;
         result.PolicyOutcome = name == "sparse" ? null
-            : ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig { Mode = ValidationPolicyModes.Strict });
+            : ValidationPolicyEvaluator.Evaluate(result, new ValidationPolicyConfig
+            {
+                Mode = name.StartsWith("assertion-", StringComparison.Ordinal) ? ValidationPolicyModes.Balanced : ValidationPolicyModes.Strict
+            });
         return result;
     }
 }

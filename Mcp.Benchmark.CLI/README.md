@@ -81,7 +81,7 @@ OS sandbox or proof of descendant cleanup.
 
 ## Comprehensive Admission
 
-The current comprehensive policy revision is `2026-11-24.2`. Its mandatory identity baseline covers actor binding, scope enforcement and actor/action/object authorization through the existing signed-observer matrix. These controls do not earn MCP core-conformance credit or prove universal security.
+The current comprehensive policy revision is `2026-12-01.2`. Its mandatory identity baseline covers actor binding, scope enforcement and actor/action/object authorization through the existing signed-observer matrix. These controls do not earn MCP core-conformance credit or prove universal security.
 
 ### Choose Report Detail And Assessment Scope Separately
 
@@ -176,6 +176,13 @@ Supply positive arguments through the existing configuration record and `--confi
 Arguments are not execution permission: Safe mode remains non-executing. Standard/elevated policy and all selected assurance prerequisites still apply. One positive scenario per tool is supported, with at most 64 scenarios, 64 JSON values and 16 nesting levels per argument object, 64 KiB serialized arguments per scenario and 1 MiB in aggregate. Values must be JSON-compatible. Unsupported or schema-invalid explicit inputs never fall back to synthetic arguments. Bounded conditional schemas and supported local references are evaluated against the original schema; regex-dependent, cyclic, external and ambiguous-resource evaluation remains unavailable.
 
 Non-null `ExpectedResult`, `ExpectError: true`, unavailable/null `Parameters`, duplicate names, and combining custom inputs with `SpecificTools` are rejected. Custom performance scenarios remain unsupported. Positive success requires a completed, schema-valid, non-error response; protocol-valid errors do not satisfy a positive scenario. Unplanned client input requests remain incomplete.
+
+**Unreleased:** an explicit read-only tool scenario can add one `ResultAssertion`
+with a bounded JSON Pointer and typed expected scalar. This is separate from the
+unsupported legacy `ExpectedResult` pattern. It reuses the admitted positive
+call and records operator-policy evidence without changing protocol execution
+success. See the [saved assertion and CI baseline recipe](../docs/AssessmentIntegration.md#unreleased-one-saved-operator-result-assertion)
+for equality, privacy, incomplete outcomes and comparable recovery.
 
 > **Execution compatibility change:** A nonempty tool or prompt `CustomScenarios` list now selects only those exact operations and inputs. Other discovered operations remain in the catalog but are not invoked. Existing configurations that relied on generated invocations of other tools must explicitly opt into their intended scope rather than relying on that fallback.
 

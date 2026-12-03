@@ -67,7 +67,7 @@ public enum ValidationFindingSeverity
 
 public static class ValidationFindingRuleIds
 {
-    public const string CatalogVersion = "2026-12-01.2";
+    public const string CatalogVersion = "2026-12-02.2";
 
     private static readonly IReadOnlyDictionary<string, string> VersionedRules = BuildVersionedRules();
 
@@ -92,6 +92,7 @@ public static class ValidationFindingRuleIds
     public const string PerformanceResponseTimeThreshold = "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD";
     public const string PerformanceCatalogOperationFailed = "MCP.POLICY.PERFORMANCE.CATALOG_OPERATION_FAILED";
     public const string PerformanceMeasurementIntegrity = "MCP.POLICY.PERFORMANCE.MEASUREMENT_INTEGRITY";
+    public const string ToolPositiveOperationFailed = "MCP.POLICY.TOOL.POSITIVE_OPERATION_FAILED";
     public const string ProtocolActiveProbesNotRun = "MCP.GUIDELINE.COVERAGE.PROTOCOL_ACTIVE_PROBES_NOT_RUN";
 
     public const string AuthWwwAuthenticateMissing = "MCP.AUTH.WWW_AUTHENTICATE_MISSING";
@@ -302,6 +303,7 @@ public static class ValidationRuleCatalog
         descriptors[ValidationFindingRuleIds.ToolNameInvalid] = SpecRule(ValidationFindingRuleIds.ToolNameInvalid);
         descriptors[ValidationFindingRuleIds.ToolListItemInvalid] = SpecRule(ValidationFindingRuleIds.ToolListItemInvalid);
         descriptors[ValidationFindingRuleIds.ToolNameFormatGuideline] = GuidelineRule(ValidationFindingRuleIds.ToolNameFormatGuideline);
+        descriptors[ValidationFindingRuleIds.ToolPositiveOperationFailed] = GuidelineRule(ValidationFindingRuleIds.ToolPositiveOperationFailed);
         descriptors[ValidationFindingRuleIds.ToolInputSchemaMissing] = SpecRule(ValidationFindingRuleIds.ToolInputSchemaMissing);
         descriptors[ValidationFindingRuleIds.ToolInputSchemaInvalid] = SpecRule(ValidationFindingRuleIds.ToolInputSchemaInvalid);
         descriptors[ValidationFindingRuleIds.ToolInputSchemaRootTypeInvalid] = SpecRule(ValidationFindingRuleIds.ToolInputSchemaRootTypeInvalid);

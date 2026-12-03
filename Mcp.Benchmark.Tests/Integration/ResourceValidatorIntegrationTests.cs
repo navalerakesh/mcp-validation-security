@@ -217,7 +217,7 @@ public class ResourceValidatorIntegrationTests
     }
 
     [Fact]
-    public async Task ValidateResourceDiscovery_WithServerError_ShouldFail()
+    public async Task ValidateResourceDiscovery_WithServerError_ShouldRetainUnavailableCatalog()
     {
         var config = new McpServerConfig { Endpoint = "https://test.com/mcp", Transport = "http" };
         _httpClientMock.Setup(x => x.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()))
@@ -225,7 +225,10 @@ public class ResourceValidatorIntegrationTests
 
         var result = await _validator.ValidateResourceDiscoveryAsync(config, new ResourceTestingConfig(), CancellationToken.None);
 
-        result.Status.Should().Be(TestStatus.Failed);
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.Score.Should().Be(0);
+        result.CatalogEnumeration!.IsComplete.Should().BeFalse();
+        result.CatalogEnumeration.Termination.Should().Be(CatalogEnumerationTermination.TransportFailure);
     }
 
     [Fact]

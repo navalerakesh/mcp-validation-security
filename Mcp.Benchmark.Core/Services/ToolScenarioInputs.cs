@@ -22,8 +22,8 @@ public static class ToolScenarioInputs
     public static IReadOnlyDictionary<string, JsonElement> CapturePositiveScenarios(ToolTestingConfig configuration)
     {
         var scenarios = CaptureScenarios(configuration);
-        if (scenarios.Values.Any(scenario => scenario.ClientInputRounds.Count > 0))
-            throw Invalid("Argument-only capture cannot discard an explicit client input plan; capture the complete scenario instead.");
+        if (scenarios.Values.Any(scenario => scenario.ClientInputRounds.Count > 0 || scenario.ResultAssertion != null))
+            throw Invalid("Argument-only capture cannot discard an explicit client input or result assertion plan; capture the complete scenario instead.");
         return new ReadOnlyDictionary<string, JsonElement>(scenarios.ToDictionary(pair => pair.Key, pair => pair.Value.Arguments, StringComparer.Ordinal));
     }
 
@@ -64,6 +64,14 @@ public static class ToolScenarioInputs
                 scenario.ExpectedResult is not null || scenario.ExpectError || scenario.Parameters is null || captured.ContainsKey(scenario.ToolName))
                 throw Invalid("Tool scenarios require one unique exact name and available positive arguments; result patterns and expected errors are unsupported.");
             var arguments = CaptureJson(scenario.Parameters, MaximumArgumentValues, ref bytes);
+            var assertion = scenario.ResultAssertion == null ? null : OperatorResultAssertions.Capture(scenario.ResultAssertion);
+            if (assertion != null)
+            {
+                bytes += System.Text.Encoding.UTF8.GetByteCount(scenario.ResultAssertion!.Pointer) +
+                    System.Text.Encoding.UTF8.GetByteCount(assertion.Expected.GetRawText());
+                if (bytes > MaximumAggregateArgumentBytes)
+                    throw Invalid("Tool scenario inputs and result assertions exceed the aggregate byte limit.");
+            }
             var rounds = new List<CapturedToolClientInputRound>();
             if (scenario.ClientInputRounds is { } planned)
             {
@@ -94,7 +102,7 @@ public static class ToolScenarioInputs
                     rounds.Add(new CapturedToolClientInputRound(requests, responses));
                 }
             }
-            captured.Add(scenario.ToolName, new CapturedToolScenario(arguments, rounds.AsReadOnly()));
+            captured.Add(scenario.ToolName, new CapturedToolScenario(arguments, rounds.AsReadOnly()) { ResultAssertion = assertion });
         }
         return new ReadOnlyDictionary<string, CapturedToolScenario>(captured);
     }
@@ -191,6 +199,10 @@ public static class ToolScenarioInputs
     }
 }
 
-public sealed record CapturedToolScenario(JsonElement Arguments, IReadOnlyList<CapturedToolClientInputRound> ClientInputRounds);
+public sealed record CapturedToolScenario(JsonElement Arguments, IReadOnlyList<CapturedToolClientInputRound> ClientInputRounds)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CapturedResultAssertion? ResultAssertion { get; init; }
+}
 
 public sealed record CapturedToolClientInputRound(JsonElement ExpectedRequests, JsonElement Responses);

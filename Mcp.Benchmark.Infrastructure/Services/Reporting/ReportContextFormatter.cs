@@ -8,6 +8,15 @@ namespace Mcp.Benchmark.Infrastructure.Services.Reporting;
 
 internal static class ReportContextFormatter
 {
+    internal static string? DescribeSafeInventoryAssurance(ValidationResult result) =>
+        result.Assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Inventory.ProfileId &&
+        result.Run.ExecutionMode == ExecutionMode.Safe &&
+        result.Assurance.Assessments.CoreConformance.Status == CoreConformanceStatus.Incomplete &&
+        result.Assurance.Assessments.SecurityAssurance.Status == SecurityAssuranceStatus.Incomplete &&
+        result.Assurance.Assessments.OperationalReadiness.Status == OperationalReadinessStatus.Incomplete
+            ? "Discovery and static checks only. Full protocol, security and operational assurance are not established by this Safe inventory."
+            : null;
+
     internal static string FormatClaimOutcome(AssuranceClaimOutcome outcome) => outcome switch
     {
         AssuranceClaimOutcome.ReviewRequired => "Review required",

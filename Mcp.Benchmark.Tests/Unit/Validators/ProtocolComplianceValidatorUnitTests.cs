@@ -16,6 +16,47 @@ namespace Mcp.Benchmark.Tests.Unit;
 public class ProtocolComplianceValidatorUnitTests : IDisposable
 {
     [Theory]
+    [InlineData(400, false, "transport rejection", TestStatus.Skipped)]
+    [InlineData(406, false, "transport rejection", TestStatus.Skipped)]
+    [InlineData(202, true, "", TestStatus.Passed)]
+    [InlineData(202, true, "unexpected response body", TestStatus.Failed)]
+    [InlineData(200, true, "unexpected response body", TestStatus.Failed)]
+    public async Task NotificationProbe_ShouldDistinguishTransportRejectionFromAnAcceptedReply(
+        int status, bool accepted, string body, TestStatus expected)
+    {
+        _mcpHttpClientMock.Setup(client => client.SendRawJsonAsync(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<CancellationToken>(), true)).ReturnsAsync(new JsonRpcResponse
+        {
+            StatusCode = status, IsSuccess = accepted, RawJson = body
+        });
+        var result = await CreateValidator().ValidateNotificationHandlingAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2025-11-25" },
+            new() { AdmittedExecutionMode = ExecutionMode.Standard });
+        result.Status.Should().Be(expected);
+        if (expected == TestStatus.Skipped)
+        {
+            result.Violations.Should().BeEmpty();
+            result.Message.Should().Contain("not accepted");
+        }
+        else if (expected == TestStatus.Failed) result.Violations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RestrictedInputScope_ShouldRetainProtocolProbeDebtWithoutAFrameworkError()
+    {
+        _mcpHttpClientMock.Setup(client => client.ValidateErrorCodesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Mcp.Benchmark.Core.Exceptions.OperationAdmissionException("private-scope-canary"));
+        var result = await CreateValidator().ValidateJsonRpcComplianceAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", Transport = "http", ProtocolVersion = "2026-07-28" },
+            new() { AdmittedExecutionMode = ExecutionMode.Standard });
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.Violations.Should().BeEmpty();
+        result.CriticalErrors.Should().BeEmpty();
+        result.Findings.Should().ContainSingle().Which.ObservedOutcome.Should().Be(ValidationOutcome.Blocked);
+        JsonSerializer.Serialize(result).Should().NotContain("private-scope-canary");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task LegacyProbes_ShouldAttributeTheActualRequirementRatherThanSeverity(bool contentType)

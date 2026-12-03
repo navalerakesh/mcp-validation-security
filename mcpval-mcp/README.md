@@ -8,13 +8,18 @@ Local MCP server that wraps the [mcpval CLI](https://github.com/navalerakesh/mcp
 
 > **Breaking changes:** Upgrade this wrapper and the CLI together within the stable 3.x release family. Follow the [3.0 upgrade checklist](../docs/SchemaCompatibility.md#upgrading-to-30); support for historical result files does not imply compatibility with an older CLI.
 
-## Quick Start (npx — no install needed)
+## Quick Start (npx — no wrapper install needed)
 
 ```bash
 npx -y mcpval-localmcp
 ```
 
 This starts the MCP server via stdio. Any MCP-compatible AI agent can connect to it.
+
+Node and a compatible installed CLI are still required; `npx` does not install
+the validator engine. The wrapper's STDIO connection to the agent is distinct
+from the target transport. Active native contexts support approved HTTPS
+targets; use the CLI directly for reviewed native STDIO targets.
 
 ## Install
 
@@ -313,6 +318,13 @@ Storage is disabled unless the operator sets `MCPVAL_ARTIFACT_DIRECTORY` before 
 | `MCPVAL_ARTIFACT_MAX_BUNDLES` | `128` | 1-4096 bundles |
 | `MCPVAL_ARTIFACT_MAX_FILE_BYTES` | Derived from outbound frame limit; `6242304` with defaults | At least 1024, capped to fit base64 bytes and metadata in one outbound frame |
 
+The per-file limit must not exceed the total store limit. If reducing
+`MCPVAL_ARTIFACT_MAX_BYTES` below the default per-file limit, also set
+`MCPVAL_ARTIFACT_MAX_FILE_BYTES` to a supported value no greater than the total.
+An inconsistent pair is a startup configuration error (`INVALID_OPTIONS`),
+not a completed assessment. Do not rely on an MCP connection closing to
+diagnose it; inspect the wrapper's startup stderr.
+
 For example, create a dedicated private directory, then set its real absolute path:
 
 ```bash
@@ -327,6 +339,13 @@ With storage enabled, `validate` still uses the CLI's existing redacted artifact
 `structuredContent.artifacts` contains opaque `artifactId`/`uri` references with filename, MIME type, byte count, digest, validation ID and expiry. No filesystem paths or report bodies are added to the validation response. Clients can explicitly call MCP `resources/read` with the returned `mcpval://artifacts/{artifactId}` URI. The response contains the exact artifact bytes as base64 plus integrity/expiry metadata; these remain untrusted report data, not instructions. Reading a report does not contact its original target or rerun validation.
 
 Expired, foreign-store, malformed or tampered references do not return bytes. Operations are cancellation-aware and have a 30-second host deadline. Quotas and cross-process admission are bounded; exhaustion, corrupt state and stale locks fail explicitly rather than dropping evidence or granting success. Retention errors preserve canonical results but return a wrapper error without durable references. Expiry is enforced on reads; physical cleanup is opportunistic during store operations, not an offline deletion guarantee. Use a trusted local filesystem with reliable atomic operations, and stop all users before operator recovery of stale locks or staging state.
+
+Runtime retention exhaustion returns exit `70` with
+`structuredContent.error.code: "QUOTA"` and no artifact references, even if the
+collected assessment itself passed. A rejected resource read has a generic
+unavailable message and a typed MCP error-data cause, such as `CORRUPT`; consume
+the typed cause rather than matching human text. Neither failure authorizes
+another target invocation.
 
 This resource interface follows the dated [MCP 2025-11-25 resource contract](https://modelcontextprotocol.io/specification/2025-11-25/server/resources). It does not provide an HTTP download server, execute HTML, or change the existing report renderer.
 

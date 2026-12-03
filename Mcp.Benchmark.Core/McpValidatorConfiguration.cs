@@ -92,6 +92,7 @@ public class McpValidatorConfiguration
             if (scenario == null) continue;
             scenario.Parameters = null;
             scenario.ExpectedResult = null;
+            scenario.ResultAssertion = null;
             scenario.ClientInputRounds = null;
         }
         foreach (var scenario in clone.Validation?.Categories?.PromptTesting?.CustomScenarios ?? [])

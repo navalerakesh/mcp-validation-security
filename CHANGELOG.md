@@ -6,8 +6,18 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.3.0 - 2026-12-02
+
+Release preparation. Publication follows successful merge qualification and
+protected deployment approvals; this heading does not claim publication.
+
 ### Added
 
+- One opt-in private result assertion per explicit read-only tool scenario:
+  bounded JSON Pointer plus typed scalar equality on the completed result.
+  Existing scenario coverage records satisfaction, failure or incomplete
+  evidence separately from protocol conformance; comparable baseline reruns
+  preserve missing-versus-resolved semantics without storing private values.
 - Opt-in `native` selected-scope assessment contract 1.0.0 with explicit
   Standard/Elevated admission, recorded required/observed/missing/excluded scope,
   and independent full-conformance/security outcomes. This profile never issues
@@ -15,6 +25,38 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Strip transport diagnostic reasons and arbitrary metadata from saved assertion
+  probe contexts before evidence identity and persistence. Canonical cloning
+  applies the same allowlist defensively while retaining correlation and typed
+  outcomes; target-echoed private input cannot become assertion provenance.
+- Explain completed tool application errors with a sanitized, tool-specific
+  operator-policy finding and corrective action. Explicit observed policy
+  rejections remain separate from MCP requirements and heuristic advice; a
+  failed call does not authorize an automatic rerun or prove absence of effects.
+- Distinguish follow-up guidance after a passing selected gate from current
+  blocking actions in HTML and Markdown. Safe inventory evidence gaps do not
+  themselves authorize or require broader active collection.
+- Explain the Safe inventory scope in the opening assurance summary instead of
+  an unexplained incomplete-status triple, without changing canonical outcomes,
+  hiding observed failures or removing recorded blockers.
+- Preserve unavailable first-page resource/prompt enumeration and known blocked
+  authentication probes as incomplete rather than target failures or framework
+  errors. Error/recovery probes require an observed boundary: authentication,
+  transient failure and local budget denial cannot prove error-handling failure,
+  and an unobserved injected interruption cannot earn recovery credit.
+- Send both required MCP response media types on raw JSON-RPC and interruption
+  probes instead of a wildcard-only Accept header. HTTP rejection of a
+  notification remains incomplete evidence, not a forbidden notification reply;
+  HTTP 202 with a nonempty body does not earn notification-compliance credit.
+- Gate opted-in incomplete result assertions under balanced/strict policy even
+  without a baseline, retaining typed incomplete evidence and the existing
+  policy exit `1`. Ordinary unasserted inventory behavior is unchanged.
+- Record exact blocking policy claim identities after suppressions and use them
+  to prioritize shared report actions and opening reasons. Wrapper text exposes
+  the same claims, corrections and evidence references without recalculating
+  policy. Historical missing attribution remains unknown.
+- Retain protocol-probe admission denial as incomplete evidence instead of a
+  framework error when an exact operation/input selection forbids the probe.
 - Count completed catalog operations rather than HTTP success during performance
   measurement; preserve bounded RPC-error evidence without retaining error text.
 - Enforce the configured positive average-response-time threshold with inclusive
@@ -66,10 +108,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Changed
 
-- Separate merge qualification from publication. Main pushes and default manual
-  runs do not publish; release processing requires explicit `publish: true`
-  manual admission on `main`, with all existing qualification, immutable-tag,
-  protected-environment and retry protections retained.
+- Publish approved version-bump merges on `main` after all qualification gates.
+  Same-version merges, PRs and default manual runs remain qualification-only.
+  Explicit `publish: true` manual runs support release retries; immutable-tag,
+  protected-environment and byte-aware retry protections remain required.
 
 ## 3.2.0 - 2026-11-30
 

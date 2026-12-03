@@ -270,7 +270,7 @@ for (const [name, version, compatible] of [
   });
 }
 
-for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed"]) {
+for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuing", "performance-failed", "operator-assertion-failed"]) {
   test(`validation text preserves independent recorded facts: ${scenario}`, async () => {
     const cli = await createMockCli();
     const keys = [config.cliPathEnvVar, "MOCK_WRITE_RESULT_JSON", "MOCK_RESULT_JSON", "MOCK_EXIT_CODE"];
@@ -279,7 +279,8 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
     const artifact = {
       documentType: "mcpval.assurance-result", documentSchemaVersion: "3.9.0",
       run: { terminationOutcome: scenario === "cancelled" ? "cancelled" : "succeeded", executionMode: "standard" },
-      policyDecision: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [] },
+      policyDecision: { passed: scenario === "non-issuing", reasons: scenario === "policy-failed" ? ["Baseline evidence is missing."] : [],
+        ...(scenario === "operator-assertion-failed" ? { blockingClaimIds: ["operator-check"] } : {}) },
       summary: { totalTests: 0, passedTests: 0, warnings: 0 },
       ...(scenario === "performance-failed" ? { measurements: { performanceTesting: {
         status: "failed", measurementDisposition: "captured", loadTesting: { successfulRequests: 20, failedRequests: 0 },
@@ -287,15 +288,27 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
         findings: [{ ruleId: "MCP.POLICY.PERFORMANCE.RESPONSE_TIME_THRESHOLD", source: "guideline",
           observedOutcome: "failed", metadata: { thresholdMs: "100", observedMs: "500", comparison: "less-than-or-equal" } }],
       } } } : {}),
+      ...(scenario === "operator-assertion-failed" ? { measurements: { toolValidation: { toolResults: [{
+        toolName: "get_counter", status: "passed", executionSuccessful: true,
+        resultAssertion: {
+          layerId: "operator-result-assertions", scope: "owned-assertion", status: "covered", observedOutcome: "failed",
+          reason: "Operator result assertion for tool 'get_counter': the completed result does not match the operator's expected scalar.",
+        },
+      }] } } } : {}),
       assurance: {
         profile: { profileId: "ci", certificateEligible: false },
         certificateEligibility: { status: "ineligible" },
         assessments: {
           coreConformance: { status: scenario === "core-failed" ? "nonconformant" : "conformant",
             blockingClaimIds: scenario === "core-failed" ? ["exact-check"] : [] },
-          securityAssurance: { status: "verified" }, operationalReadiness: { status: scenario === "performance-failed" ? "notReady" : "ready" },
+          securityAssurance: { status: "verified" }, operationalReadiness: {
+            status: scenario === "performance-failed" || scenario === "operator-assertion-failed" ? "notReady" : "ready",
+          },
         },
-        claims: [{ claimId: "exact-check", summary: "Observed response contradicts its declared schema." }],
+        claims: [{ claimId: "exact-check", summary: "Observed response contradicts its declared schema." },
+          ...(scenario === "operator-assertion-failed" ? [{ claimId: "operator-check",
+            summary: "Completed value differs from the private expectation.",
+            remediation: "Compare with the approved private check.", evidenceIds: ["owned-operation"] }] : [])],
         evidenceSummary: { covered: 31, applicableDeclarations: 50, totalDeclarations: 52,
           evidenceCoverageRatio: 0.62, evidenceConfidenceRatio: 0.75 },
       },
@@ -323,6 +336,12 @@ for (const scenario of ["cancelled", "policy-failed", "core-failed", "non-issuin
         assert.match(result.text, /Policy Reason: Baseline evidence is missing/);
       }
       if (scenario === "core-failed") assert.match(result.text, /Blocking Claim: exact-check.*Observed response contradicts/);
+      if (scenario === "operator-assertion-failed") {
+        assert.match(result.text, /Blocking Claim: operator-check.*Completed value differs/);
+        assert.match(result.text, /Next Action: Compare with the approved private check/);
+        assert.match(result.text, /Evidence: owned-operation/);
+        assert.doesNotMatch(result.text, /Blocking Claim: exact-check/);
+      }
     } finally {
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key]; else process.env[key] = value;

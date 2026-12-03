@@ -44,7 +44,7 @@ internal sealed class ValidationHtmlReportDocumentFactory
             DetailLabel = detailLabel,
             Verbose = verbose,
             DecisionTitle = BuildDecisionTitle(result),
-            DecisionReason = BuildDecisionReason(result),
+            DecisionReason = BuildDecisionReason(result, remediationOrder),
             ScopeLimit = BuildScopeLimit(result),
             DecisionFacts = BuildDecisionFacts(result),
             RunReference = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(result.ValidationId)))[..12].ToLowerInvariant(),
@@ -53,6 +53,7 @@ internal sealed class ValidationHtmlReportDocumentFactory
             AgentFacts = BuildAgentFacts(result),
             CatalogSummary = BuildCatalogSummary(result),
             PriorityActions = BuildPriorityActions(remediationOrder, claimEntries),
+            ActionsAreFollowUpOnly = RemediationOrderBuilder.IsFollowUpOnly(result),
             ProvenanceFacts = BuildProvenanceFacts(result, reportConfig),
             GovernanceNotes = BuildGovernanceNotes(result),
             OverviewMetrics = BuildOverviewMetrics(result),
@@ -99,6 +100,10 @@ internal sealed class ValidationHtmlReportDocumentFactory
         if (result.ToolValidation?.ToolResults.Count(tool => tool.ExecutionSuccessful &&
             tool.WwwAuthenticateHeader == null && tool.AuthMetadata == null && tool.Status != TestStatus.AuthRequired) is > 0 and var executed)
             observations.Add($"Successful tool-execution result records: {executed}. See domain evidence for other outcomes.");
+        if (result.ToolValidation?.ToolResults.Count(tool => tool.Findings.Any(finding =>
+            finding.RuleId == ValidationFindingRuleIds.ToolPositiveOperationFailed &&
+            finding.ObservedOutcome == ValidationOutcome.Failed)) is > 0 and var applicationErrors)
+            observations.Add($"Tool application-error result records: {applicationErrors}. These calls did not establish successful positive execution.");
         if (result.CapabilitySnapshot?.Payload is { } observedSnapshot &&
             (observedSnapshot.ToolInvocationAttempted || observations.Count == 0))
             observations.Add(!observedSnapshot.ToolInvocationAttempted ? "No tool invocation in the capability snapshot."
@@ -187,7 +192,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         if (result.Run.TerminationOutcome == null) return "Execution outcome not recorded";
         if (result.Run.TerminationOutcome != ValidationOutcome.Succeeded) return "Execution not completed; assessment is limited";
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Inventory.ProfileId)
-            return "Inventory assessment evidence";
+            return result.PolicyOutcome is { Passed: false }
+                ? "Inventory policy requirements not met" : "Inventory assessment evidence";
         if (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Native.ProfileId)
             return result.Assurance.Assessments.NativeAssessment?.Status switch
             {
@@ -225,8 +231,14 @@ internal sealed class ValidationHtmlReportDocumentFactory
         };
     }
 
-    private static string BuildDecisionReason(ValidationResult result)
+    private static string BuildDecisionReason(ValidationResult result, IReadOnlyList<RemediationOrderGroup> remediationOrder)
     {
+        if (!IsInterrupted(result) && result.PolicyOutcome is { Passed: false, BlockingClaimIds: { Count: > 0 } blockers })
+        {
+            var primary = remediationOrder.SelectMany(group => group.Items)
+                .FirstOrDefault(item => item.ClaimId != null && blockers.Contains(item.ClaimId, StringComparer.Ordinal));
+            if (primary != null) return primary.Issue;
+        }
         if (!IsInterrupted(result) && result.Assurance.Assessments.NativeAssessment is { } native)
             return native.Status == NativeAssessmentStatus.Incomplete ? native.Reason
                 : result.PolicyOutcome is { Passed: false } nativePolicy ? nativePolicy.Reasons.FirstOrDefault() ?? nativePolicy.Summary
@@ -242,7 +254,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         ?? result.Assurance.Assessments.CoreConformance.BlockingClaimIds
             .Select(id => result.Assurance.Claims.FirstOrDefault(claim => claim.ClaimId == id)?.Summary)
             .FirstOrDefault(summary => !string.IsNullOrWhiteSpace(summary))
-        ?? (result.PolicyOutcome is { Passed: false } policy && !string.IsNullOrWhiteSpace(policy.Summary) ? policy.Summary : null)
+        ?? (result.PolicyOutcome is { Passed: false } policy
+            ? policy.Reasons.FirstOrDefault(reason => !string.IsNullOrWhiteSpace(reason)) ?? policy.Summary : null)
         ?? (result.Assurance.Profile.ProfileId == AssuranceProfileCatalog.Inventory.ProfileId &&
             result.Run.TerminationOutcome == ValidationOutcome.Succeeded && result.Evidence.Coverage.Count > 0
             ? result.Run.ExecutionMode == ExecutionMode.Safe
@@ -287,8 +300,9 @@ internal sealed class ValidationHtmlReportDocumentFactory
         {
             new() { Label = "Execution", Value = result.Run.TerminationOutcome == ValidationOutcome.Succeeded
                 ? "Completed" : ReportContextFormatter.FormatRunTermination(result.Run.TerminationOutcome) },
-            new() { Label = "Assurance", Value = (result.Assurance.Assessments.NativeAssessment is { } native ? $"Native: {native.Status}; " : "") +
-                $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}" },
+            new() { Label = "Assurance", Value = ReportContextFormatter.DescribeSafeInventoryAssurance(result) ??
+                ((result.Assurance.Assessments.NativeAssessment is { } native ? $"Native: {native.Status}; " : "") +
+                $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}") },
             new() { Label = "Policy disposition", Value = result.PolicyOutcome is { } policy ? policy.Passed ? "Passed" : "Failed" : "Not evaluated" },
             new() { Label = "Certificate", Value = result.Assurance.Profile.CertificateEligible
                 ? $"Eligibility: {result.Assurance.CertificateEligibility.Status}; issuance is not established by this report"

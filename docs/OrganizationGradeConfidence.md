@@ -6,6 +6,13 @@ MCP Validator is ready to be evaluated as an organization-grade local and CI dep
 
 The product decision surface is V2 assurance only. Typed evidence projects into independent core conformance, security assurance, operational readiness, extension readiness, external conformance, and interpreted client compatibility. Certificate eligibility and process exits consume those assessments; descriptive category scores cannot override them.
 
+For the next scoped CLI/local-MCP release, formal human screen-reader and
+independent comprehension studies are deferred, not passed, and are not release
+blockers. Automated accessibility, keyboard/reflow, visual and print inspection
+and artifact parity remain required. This scope decision does not establish
+full WCAG conformance or independently validated usability. See the
+[candidate release gates and handoffs](ReleaseVerification.md#independent-and-deferred-sessions).
+
 ## Supported Scope
 
 | Use case | Confidence statement |

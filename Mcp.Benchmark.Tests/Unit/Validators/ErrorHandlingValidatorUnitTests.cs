@@ -12,6 +12,53 @@ namespace Mcp.Benchmark.Tests.Unit;
 
 public class ErrorHandlingValidatorUnitTests
 {
+    [Fact]
+    public async Task RecoveryWithoutObservedInterruption_ShouldNotEarnRecoveryCredit()
+    {
+        var client = new Mock<IMcpHttpClient>();
+        var probe = CreateResilienceProbeResult("timeout-handling");
+        probe.FailureObserved = false;
+        client.Setup(http => http.ProbeTimeoutRecoveryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(probe);
+        var result = await new ErrorHandlingValidator(Mock.Of<ILogger<ErrorHandlingValidator>>(), client.Object)
+            .ValidateErrorHandlingAsync(new() { Endpoint = "https://owned.invalid/mcp", Transport = "http" },
+                new() { TestInvalidMethods = false, TestMalformedJson = false, TestGracefulDegradation = false,
+                    TestTimeoutHandling = true, TestConnectionInterruption = false });
+        result.Status.Should().Be(TestStatus.Inconclusive);
+        result.ErrorScenariosHandledCorrectly.Should().Be(0);
+        result.RecoveryResults.Should().BeEmpty();
+        result.Findings.Should().ContainSingle().Which.Summary.Should().Contain("interruption was not observed");
+    }
+
+    [Theory]
+    [InlineData(401, TestStatus.AuthRequired)]
+    [InlineData(503, TestStatus.Inconclusive)]
+    [InlineData(-1, TestStatus.Inconclusive)]
+    public async Task UnavailableErrorAndRecoveryProbes_ShouldNotBecomeTargetFailures(int status, TestStatus expected)
+    {
+        var response = new JsonRpcResponse
+        {
+            StatusCode = status, IsSuccess = false,
+            ProbeContext = new() { ResponseClassification = status < 0 ? ProbeResponseClassification.PolicyBlocked : ProbeResponseClassification.Unknown }
+        };
+        var client = new Mock<IMcpHttpClient>();
+        client.Setup(http => http.ValidateErrorCodesAsync(It.IsAny<string>(), It.IsAny<JsonRpcErrorProbeSelection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JsonRpcErrorValidationResult
+            { Tests = [new() { ExpectedErrorCode = -32601, ActualResponse = response, IsValid = false }] });
+        client.Setup(http => http.ProbeTimeoutRecoveryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransportResilienceProbeResult
+            { Executed = true, FailureObserved = true, GracefulRecovery = false, RecoveryResponse = response });
+        var result = await new ErrorHandlingValidator(Mock.Of<ILogger<ErrorHandlingValidator>>(), client.Object)
+            .ValidateErrorHandlingAsync(new() { Endpoint = "https://owned.invalid/mcp", Transport = "http" },
+                new() { TestInvalidMethods = true, TestMalformedJson = false, TestGracefulDegradation = false,
+                    TestTimeoutHandling = true, TestConnectionInterruption = false });
+        result.Status.Should().Be(expected);
+        result.ErrorScenariosHandledCorrectly.Should().Be(0);
+        result.ErrorScenarioResults.Should().BeEmpty();
+        result.RecoveryResults.Should().BeEmpty();
+        result.Findings.Should().OnlyContain(finding => finding.EffectiveSource == ValidationRuleSource.Guideline);
+    }
+
     [Theory]
     [InlineData("complete", ValidationCoverageStatus.Covered, AssuranceClaimOutcome.Satisfied)]
     [InlineData("missing", ValidationCoverageStatus.Unavailable, AssuranceClaimOutcome.Incomplete)]

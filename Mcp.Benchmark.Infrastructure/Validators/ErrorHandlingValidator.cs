@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Mcp.Benchmark.Core.Abstractions;
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 using Mcp.Benchmark.Infrastructure.Utilities;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
@@ -129,9 +130,13 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
 
             if (result.ErrorScenariosTestCount == 0)
             {
-                result.Status = result.Status == TestStatus.Inconclusive ? TestStatus.Inconclusive : TestStatus.Skipped;
+                result.Status = result.Status is TestStatus.Inconclusive or TestStatus.AuthRequired ? result.Status : TestStatus.Skipped;
                 result.Score = 0;
-                result.Message = unsupportedProbeCount > 0
+                result.Message = result.Status == TestStatus.AuthRequired
+                    ? "Error-handling probes require authentication; no protocol response contract was measured."
+                    : result.Status == TestStatus.Inconclusive
+                    ? "Error-handling evidence is incomplete; requested response or recovery boundaries were not observed."
+                    : unsupportedProbeCount > 0
                     ? "Error-handling validation was configured, but none of the requested probes are executable with the current transport abstraction."
                     : "Error-handling validation did not execute any scenarios.";
                 return result;
@@ -139,7 +144,7 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
 
             result.Score = Math.Round(result.ErrorScenariosHandledCorrectly / (double)result.ErrorScenariosTestCount * 100.0, 2);
             result.Status = result.ErrorScenariosHandledCorrectly == result.ErrorScenariosTestCount
-                ? result.Status == TestStatus.Inconclusive ? TestStatus.Inconclusive : TestStatus.Passed
+                ? result.Status is TestStatus.Inconclusive or TestStatus.AuthRequired ? result.Status : TestStatus.Passed
                 : TestStatus.Failed;
 
             result.Message = BuildResultMessage(result, unsupportedProbeCount);
@@ -162,13 +167,7 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
             result.Findings.Add(CreateUnsupportedProbeFinding(errorType, unsupportedMessage));
             return;
         }
-        if (errorTest.ActualResponse is null || errorTest.ActualResponse.StatusCode <= 0)
-        {
-            result.Status = TestStatus.Inconclusive;
-            result.Findings.Add(CreateUnsupportedProbeFinding(errorType,
-                "No target response was observed for this error probe; target error-handling compliance remains unverified."));
-            return;
-        }
+        if (TryRecordUnavailableProbe(result, errorTest.ActualResponse, errorType)) return;
 
         var actualResponse = DescribeResponse(errorTest.ActualResponse);
         var scenarioResult = new ErrorScenarioResult
@@ -298,6 +297,23 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
             return;
         }
 
+        if (probe.RecoveryResponse?.ProbeContext?.ResponseClassification == ProbeResponseClassification.PolicyBlocked ||
+            probe.RecoveryResponse is { } recovery &&
+            (AuthenticationChallengeInterpreter.Inspect(recovery).RequiresAuthentication ||
+             ValidationReliability.ShouldRetryRpcResponse(recovery)))
+        {
+            TryRecordUnavailableProbe(result, probe.RecoveryResponse, errorType);
+            return;
+        }
+
+        if (!probe.FailureObserved)
+        {
+            if (result.Status != TestStatus.AuthRequired) result.Status = TestStatus.Inconclusive;
+            result.Findings.Add(CreateUnsupportedProbeFinding(errorType,
+                "The intended transport interruption was not observed; recovery from that interruption remains unverified."));
+            return;
+        }
+
         var actualOutcome = FirstNonEmpty(
             probe.ActualOutcome,
             DescribeResponse(probe.FailureResponse),
@@ -314,11 +330,6 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
             GracefulRecovery = probe.GracefulRecovery,
             AdditionalIssues = probe.Notes.ToList()
         };
-
-        if (!probe.FailureObserved)
-        {
-            scenarioResult.AdditionalIssues.Add("Expected transport failure was not observed during the resilience probe.");
-        }
 
         if (!probe.GracefulRecovery)
         {
@@ -374,6 +385,27 @@ public class ErrorHandlingValidator : BaseValidator<ErrorHandlingValidator>, IEr
             Recommendation = "Extend the transport harness if this probe must become a first-class validation requirement.",
             Source = ValidationRuleSource.Guideline
         };
+    }
+
+    private static bool TryRecordUnavailableProbe(ErrorHandlingTestResult result,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] JsonRpcResponse? response, string component)
+    {
+        var authRequired = response != null && AuthenticationChallengeInterpreter.Inspect(response).RequiresAuthentication;
+        if (!authRequired && response is { StatusCode: > 0 } &&
+            response.ProbeContext?.ResponseClassification != ProbeResponseClassification.PolicyBlocked &&
+            !ValidationReliability.ShouldRetryRpcResponse(response)) return false;
+        if (authRequired) result.Status = TestStatus.AuthRequired;
+        else if (result.Status != TestStatus.AuthRequired) result.Status = TestStatus.Inconclusive;
+        var finding = CreateUnsupportedProbeFinding(component, authRequired
+            ? "Authentication is required before this error-handling boundary can be observed."
+            : $"Error-handling probe evidence is unavailable ({ValidationReliability.DescribeRetryableResponse(response, "no target response")}); no target error-handling failure was established.");
+        finding.ObservedOutcome = authRequired ? ValidationOutcome.AuthRequired : ValidationOutcome.Inconclusive;
+        finding.GateOverride = GateOutcome.CoverageDebt;
+        finding.Recommendation = authRequired
+            ? "Supply approved target credentials and repeat the admitted probe."
+            : "Resolve target availability or the admitted request budget before repeating the probe; missing evidence is not a measured failure.";
+        result.Findings.Add(finding);
+        return true;
     }
 
     private static bool ShouldSkipRawStdioProbe(McpServerConfig serverConfig, JsonRpcErrorValidationResult validation, int expectedErrorCode)
