@@ -21,6 +21,13 @@ Existing supported assurance-result `2.x` files remain readable through the expl
 
 ## Contract Revision History
 
+Unreleased rule catalog `2026-12-02.2` adds the operator-policy tool
+positive-operation failure finding. A producer-owned policy rejection with an
+explicit observed failure may project a violated operational objective.
+Severity alone, an unobserved reject flag and heuristic findings cannot confer
+that outcome or specification authority. Historical reports are not
+re-evaluated to manufacture this newer attribution.
+
 Unreleased observed-surface scenario revision `2026-12-02.1` records corrected
 unavailable-evidence interpretation for resource/prompt enumeration,
 authentication and error-handling probes. A rejected first page does not
@@ -35,6 +42,11 @@ coverage shape. The `operator-result-assertions` scenario pack projects the
 same observation into canonical coverage and provenance, interpreted as an
 operator-policy objective in operations, not a protocol requirement.
 Private assertion pointer/expected values are omitted from persisted configs.
+Assertion probe provenance retains only allowlisted correlation, method,
+transport, authentication and outcome facts. Transport diagnostic reasons and
+arbitrary probe metadata are omitted before hashing and again during canonical
+cloning, including nested assertion records. Evidence IDs use the same redacted
+projection as persisted contexts.
 Scenarios without assertions retain their prior input-plan digest shape.
 The argument-only library capture helper rejects asserted scenarios rather than
 discarding the check; use `ToolScenarioInputs.CaptureScenarios` for the full plan.

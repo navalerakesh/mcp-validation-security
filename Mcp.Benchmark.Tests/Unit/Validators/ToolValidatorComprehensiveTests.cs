@@ -227,6 +227,29 @@ public class ToolValidatorComprehensiveTests
         tool.ExecutionSuccessful.Should().Be(expected == TestStatus.Passed);
         if (variant == "malformed")
             tool.Findings.Should().Contain(finding => finding.RuleId == ValidationFindingRuleIds.ToolCallResponseValidationFailed);
+        if (variant == "tool-error")
+        {
+            var finding = tool.Findings.Should().ContainSingle(item => item.RuleId == ValidationFindingRuleIds.ToolPositiveOperationFailed).Subject;
+            finding.EffectiveSource.Should().Be(ValidationRuleSource.Guideline);
+            finding.ObservedOutcome.Should().Be(ValidationOutcome.Failed);
+            finding.Summary.Should().Contain("owned-tool").And.Contain("not an MCP conformance finding");
+            finding.Recommendation.Should().Contain("authorizing a rerun");
+            var validation = new ValidationResult { ToolValidation = result };
+            validation.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(validation,
+                Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Inventory);
+            validation.PolicyOutcome = Mcp.Benchmark.Core.Services.ValidationPolicyEvaluator.Evaluate(validation, "balanced");
+            var claim = validation.Assurance.Claims.Single(item =>
+                item.Metadata.GetValueOrDefault("ruleId") == ValidationFindingRuleIds.ToolPositiveOperationFailed);
+            claim.Authority.Should().Be(AssuranceAuthority.ProviderPolicy);
+            claim.Dimension.Should().Be(AssuranceDimension.Operations);
+            validation.PolicyOutcome.BlockingClaimIds.Should().Contain(claim.ClaimId);
+            var report = new Mcp.Benchmark.Infrastructure.Services.Reporting.ValidationHtmlReportDocumentFactory()
+                .Create(validation, new ReportingConfig(), false);
+            report.PriorityActions.First().Item.ClaimId.Should().Be(claim.ClaimId);
+            report.AgentFacts.Single(fact => fact.Label == "Observed").Value.Should()
+                .Contain("Tool application-error result records: 1")
+                .And.NotContain("Successful tool-execution result records:");
+        }
         System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("private-result-canary");
     }
 
@@ -523,7 +546,13 @@ public class ToolValidatorComprehensiveTests
         else call.ReturnsAsync(new JsonRpcResponse
         {
             IsSuccess = condition != "auth", StatusCode = condition == "auth" ? 401 : 200,
-            RawJson = """{"jsonrpc":"2.0","id":"call","error":{"code":-32602,"message":"private-result-error-canary"}}"""
+            RawJson = """{"jsonrpc":"2.0","id":"call","error":{"code":-32602,"message":"private-result-error-canary"}}""",
+            ProbeContext = new()
+            {
+                ProbeId = "owned-probe", RequestId = "call", Method = "tools/call",
+                Reason = "private-result-error-canary",
+                Metadata = new() { ["diagnostic"] = "private-result-error-canary" }
+            }
         });
         var configuration = new ToolTestingConfig { CustomScenarios = [new()
         {

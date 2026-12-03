@@ -106,7 +106,7 @@ public static class OperatorResultAssertions
         return new()
         {
             LayerId = LayerId, Scope = mapped.Scope, Status = mapped.Status, ObservedOutcome = mapped.ObservedOutcome,
-            Blocker = mapped.Blocker, Confidence = mapped.Confidence, ProbeContext = probe,
+            Blocker = mapped.Blocker, Confidence = mapped.Confidence, ProbeContext = ValidationResult.SanitizeProbeContext(probe),
             Reason = $"Operator result assertion for tool '{toolName}': {reason}",
             Lane = EvaluationLane.Baseline, Origin = EvidenceOrigin.DeterministicObservation
         };

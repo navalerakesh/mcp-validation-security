@@ -20,6 +20,20 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Strip transport diagnostic reasons and arbitrary metadata from saved assertion
+  probe contexts before evidence identity and persistence. Canonical cloning
+  applies the same allowlist defensively while retaining correlation and typed
+  outcomes; target-echoed private input cannot become assertion provenance.
+- Explain completed tool application errors with a sanitized, tool-specific
+  operator-policy finding and corrective action. Explicit observed policy
+  rejections remain separate from MCP requirements and heuristic advice; a
+  failed call does not authorize an automatic rerun or prove absence of effects.
+- Distinguish follow-up guidance after a passing selected gate from current
+  blocking actions in HTML and Markdown. Safe inventory evidence gaps do not
+  themselves authorize or require broader active collection.
+- Explain the Safe inventory scope in the opening assurance summary instead of
+  an unexplained incomplete-status triple, without changing canonical outcomes,
+  hiding observed failures or removing recorded blockers.
 - Preserve unavailable first-page resource/prompt enumeration and known blocked
   authentication probes as incomplete rather than target failures or framework
   errors. Error/recovery probes require an observed boundary: authentication,

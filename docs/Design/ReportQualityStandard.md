@@ -35,6 +35,12 @@ Recorded interruption takes precedence over apparent assurance success. Name the
 
 Keep field order stable across profiles. Non-issuing profiles say "Profile does not issue certificates." Eligibility is not issuance. Missing optional facts are omitted only if irrelevant; relevant missing evidence is labeled. Display limitations before supporting disclosures. Use canonical order where it carries priority; otherwise use ordinal IDs and stable tie handling. Repeated claim IDs receive collision-safe anchors without dropping their records.
 
+When Safe inventory records incomplete core, security and operations assurance,
+contextualize the opening as discovery/static scope, not an unfinished product.
+Keep the exact outcomes in detailed evidence and machine output. Do not apply
+that summary when any independent assessment records a failure; preserve actual
+authentication, availability and configuration blockers in the scope limitation.
+
 For the opening scope limit, present blocked, authentication-required, unavailable, inconclusive, then skipped declarations, with ordinal layer/scope ties. This is display precedence only, not a change to assessment or policy. With no declarations, state that coverage was not recorded.
 
 ### Component roles
@@ -43,6 +49,7 @@ For the opening scope limit, present blocked, authentication-required, unavailab
 - Compare domains in tables, actions in ordered rows, and named facts in definition lists. Major reading sections use one consistent boundary and default-open native heading. Supporting records stay flat; do not nest decorative cards around every trace. Keep important findings, limits and action links visible.
 - The capability card must not infer advertisements from catalog counts, execution from permission, or blanket tool permission from Standard/Elevated mode. If the result lacks per-operation admission evidence, say that active operations remain policy-gated. Unavailable advertisement/execution stays unavailable.
 - The next-action card and full action list share one projection of the existing remediation ordering; the card links to the exact row instead of inventing a second ranking.
+- When both the recorded policy and selected gate pass, label the card as follow-up guidance and distinguish its remaining evidence gaps from current blockers. Do not hide findings, imply broader assurance or authorize collection. Failed/incomplete/interrupted selected gates retain priority-action framing.
 - Keep action priority separate from severity. Recorded unsuppressed policy blocker claim IDs lead the current job's action order, before unrelated scope debt or optional advice; use the same first claim for the opening reason. Do not infer blocker identity from prose or re-evaluate historical policy. Do not invent an owner, deadline or evidence link. A canonical reference without included payload remains an explicit reference, not a fabricated observation.
 - A domain/action link must reach the exact claim where available. A direct link reveals its disclosure and clears conflicting claim filters. Without JavaScript, all records and native disclosures remain available.
 - Primary action investigation opens an in-place copy of the existing encoded canonical record, not a second evidence projection. Instantiate it only on demand, remove duplicate identifiers and canonical-record markers, and release it on close. Do not instantiate all previews with bulk controls. Omit previews from print while retaining the complete canonical appendix. Explicit navigation links and no-script fallbacks remain available.

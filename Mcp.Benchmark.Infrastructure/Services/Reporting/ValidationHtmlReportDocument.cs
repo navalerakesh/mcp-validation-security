@@ -34,6 +34,8 @@ internal sealed class ValidationHtmlReportDocument
 
     public required IReadOnlyList<ValidationHtmlPriorityAction> PriorityActions { get; init; }
 
+    public bool ActionsAreFollowUpOnly { get; init; }
+
     public required IReadOnlyList<ValidationHtmlMetaItem> ProvenanceFacts { get; init; }
 
     public required IReadOnlyList<string> GovernanceNotes { get; init; }

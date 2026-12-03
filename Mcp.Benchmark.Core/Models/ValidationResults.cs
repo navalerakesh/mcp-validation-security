@@ -369,10 +369,24 @@ public class ValidationResult
     private static ValidationAssessmentDocument SanitizeAssessments(ValidationAssessmentDocument source) =>
         SanitizeAssessmentEvidence(source);
 
+    private static readonly JsonSerializerOptions AssessmentRedactionOptions = new()
+    {
+        Converters = { new RedactedProbeContextConverter() }
+    };
+
+    private sealed class RedactedProbeContextConverter : System.Text.Json.Serialization.JsonConverter<ProbeContext>
+    {
+        public override ProbeContext? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonSerializer.Deserialize<ProbeContext>(ref reader);
+
+        public override void Write(Utf8JsonWriter writer, ProbeContext value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, SanitizeProbeContext(value));
+    }
+
     // Identity projection and persistence must see the same redacted assessment material.
     internal static T SanitizeAssessmentEvidence<T>(T source) where T : class
     {
-        var node = JsonSerializer.SerializeToNode(source) ?? new JsonObject();
+        var node = JsonSerializer.SerializeToNode(source, AssessmentRedactionOptions) ?? new JsonObject();
         SanitizeCanonicalNode(node, propertyName: null);
         return node.Deserialize<T>() ?? throw new InvalidOperationException($"Unable to sanitize {typeof(T).Name}.");
     }
@@ -397,7 +411,13 @@ public class ValidationResult
                 Metadata = new Dictionary<string, string>(observation.Metadata, StringComparer.OrdinalIgnoreCase),
                 ProbeContexts = observation.ProbeContexts?.Select(SanitizeProbeContext).Where(context => context != null).Cast<ProbeContext>().ToList()
             }).ToList(),
-            Coverage = clone.Coverage,
+            Coverage = clone.Coverage.Select(coverage => new ValidationCoverageDeclaration
+            {
+                LayerId = coverage.LayerId, Scope = coverage.Scope, Status = coverage.Status,
+                Lane = coverage.Lane, Origin = coverage.Origin, ObservedOutcome = coverage.ObservedOutcome,
+                Blocker = coverage.Blocker, Confidence = coverage.Confidence, Reason = coverage.Reason,
+                ProbeContext = SanitizeProbeContext(coverage.ProbeContext)
+            }).ToList(),
             AppliedPacks = clone.AppliedPacks
         };
     }
@@ -573,7 +593,8 @@ public class ValidationResult
         };
     }
 
-    private static ProbeContext? SanitizeProbeContext(ProbeContext? source)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(source))]
+    internal static ProbeContext? SanitizeProbeContext(ProbeContext? source)
     {
         if (source == null) return null;
         return new ProbeContext

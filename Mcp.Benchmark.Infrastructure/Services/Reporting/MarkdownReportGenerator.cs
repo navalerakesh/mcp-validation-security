@@ -38,6 +38,8 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine($"| **Server Endpoint** | `{EscapeInlineCode(result.ServerConfig.Endpoint)}` |");
         sb.AppendLine($"| **Validation Identifier** | `{result.ValidationId}` |");
         sb.AppendLine($"| **Assurance Profile** | `{EscapeInlineCode(result.Assurance.Profile.ProfileId)}` |");
+        if (ReportContextFormatter.DescribeSafeInventoryAssurance(result) is { } inventoryScope)
+            sb.AppendLine($"| **Assessment Scope** | {inventoryScope} |");
         if (result.Assurance.Assessments.NativeAssessment is { } native)
             sb.AppendLine($"| **Native Assessment** | **{native.Status}** · `{EscapeInlineCode(native.Revision)}` |");
         sb.AppendLine(result.Assurance.Profile.CertificateEligible
@@ -92,7 +94,7 @@ public class MarkdownReportGenerator : IReportGenerator
         AppendExtensionReadinessSection(sb, result, ref sectionNumber);
         AppendPriorityFindingsSection(sb, result, ref sectionNumber);
         AppendActionHintsSection(sb, actionHints, ref sectionNumber);
-        AppendRemediationOrderSection(sb, remediationOrder, ref sectionNumber);
+        AppendRemediationOrderSection(sb, remediationOrder, RemediationOrderBuilder.IsFollowUpOnly(result), ref sectionNumber);
 
         AppendClientCompatibilitySection(sb, result, ref sectionNumber);
 
@@ -886,7 +888,7 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine();
     }
 
-    private void AppendRemediationOrderSection(StringBuilder sb, IReadOnlyList<RemediationOrderGroup> remediationOrder, ref int sectionNumber)
+    private void AppendRemediationOrderSection(StringBuilder sb, IReadOnlyList<RemediationOrderGroup> remediationOrder, bool followUpOnly, ref int sectionNumber)
     {
         if (remediationOrder.Count == 0)
         {
@@ -895,7 +897,8 @@ public class MarkdownReportGenerator : IReportGenerator
 
         sb.AppendLine($"## {sectionNumber++}. Recommended Remediation Order");
         sb.AppendLine();
-        sb.AppendLine("Fix blocking dependencies in this order so later validation evidence becomes trustworthy instead of merely quieter.");
+        sb.AppendLine(followUpOnly ? RemediationOrderBuilder.FollowUpNotice
+            : "Fix blocking dependencies in this order so later validation evidence becomes trustworthy instead of merely quieter.");
         sb.AppendLine();
 
         foreach (var group in remediationOrder)

@@ -1541,7 +1541,23 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             if (payload.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True)
             {
                 result.Status = TestStatus.Failed;
-                result.Issues.Add("The tool returned an application error; successful execution was not established.");
+                var finding = new ValidationFinding
+                {
+                    RuleId = ValidationFindingRuleIds.ToolPositiveOperationFailed,
+                    Category = "Operations", Component = tool.Name,
+                    Severity = ValidationFindingSeverity.Medium, Source = ValidationRuleSource.Guideline,
+                    ObservedOutcome = ValidationOutcome.Failed, GateOverride = GateOutcome.Reject,
+                    ImpactAreas = [ImpactArea.OperationalResilience],
+                    Summary = $"Tool '{tool.Name}' returned an application error; the requested positive operation did not succeed. This is not an MCP conformance finding.",
+                    Recommendation = "Inspect the approved inputs and target-side diagnostic privately. Correct the cause before authorizing a rerun; do not assume the failed call had no side effects.",
+                    Metadata = new(StringComparer.Ordinal)
+                    {
+                        ["method"] = ValidationConstants.Methods.ToolsCall,
+                        ["resultKind"] = "application-error",
+                        ["ruleRevision"] = ValidationFindingRuleIds.CatalogVersion
+                    }
+                };
+                result.AddFinding(finding, finding.Summary);
                 return;
             }
             if (tool.HasOutputSchema && !new SchemaInspectionContext(tool.OutputSchema).CanEvaluateSuppliedArguments()) return;

@@ -248,7 +248,7 @@ internal sealed class ValidationHtmlReportComposer
         sb.AppendLine($"</dl><p class=\"catalog-summary\">{Encode(document.CatalogSummary)}</p><a href=\"#technical-evidence\">Explore capability evidence</a></section>");
         if (document.PriorityActions.FirstOrDefault() is { } action)
         {
-            sb.AppendLine("<section class=\"support-card next-action-card\" aria-labelledby=\"next-action-title\"><div class=\"support-card-heading\"><h2 id=\"next-action-title\">Next priority action</h2>");
+            sb.AppendLine($"<section class=\"support-card next-action-card\" aria-labelledby=\"next-action-title\"><div class=\"support-card-heading\"><h2 id=\"next-action-title\">{(document.ActionsAreFollowUpOnly ? "Follow-up guidance" : "Next priority action")}</h2>");
             sb.AppendLine($"<span class=\"tone-chip tone-neutral\">Priority {action.Priority}</span></div>");
             sb.AppendLine($"<h3 class=\"next-action-summary\">{Encode(action.Item.Remediation)}</h3><p class=\"action-component\"><strong>Component:</strong> <code>{Encode(action.Item.Component)}</code></p>");
             sb.AppendLine($"<p class=\"action-impact\"><strong>Why it matters:</strong> {Encode(action.Impact)}</p><p class=\"action-kind\">{Encode(action.Kind)}</p>");
@@ -460,7 +460,9 @@ internal sealed class ValidationHtmlReportComposer
         var sb = new StringBuilder();
         sb.AppendLine("<div id=\"priority-actions\">");
         sb.AppendLine($"<section class=\"assessment-section\"><details class=\"report-section\" open>{RenderDisclosureSummary("Priority actions", headingId: "priority-actions-title")}");
-        sb.AppendLine("<p>Address dependency gates in the recorded order. Remediation and collecting missing evidence are different tasks; neither changes an existing finding.</p>");
+        sb.AppendLine(document.ActionsAreFollowUpOnly
+            ? $"<p>{Encode(RemediationOrderBuilder.FollowUpNotice)}</p>"
+            : "<p>Address dependency gates in the recorded order. Remediation and collecting missing evidence are different tasks; neither changes an existing finding.</p>");
         sb.AppendLine("          <ol class=\"priority-list\">");
         foreach (var action in document.PriorityActions)
         {

@@ -277,6 +277,13 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
     assert.equal(firstIncomplete.assertion.outcome, "inconclusive");
     assert.equal(record(firstIncomplete.result.policyDecision).passed, false);
     assert.ok(Array.isArray(record(firstIncomplete.result.policyDecision).blockingClaimIds));
+    const privateRpcError = await run("private-rpc-error", { mode: "rpc-error", value: secret }, 1);
+    assert.equal(privateRpcError.assertion.outcome, "inconclusive");
+    const probe = record(privateRpcError.assertion.probeContext);
+    assert.equal(probe.method, "tools/call");
+    assert.equal(typeof probe.requestId, "string");
+    assert.equal(probe.reason, null);
+    assert.deepEqual(probe.metadata, {});
     const baseline = await run("baseline", { mode: "complete", value: secret }, 0);
     assert.equal(baseline.assertion.outcome, "succeeded");
     const matching = await run("matching", { mode: "complete", value: secret }, 0, baseline.path);

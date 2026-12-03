@@ -5,9 +5,15 @@ namespace Mcp.Benchmark.Infrastructure.Services.Reporting;
 
 internal static class RemediationOrderBuilder
 {
+    internal const string FollowUpNotice = "The selected gate passed; these recorded findings remain relevant within their own scope and do not authorize additional execution.";
+
+    internal static bool IsFollowUpOnly(ValidationResult result) =>
+        result.PolicyOutcome is { Passed: true } && AssuranceExitCodeMapper.Map(result) == AssuranceExitCodeMapper.Satisfied;
+
     internal static IReadOnlyList<RemediationOrderGroup> Build(ValidationResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
+        var followUpOnly = IsFollowUpOnly(result);
         var blockingIds = result.PolicyOutcome is { Passed: false, BlockingClaimIds: { } ids }
             ? ids.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         var blockingClaims = result.Assurance.Claims.Where(claim => blockingIds.Contains(claim.ClaimId)).ToArray();
@@ -85,7 +91,7 @@ internal static class RemediationOrderBuilder
                 .ThenBy(candidate => candidate.Component, StringComparer.Ordinal)
                 .ThenBy(candidate => candidate.RuleId, StringComparer.Ordinal)
                 .ThenBy(candidate => candidate.ClaimId, StringComparer.Ordinal)
-                .Select(BuildItem).Distinct().ToArray();
+                .Select(candidate => BuildItem(candidate, followUpOnly)).Distinct().ToArray();
             return new RemediationOrderGroup(hasPolicyBlockers ? group.Key + 1 : group.Key, title, impact, items);
         }).ToArray();
     }
@@ -106,11 +112,13 @@ internal static class RemediationOrderBuilder
         };
     }
 
-    private static RemediationOrderItem BuildItem(Candidate candidate)
+    private static RemediationOrderItem BuildItem(Candidate candidate, bool followUpOnly)
     {
         var remediation = !string.IsNullOrWhiteSpace(candidate.Remediation) ? candidate.Remediation
             : candidate.OutsideSelectedScope ? "Review this optional evidence separately from the selected assessment gate."
-            : candidate.Gate == GateOutcome.CoverageDebt ? "Collect the missing admitted evidence; absence is not proof of a server defect."
+            : candidate.Gate == GateOutcome.CoverageDebt ? followUpOnly
+                ? "Review this evidence gap and its prerequisites; collect more only if your assessment goal requires it and the operator approves."
+                : "Collect the missing admitted evidence; absence is not proof of a server defect."
             : "Review the recorded finding and its source before deciding on a correction.";
         var severity = candidate.Severity?.ToString() ?? (string.IsNullOrWhiteSpace(candidate.RecordedSeverity)
             ? "Not recorded" : $"Unrecognized recorded severity: {candidate.RecordedSeverity}");

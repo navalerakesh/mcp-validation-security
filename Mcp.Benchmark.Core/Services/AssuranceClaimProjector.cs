@@ -535,6 +535,9 @@ public static class AssuranceClaimProjector
                 ValidationOutcome.Skipped or ValidationOutcome.AuthRequired or ValidationOutcome.Cancelled or
                 ValidationOutcome.NotEvaluated or ValidationOutcome.Running)
             return AssuranceClaimOutcome.Incomplete;
+        if (authority == AssuranceAuthority.ProviderPolicy && finding.GateOverride == GateOutcome.Reject &&
+            finding.ObservedOutcome == ValidationOutcome.Failed)
+            return AssuranceClaimOutcome.Violated;
         if (authority is AssuranceAuthority.Heuristic or AssuranceAuthority.ProviderPolicy)
             return AssuranceClaimOutcome.ReviewRequired;
         return finding.ObservedOutcome switch

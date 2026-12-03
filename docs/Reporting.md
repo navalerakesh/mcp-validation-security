@@ -35,11 +35,26 @@ The HTML report is ordered for decision review:
 
 Inventory is an assessment product, not a failed certificate attempt. Its report says that the assessment completed and that a provider certificate was not issued by the selected profile. Missing or skipped active evidence remains incomplete and never earns pass credit.
 
+For Safe inventory with all three broader assurance outcomes incomplete, the
+opening explains the selected discovery/static scope instead of presenting a
+bare triple of incomplete labels. The detailed coverage and canonical JSON keep
+the recorded outcomes. Authentication blockers, unavailable observations,
+unsupported capabilities and observed failures remain explicit; scope context
+is not permission to relabel them as successful or not applicable.
+
 Full detail is not full execution: `--report-detail full` exposes recorded evidence but cannot turn Safe inventory into comprehensive assurance. For prerequisite collection, active owned examples and signed identity-control reports, follow [assessment setup](../Mcp.Benchmark.CLI/README.md#choose-report-detail-and-assessment-scope-separately).
 
 STDIO notification checks observe a bounded silence window, shared with initialization, rather than waiting for a request reply that notifications must not produce ([JSON-RPC 2.0 section 4.1](https://www.jsonrpc.org/specification#notification), revision 2013-01-04). Recorded silence is not acknowledgment of application processing or proof that no later output can occur. Unexpected response bytes remain evidence; closed stdout, partial frames and interrupted exchanges prevent unsafe session reuse.
 
 Modern automatic and explicit positive tool probes share the same completed-response validation. A valid `input_required` result is incomplete execution, not a completed result missing `content`; without an admitted reply plan the validator does not answer client-input requests automatically. Completed application errors do not earn positive execution credit. Invalid completed result schemas retain a sanitized structured protocol finding without copying private response content.
+
+A schema-valid completed tool result with `isError: true` records
+`MCP.POLICY.TOOL.POSITIVE_OPERATION_FAILED`. This identifies the tool and the
+unsatisfied positive-operation objective, not an MCP protocol violation.
+The current policy blocker and correction are visible without copying private
+arguments or application-error text. Inspect the approved inputs and target-side
+diagnostic privately before authorizing a rerun; an error does not prove that
+the operation had no side effects.
 
 When inventory evidence is recorded, the opening reason explains that scope rather than repeating certificate non-issuance. Recorded interruptions, blocking findings and failed policy still take precedence; an empty artifact does not acquire a fabricated completion explanation.
 
@@ -55,6 +70,13 @@ retain their recorded policy and reasons; offline rendering does not invent
 missing attribution or re-evaluate the gate.
 
 The report follows the system light/dark preference and offers a local System/Light/Dark selector without browser storage. One shared palette governs cards, tables, text, controls and statuses. A CSP-hash-allowlisted local script provides filtering, in-place action evidence and deliberate deep-link navigation. There is no external active content. All claims remain in the static document without JavaScript. Links reveal the relevant disclosure, not every unrelated section. Links to included observations reach their exact rows; references without included payload are labeled as canonical references, not fabricated observations.
+
+When the recorded selected gate and policy both pass, the supporting action
+card says **Follow-up guidance**, not that the current run is blocked. HTML and
+Markdown explain that the remaining findings retain their own scope and do not
+authorize more execution. A successful Safe inventory need not be expanded
+into active probing just to clear broader assurance gaps. Failed, incomplete
+or interrupted selected gates retain priority-action framing and all evidence.
 
 Main review sections have a consistent boundary, default-open native headings and flat supporting disclosures rather than repeated nested cards. The full row opens with a click, Enter or Space. A leading chevron and desktop Expand/Collapse hint clarify the affordance without contributing to its accessible name. Ordinary toggles do not navigate. Print retains the real section headings and all included evidence.
 

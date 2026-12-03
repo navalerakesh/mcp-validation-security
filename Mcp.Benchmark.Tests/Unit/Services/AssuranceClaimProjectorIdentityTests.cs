@@ -9,6 +9,28 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 public sealed class AssuranceClaimProjectorIdentityTests
 {
     [Theory]
+    [InlineData(ValidationRuleSource.Guideline, ValidationOutcome.Failed, GateOutcome.Reject, AssuranceClaimOutcome.Violated)]
+    [InlineData(ValidationRuleSource.Guideline, ValidationOutcome.Failed, null, AssuranceClaimOutcome.ReviewRequired)]
+    [InlineData(ValidationRuleSource.Guideline, ValidationOutcome.Unavailable, GateOutcome.Reject, AssuranceClaimOutcome.Incomplete)]
+    [InlineData(ValidationRuleSource.Guideline, null, GateOutcome.Reject, AssuranceClaimOutcome.ReviewRequired)]
+    [InlineData(ValidationRuleSource.Heuristic, ValidationOutcome.Failed, GateOutcome.Reject, AssuranceClaimOutcome.ReviewRequired)]
+    public void ExplicitPolicyRejection_ShouldRequireObservedFailureWithoutPromotingHeuristics(
+        ValidationRuleSource source, ValidationOutcome? observed, GateOutcome? gate, AssuranceClaimOutcome expected)
+    {
+        var finding = new ValidationFinding
+        {
+            RuleId = "owned-operator-objective", Component = "owned-tool", Category = "Operations",
+            Source = source, ObservedOutcome = observed, GateOverride = gate,
+            ImpactAreas = [ImpactArea.OperationalResilience], Summary = "Recorded operator objective."
+        };
+        var claim = AssuranceClaimProjector.Project(Result(finding)).Single();
+        claim.Outcome.Should().Be(expected);
+        claim.RequirementLevel.Should().Be(AssuranceRequirementLevel.OperationalObjective);
+        claim.Authority.Should().Be(source == ValidationRuleSource.Heuristic
+            ? AssuranceAuthority.Heuristic : AssuranceAuthority.ProviderPolicy);
+    }
+
+    [Theory]
     [InlineData(ProtocolRuleRequirement.Must, AssuranceRequirementLevel.Must)]
     [InlineData(ProtocolRuleRequirement.Should, AssuranceRequirementLevel.Should)]
     [InlineData(ProtocolRuleRequirement.May, AssuranceRequirementLevel.May)]

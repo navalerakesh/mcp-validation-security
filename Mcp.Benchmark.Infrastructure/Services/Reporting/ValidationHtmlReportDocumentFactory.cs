@@ -53,6 +53,7 @@ internal sealed class ValidationHtmlReportDocumentFactory
             AgentFacts = BuildAgentFacts(result),
             CatalogSummary = BuildCatalogSummary(result),
             PriorityActions = BuildPriorityActions(remediationOrder, claimEntries),
+            ActionsAreFollowUpOnly = RemediationOrderBuilder.IsFollowUpOnly(result),
             ProvenanceFacts = BuildProvenanceFacts(result, reportConfig),
             GovernanceNotes = BuildGovernanceNotes(result),
             OverviewMetrics = BuildOverviewMetrics(result),
@@ -99,6 +100,10 @@ internal sealed class ValidationHtmlReportDocumentFactory
         if (result.ToolValidation?.ToolResults.Count(tool => tool.ExecutionSuccessful &&
             tool.WwwAuthenticateHeader == null && tool.AuthMetadata == null && tool.Status != TestStatus.AuthRequired) is > 0 and var executed)
             observations.Add($"Successful tool-execution result records: {executed}. See domain evidence for other outcomes.");
+        if (result.ToolValidation?.ToolResults.Count(tool => tool.Findings.Any(finding =>
+            finding.RuleId == ValidationFindingRuleIds.ToolPositiveOperationFailed &&
+            finding.ObservedOutcome == ValidationOutcome.Failed)) is > 0 and var applicationErrors)
+            observations.Add($"Tool application-error result records: {applicationErrors}. These calls did not establish successful positive execution.");
         if (result.CapabilitySnapshot?.Payload is { } observedSnapshot &&
             (observedSnapshot.ToolInvocationAttempted || observations.Count == 0))
             observations.Add(!observedSnapshot.ToolInvocationAttempted ? "No tool invocation in the capability snapshot."
@@ -295,8 +300,9 @@ internal sealed class ValidationHtmlReportDocumentFactory
         {
             new() { Label = "Execution", Value = result.Run.TerminationOutcome == ValidationOutcome.Succeeded
                 ? "Completed" : ReportContextFormatter.FormatRunTermination(result.Run.TerminationOutcome) },
-            new() { Label = "Assurance", Value = (result.Assurance.Assessments.NativeAssessment is { } native ? $"Native: {native.Status}; " : "") +
-                $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}" },
+            new() { Label = "Assurance", Value = ReportContextFormatter.DescribeSafeInventoryAssurance(result) ??
+                ((result.Assurance.Assessments.NativeAssessment is { } native ? $"Native: {native.Status}; " : "") +
+                $"Core: {result.Assurance.Assessments.CoreConformance.Status}; security: {HumanizeStatus(result.Assurance.Assessments.SecurityAssurance.Status.ToString())}; operations: {HumanizeStatus(result.Assurance.Assessments.OperationalReadiness.Status.ToString())}") },
             new() { Label = "Policy disposition", Value = result.PolicyOutcome is { } policy ? policy.Passed ? "Passed" : "Failed" : "Not evaluated" },
             new() { Label = "Certificate", Value = result.Assurance.Profile.CertificateEligible
                 ? $"Eligibility: {result.Assurance.CertificateEligibility.Status}; issuance is not established by this report"

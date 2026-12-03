@@ -10,6 +10,44 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class OperatorResultAssertionTests
 {
+    [Fact]
+    public void AssertionAndCanonicalClone_ShouldStripProbeDiagnosticsWhilePreservingIdentityAndOutcome()
+    {
+        const string privateValue = "private-probe-diagnostic-canary";
+        var probe = new ProbeContext
+        {
+            ProbeId = "owned-probe", RequestId = "owned-request", Method = "tools/call",
+            Transport = "http", ProtocolVersion = "2025-11-25", StatusCode = 401,
+            ResponseClassification = ProbeResponseClassification.AuthenticationChallenge,
+            Reason = privateValue, Metadata = new() { ["diagnostic"] = privateValue }
+        };
+        var observed = OperatorResultAssertions.Incomplete("owned-tool", TestStatus.AuthRequired, probe: probe);
+        JsonSerializer.Serialize(observed).Should().NotContain(privateValue);
+        observed.ProbeContext!.RequestId.Should().Be("owned-request");
+        observed.Outcome.Should().Be(ValidationOutcome.AuthRequired);
+        var unsafeCoverage = new ValidationCoverageDeclaration
+        {
+            LayerId = OperatorResultAssertions.LayerId, Scope = OperatorResultAssertions.Scope("owned-tool"),
+            Status = ValidationCoverageStatus.AuthRequired, ObservedOutcome = ValidationOutcome.AuthRequired,
+            ProbeContext = probe
+        };
+        var result = new ValidationResult
+        {
+            ToolValidation = new() { ToolResults = [new() { ToolName = "owned-tool", ResultAssertion = unsafeCoverage }] }
+        };
+        result.Evidence.Coverage.Add(unsafeCoverage);
+        result.Assurance = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        var clone = result.CloneWithoutSecrets();
+        JsonSerializer.Serialize(clone).Should().NotContain(privateValue);
+        clone.Evidence.Coverage.Single().ProbeContext!.RequestId.Should().Be("owned-request");
+        clone.Evidence.Coverage.Single().Outcome.Should().Be(ValidationOutcome.AuthRequired);
+        ValidationEvidenceIdBuilder.ForCoverage(unsafeCoverage).Should()
+            .Be(ValidationEvidenceIdBuilder.ForCoverage(clone.Evidence.Coverage.Single()));
+        clone.Assurance.Claims.Single().EvidenceIds.Should()
+            .Contain(ValidationEvidenceIdBuilder.ForCoverage(clone.Evidence.Coverage.Single()));
+        probe.Reason.Should().Be(privateValue, "the transient input must not be mutated");
+    }
+
     [Theory]
     [InlineData("/value", "42", """{"value":42}""", ValidationOutcome.Succeeded)]
     [InlineData("/value", "42", """{"value":42.0}""", ValidationOutcome.Succeeded)]
