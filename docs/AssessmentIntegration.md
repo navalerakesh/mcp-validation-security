@@ -37,6 +37,21 @@ a planning exit zero.
 Do not silently replace a requested comprehensive assessment with inventory.
 Explain the blocker and obtain approval for a separate useful diagnostic scope.
 
+Native and comprehensive preflight rejects exact tool, prompt or resource
+selections combined with enabled malformed-envelope protocol/error probes.
+Exact tool arguments also conflict with the broad security input-variation
+category. These requests cannot be checked against the approved exact operation
+and argument scope. Rejection is a configuration diagnostic (CLI exit `64`),
+before target contact, not a server defect. A dry-run plan lists the conflict in
+`preparationErrors`; its exit `0` means a plan was produced, not that execution
+is ready.
+
+For a saved positive check, explicitly choose the narrow active-inventory recipe
+below with broad probes disabled. For broad protocol or security evidence, use a
+separately authorized assessment. Do not remove exact-input restrictions merely
+to obtain a passing result, and do not interpret inventory success as native or
+comprehensive satisfaction.
+
 ## Native selected-scope diagnostics
 
 **Unreleased:** first check `config-schema --commands` for the `native`

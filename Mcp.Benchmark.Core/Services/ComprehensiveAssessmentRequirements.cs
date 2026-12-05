@@ -11,12 +11,17 @@ public static class ComprehensiveAssessmentRequirements
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
         errors.AddRange(configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? []);
-        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId == AssuranceProfileCatalog.Native.ProfileId &&
+        var profile = AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId;
+        if ((!planningOnly || describeExecutionRequirements) &&
+            (profile == AssuranceProfileCatalog.Native.ProfileId || profile == AssuranceProfileCatalog.Comprehensive.ProfileId) &&
+            configuration.Validation?.Categories is { } selectedCategories)
+            AddInvocationProbeConflicts(selectedCategories, errors);
+        if (profile == AssuranceProfileCatalog.Native.ProfileId &&
             (!planningOnly || describeExecutionRequirements) &&
             (configuration.Execution == null || !Enum.IsDefined(configuration.Execution.Mode) ||
              configuration.Execution.Mode < AssuranceProfileCatalog.Native.MinimumExecutionMode))
             errors.Add("Native assessment requires explicit standard or elevated execution admission. No execution permission is granted by selecting this profile.");
-        if (AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId != AssuranceProfileCatalog.Comprehensive.ProfileId ||
+        if (profile != AssuranceProfileCatalog.Comprehensive.ProfileId ||
             (planningOnly && !describeExecutionRequirements)) return errors;
         if (configuration.Execution?.DryRun == true && !planningOnly)
             errors.Add("A dry-run plan cannot be submitted to the validation execution API.");
@@ -65,5 +70,31 @@ public static class ComprehensiveAssessmentRequirements
             }
         }
         return errors;
+    }
+
+    private static void AddInvocationProbeConflicts(ValidationScenarios categories, List<string> errors)
+    {
+        var hasToolSelection = categories.ToolTesting is { } tools &&
+            (tools.CustomScenarios is { Count: > 0 } || tools.SpecificTools is { Count: > 0 });
+        var hasPromptSelection = categories.PromptTesting is { } prompts &&
+            (prompts.CustomScenarios is { Count: > 0 } || prompts.SpecificPrompts is { Count: > 0 });
+        var hasResourceSelection = categories.ResourceTesting?.SpecificResources is { Count: > 0 };
+        if (!hasToolSelection && !hasPromptSelection && !hasResourceSelection) return;
+
+        var conflicts = new List<string>();
+        if (categories.ProtocolCompliance is { TestJsonRpcCompliance: true } protocol &&
+            (protocol.TestMessageFormat || protocol.TestNotifications))
+            conflicts.Add("protocol message-format/notification probes (including malformed envelopes)");
+        if (categories.ErrorHandling?.TestMalformedJson == true)
+            conflicts.Add("errorHandling.testMalformedJson");
+        if (categories.ToolTesting?.CustomScenarios is { Count: > 0 } &&
+            categories.SecurityTesting?.TestInputValidation == true)
+            conflicts.Add("security.testInputValidation (including tool-input variations)");
+        if (conflicts.Count == 0) return;
+        errors.Add($"Exact operation/input selection cannot admit the required or configured probes: {string.Join(", ", conflicts)}. " +
+            "Malformed envelopes and tool-input variations cannot be verified against the approved operation identities and arguments. " +
+            "No target request is permitted for this configuration. Use --assurance inventory with explicitly disabled broad probes " +
+            "for the selected functional checks, or run a separately authorized unrestricted protocol assessment. " +
+            "Inventory success does not establish native or comprehensive satisfaction; do not remove selection restrictions merely to obtain a pass.");
     }
 }

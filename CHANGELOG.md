@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Fixed
+
+- Reject native/comprehensive exact-operation selections that conflict with
+  enabled malformed-envelope or broad tool-input probes before target contact.
+  Dry-run plans retain actionable preparation diagnostics without changing
+  execution permissions or treating a planning exit as assessment success.
+
 ## 3.3.0 - 2026-12-02
 
 Release preparation. Publication follows successful merge qualification and

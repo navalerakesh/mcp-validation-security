@@ -341,7 +341,7 @@ test("Actual CLI saved operator assertion detects change, missing evidence and c
   }
 });
 
-for (const variant of ["positive", "modern", "failure", "missing"] as const) {
+for (const variant of ["positive", "modern", "failure", "missing", "exact-input-conflict"] as const) {
   test(`Actual native CLI contract without official inputs: ${variant}`, { timeout: 60_000 }, async () => {
     const cli = process.env.MCPVAL_INTEGRATION_CLI;
     assert.ok(cli, "A freshly built CLI is required.");
@@ -355,7 +355,12 @@ for (const variant of ["positive", "modern", "failure", "missing"] as const) {
       const server = `${JSON.stringify(process.execPath)} ${fixture} --audit-methods ${JSON.stringify(audit)}`;
       const configFile = join(root, "config.json");
       await writeFile(configFile, JSON.stringify({
-        validation: { categories: { protocol: { testJsonRpcCompliance: variant !== "missing" } } },
+        validation: { categories: {
+          protocol: { testJsonRpcCompliance: variant !== "missing" },
+          ...(variant === "exact-input-conflict" ? { tools: { customScenarios: [
+            { toolName: "echo", parameters: { message: "private-preflight-canary" } },
+          ] } } : {}),
+        } },
         testExecution: { globalTimeoutMinutes: 1 },
       }));
       let exitCode = 0;
@@ -373,6 +378,21 @@ for (const variant of ["positive", "modern", "failure", "missing"] as const) {
         exitCode = code;
         const stderr = record(error).stderr, stdout = record(error).stdout;
         diagnostics = [stderr, stdout].filter(value => typeof value === "string").join("\n");
+      }
+      if (variant === "exact-input-conflict") {
+        assert.equal(exitCode, 64, diagnostics);
+        assert.match(diagnostics, /Exact operation\/input selection/);
+        assert.match(diagnostics, /--assurance inventory/);
+        assert.ok(!diagnostics.includes("private-preflight-canary"));
+        await assert.rejects(access(audit), { code: "ENOENT" });
+        const planOutput = await promisify(execFile)(cli, ["validate", "--server", server, "--config", configFile,
+          "--assurance", "native", "--mode", "standard", "--dry-run", "--output-format", "json"],
+        { cwd: root, timeout: 10_000, maxBuffer: 1024 * 1024 });
+        const plan = record(record(JSON.parse(planOutput.stdout)).result);
+        assert.ok(Array.isArray(plan.preparationErrors) &&
+          plan.preparationErrors.some(message => String(message).includes("Exact operation/input selection")));
+        await assert.rejects(access(audit), { code: "ENOENT" });
+        return;
       }
       assert.equal(exitCode, variant === "failure" ? 1 : variant === "missing" ? 2 : 0, diagnostics);
       const bundleNames = await readdir(join(root, "reports"));
@@ -417,6 +437,54 @@ for (const variant of ["positive", "modern", "failure", "missing"] as const) {
   });
 }
 
+test("Actual wrapper forwards native exact-input preflight refusal without a successful result", { timeout: 30_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli, "A freshly built CLI is required.");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "mcpval-preflight-wrapper-")));
+  const workspace = join(root, "workspace"), approvals = join(root, "approvals");
+  await mkdir(workspace, { mode: 0o700 });
+  await mkdir(approvals, { mode: 0o700 });
+  const target = "https://example.test/mcp";
+  await writeFile(join(approvals, "native.json"), JSON.stringify({
+    execution: { mode: "standard" },
+    validation: { categories: { tools: { customScenarios: [
+      { toolName: "echo", parameters: { message: "private-preflight-canary" } },
+    ] } } },
+  }), { mode: 0o600 });
+  await writeFile(join(approvals, "preflight-context.json"), JSON.stringify({
+    schemaVersion: 1, target, access: "public", assurance: "native",
+    configurationFile: "native.json", validationId: "preflight-test-run",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  }), { mode: 0o600 });
+  const client = new Client({ name: "mcpval-preflight-test", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [process.env.MCPVAL_INTEGRATION_SERVER ?? join(packageRoot, "dist/index.js")],
+    cwd: workspace, stderr: "pipe",
+    env: {
+      ...runtimeEnvironment(), PATH: process.env.PATH ?? "", HOME: root, DOTNET_CLI_HOME: root,
+      TMPDIR: root, TMP: root, TEMP: root,
+      [config.cliPathEnvVar]: resolve(cli), MCPVAL_CONTEXT_DIRECTORY: approvals,
+    },
+  });
+  try {
+    await client.connect(transport);
+    const result = await client.callTool({
+      name: "validate", arguments: { server: target, access: "public", assurance: "native", contextId: "preflight-context" },
+    });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent?.exitCode, 64);
+    assert.ok(!result.structuredContent?.result);
+    const serialized = JSON.stringify(result);
+    assert.match(serialized, /Exact operation\/input selection/);
+    assert.ok(!serialized.includes("private-preflight-canary"));
+  } finally {
+    await client.close();
+    await transport.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Actual CLI help uses the execution command surface without reading config or launching targets", async () => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
@@ -460,12 +528,14 @@ test("Actual CLI help uses the execution command surface without reading config 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const variant of ["collected", "plan-only", "performance-threshold", "operator-assertion"]) {
+for (const variant of ["collected", "plan-only", "performance-threshold", "operator-assertion", "preflight-conflict"]) {
 test(`Actual Action publishes typed ${variant} outputs while preserving default human output`, { timeout: 60_000 }, async () => {
   const dryRun = variant === "plan-only";
   const performanceFailure = variant === "performance-threshold";
   const assertionFailure = variant === "operator-assertion";
-  const expectedFailure = performanceFailure || assertionFailure;
+  const preflightConflict = variant === "preflight-conflict";
+  const expectedFailure = performanceFailure || assertionFailure || preflightConflict;
+  const expectedExit = preflightConflict ? 64 : expectedFailure ? 1 : 0;
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
   const actionRoot = resolve(packageRoot, "..");
@@ -507,6 +577,15 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
         "protocol-era": "modern", mcpspec: "2026-07-28",
         server: `${JSON.stringify(process.execPath)} ${JSON.stringify(assertionFixture)} --state-file ${JSON.stringify(state)}` });
     }
+    if (preflightConflict) {
+      const configuration = join(root, "conflict.json");
+      await writeFile(configuration, JSON.stringify({
+        validation: { categories: { tools: { customScenarios: [
+          { toolName: "echo", parameters: { message: "private-preflight-canary" } },
+        ] } } },
+      }), { mode: 0o600 });
+      Object.assign(inputs, { "config-file": configuration, assurance: "native", mode: "standard" });
+    }
     const environment: NodeJS.ProcessEnv = {
       ...runtimeEnvironment(),
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: root, DOTNET_CLI_HOME: root,
@@ -526,14 +605,14 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
       assert.equal(expectedFailure, false);
     } catch (error) {
       if (!expectedFailure) throw error;
-      assert.equal(record(error).code, 1);
+      assert.equal(record(error).code, expectedExit);
       assert.equal(typeof record(error).stdout, "string");
       execution = { stdout: String(record(error).stdout) };
     }
     assert.ok(execution.stdout.includes("Running mcpval validation"));
     assert.ok(!execution.stdout.includes('"documentType":"mcpval.cli-result"'));
     if (dryRun) assert.ok(execution.stdout.includes("Dry run complete. No requests were sent."));
-    else {
+    else if (!preflightConflict) {
       assert.match(execution.stdout, performanceFailure ? /Assurance NATIVE:.*operations=NotReady/ :
         /Assurance INVENTORY: core=[A-Za-z]+, security=[A-Za-z]+, operations=[A-Za-z]+/);
     }
@@ -541,7 +620,14 @@ test(`Actual Action publishes typed ${variant} outputs while preserving default 
       const separator = line.indexOf("=");
       return [line.slice(0, separator), line.slice(separator + 1)];
     }));
-    assert.equal(outputs["exit-code"], expectedFailure ? "1" : "0");
+    assert.equal(outputs["exit-code"], String(expectedExit));
+    if (preflightConflict) {
+      assert.equal(outputs["artifact-state"], "missing");
+      assert.equal(outputs["result-path"], "");
+      assert.ok(!execution.stdout.includes("private-preflight-canary"));
+      await assert.rejects(access(auditMethods), { code: "ENOENT" });
+      return;
+    }
     assert.equal(outputs["artifact-state"], dryRun ? "plan-only" : "published");
     if (dryRun) {
       assert.equal(outputs["result-path"], "");

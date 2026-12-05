@@ -118,6 +118,31 @@ public sealed class ConformanceCollectionTests : IDisposable
     }
 
     [Theory]
+    [InlineData("native", false)]
+    [InlineData("comprehensive", false)]
+    [InlineData("native", true)]
+    [InlineData("comprehensive", true)]
+    public async Task ExactInputsWithBroadProbes_ShouldExplainConflictWithoutContact(string profile, bool planning)
+    {
+        Directory.CreateDirectory(_root);
+        var configPath = Path.Combine(_root, "exact-inputs.json");
+        await File.WriteAllTextAsync(configPath, """
+            {"validation":{"categories":{"tools":{"customScenarios":[
+              {"toolName":"private-name-canary","parameters":{"query":"private-input-canary"}}
+            ]}}}}
+            """);
+        await Execute(null, dryRun: planning, nativeConfig: new FileInfo(configPath), assurance: profile);
+
+        Environment.ExitCode.Should().Be(planning ? 0 : 64);
+        if (planning)
+            _plan!.PreparationErrors.Should().Contain(message => message.Contains("Exact operation/input selection") &&
+                message.Contains("--assurance inventory") && !message.Contains("canary"));
+        _collector.VerifyNoOtherCalls();
+        _validator.VerifyNoOtherCalls();
+        _transport.VerifyNoOtherCalls();
+    }
+
+    [Theory]
     [InlineData("https://example.invalid/mcp", false)]
     [InlineData("http://127.0.0.1:8765/mcp", null)]
     [InlineData("http://[::1]:8765/mcp", null)]
