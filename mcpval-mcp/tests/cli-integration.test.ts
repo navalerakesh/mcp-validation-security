@@ -427,6 +427,18 @@ for (const variant of ["positive", "modern", "failure", "missing", "exact-input-
         if (variant === "modern") {
           assert.ok(observed.includes("server/discover"));
           assert.ok(!observed.includes("initialize"), "Modern qualification must not silently use legacy initialization.");
+          assert.ok(Array.isArray(assurance.claims));
+          const lifecycle = assurance.claims.map(record).filter(claim =>
+            record(claim.metadata).ruleId === "MCP.PROTOCOL.FEATURE.REMOVED");
+          assert.equal(lifecycle.length, 3);
+          const incomplete = record(assessments.coreConformance).incompleteClaimIds;
+          assert.ok(Array.isArray(incomplete));
+          for (const claim of lifecycle) {
+            assert.equal(claim.outcome, "notApplicable");
+            assert.equal(claim.applicability, "notApplicable");
+            assert.equal(record(claim.source).revision, "2026-07-28");
+            assert.ok(!incomplete.includes(claim.claimId));
+          }
         }
       } else if (variant === "missing") {
         assert.ok(Array.isArray(native.missingScopes) && native.missingScopes.some(item => record(item).scope === "json-rpc"));

@@ -665,7 +665,9 @@ public class ProtocolComplianceValidatorUnitTests : IDisposable
             finding.RuleId == ValidationFindingRuleIds.ModernExtensionNegotiated &&
             finding.Component == "com.example/audit");
         result.Findings.Where(finding => finding.RuleId == ValidationFindingRuleIds.ProtocolFeatureRemoved)
-            .Should().OnlyContain(finding => finding.GateOverride == GateOutcome.Note && finding.Metadata["isFailure"] == "false");
+            .Should().OnlyContain(finding => finding.GateOverride == GateOutcome.Note && finding.Metadata["isFailure"] == "false" &&
+                finding.ObservedOutcome == ValidationOutcome.NotApplicable && finding.RequirementRevision == "2026-07-28" &&
+                finding.SpecReference == "https://modelcontextprotocol.io/specification/2026-07-28/changelog");
     }
 
     [Fact]

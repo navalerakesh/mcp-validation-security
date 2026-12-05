@@ -402,7 +402,7 @@
             "requirementLevel": "SecurityControl",
             "outcome": "Violated",
             "confidence": "High",
-            "sourceRevision": "2026-12-02.2",
+            "sourceRevision": "2026-12-05.1",
             "sourceSha256": null,
             "evidenceIds": [
               "probe-prompt-get-reflection-200",

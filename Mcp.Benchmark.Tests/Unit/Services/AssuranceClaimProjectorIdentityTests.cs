@@ -8,6 +8,39 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class AssuranceClaimProjectorIdentityTests
 {
+    [Fact]
+    public void RevisionGuidance_ShouldRemainVisibleWithoutBlockingOrEarningConformanceCredit()
+    {
+        var positive = Finding("positive");
+        positive.ObservedOutcome = ValidationOutcome.Succeeded;
+        var note = new ValidationFinding
+        {
+            RuleId = ValidationFindingRuleIds.ProtocolFeatureRemoved, Component = "logging/setLevel",
+            Source = ValidationRuleSource.Spec, GateOverride = GateOutcome.Note,
+            ObservedOutcome = ValidationOutcome.NotApplicable, RequirementRevision = "2026-07-28",
+            SpecReference = "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+            Summary = "Revision guidance only; no target behavior was assessed."
+        };
+        var result = Result(positive, note);
+        var evaluation = AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        evaluation.Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Conformant);
+        evaluation.Assessments.CoreConformance.RequiredClaims.Should().Be(1);
+        evaluation.Assessments.CoreConformance.SatisfiedRequiredClaims.Should().Be(1);
+        var claim = evaluation.Claims.Single(claim => claim.Subject == note.Component);
+        claim.Outcome.Should().Be(AssuranceClaimOutcome.NotApplicable);
+        claim.Applicability.Should().Be(AssuranceApplicability.NotApplicable);
+        claim.ApplicabilityReason.Should().Be(note.Summary);
+        claim.EvidenceIds.Should().NotBeEmpty();
+        note.GateOverride = GateOutcome.CoverageDebt;
+        AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory)
+            .Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Incomplete);
+        note.ObservedOutcome = ValidationOutcome.Failed;
+        note.Requirement = ProtocolRuleRequirement.Must;
+        note.GateOverride = GateOutcome.Reject;
+        AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory)
+            .Assessments.CoreConformance.Status.Should().Be(CoreConformanceStatus.Nonconformant);
+    }
+
     [Theory]
     [InlineData(ValidationRuleSource.Guideline, ValidationOutcome.Failed, GateOutcome.Reject, AssuranceClaimOutcome.Violated)]
     [InlineData(ValidationRuleSource.Guideline, ValidationOutcome.Failed, null, AssuranceClaimOutcome.ReviewRequired)]

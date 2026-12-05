@@ -1,5 +1,12 @@
 # Schema Compatibility And Migration
 
+Rule catalog revision `2026-12-05.1` records protocol lifecycle guidance as
+explicit non-applicable notes with a dated source. The guidance remains in the
+claim ledger without earning conformance credit or becoming a target violation.
+An explicit `notApplicable` observation is projected as non-applicable only when
+the finding is a note; coverage debt and observed failures retain their existing
+precedence. Historical unspecified findings are not retroactively reclassified. And Migration
+
 MCP Validator public JSON artifacts identify both `documentType` and `documentSchemaVersion`. Consumers must validate both values before reading an artifact.
 
 The CLI and npm wrapper release family is `3.x`; this is distinct from individual artifact schema versions. Release `3.0.0` emits assurance-result `3.8.0` and retains the explicit historical `2.x` reader. Upgrade automation for nullable unmeasured values, stricter configuration/evidence admission and per-run artifact directories before adopting the new release. Published `2.0.1` packages and their tag are immutable historical inputs, not identifiers for these later local changes.

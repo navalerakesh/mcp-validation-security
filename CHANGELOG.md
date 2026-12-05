@@ -8,6 +8,9 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Retain dated protocol lifecycle guidance as non-applicable notes rather than
+  incomplete target conformance obligations. Real violations and missing evidence
+  remain blocking; a lifecycle notice earns no pass credit.
 - Reject native/comprehensive exact-operation selections that conflict with
   enabled malformed-envelope or broad tool-input probes before target contact.
   Dry-run plans retain actionable preparation diagnostics without changing

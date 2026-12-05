@@ -122,6 +122,9 @@ public static class AssuranceClaimProjector
                             ? revision
                             : "unknown")
                     },
+                    Applicability = outcome == AssuranceClaimOutcome.NotApplicable
+                        ? AssuranceApplicability.NotApplicable : AssuranceApplicability.Applicable,
+                    ApplicabilityReason = outcome == AssuranceClaimOutcome.NotApplicable ? finding.Summary : null,
                     Outcome = outcome,
                     Confidence = authority is AssuranceAuthority.OfficialSpecification
                         ? EvidenceConfidenceLevel.High
@@ -538,6 +541,8 @@ public static class AssuranceClaimProjector
         if (authority == AssuranceAuthority.ProviderPolicy && finding.GateOverride == GateOutcome.Reject &&
             finding.ObservedOutcome == ValidationOutcome.Failed)
             return AssuranceClaimOutcome.Violated;
+        if (finding.ObservedOutcome == ValidationOutcome.NotApplicable && finding.GateOverride == GateOutcome.Note)
+            return AssuranceClaimOutcome.NotApplicable;
         if (authority is AssuranceAuthority.Heuristic or AssuranceAuthority.ProviderPolicy)
             return AssuranceClaimOutcome.ReviewRequired;
         return finding.ObservedOutcome switch

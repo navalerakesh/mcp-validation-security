@@ -1563,7 +1563,7 @@ button:disabled { color: var(--muted); cursor: default; }
           <p>Server reflected untrusted prompt content without sanitization.</p>
           <details class="assessment-reference"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Source, correction and evidence references</span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
           <p><strong>Authority:</strong> DeterministicSecurity · <strong>Recorded confidence:</strong> High</p>
-          <p><strong>Source revision:</strong> 2026-12-02.2 · —</p>
+          <p><strong>Source revision:</strong> 2026-12-05.1 · —</p>
           <p><strong>Recorded correction:</strong> Sanitize and label untrusted content before returning it.</p>
           <p><strong>Evidence references:</strong></p><ul>
 <li><code>probe-prompt-get-reflection-200</code> (canonical reference; see the JSON evidence record)</li>
