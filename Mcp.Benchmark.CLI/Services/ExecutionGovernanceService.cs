@@ -522,7 +522,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             checks.Add("security-testing");
         }
 
-        if (categories.PerformanceTesting.HasCatalogWork)
+        if (categories.PerformanceTesting.HasWork)
         {
             checks.Add("performance-testing");
         }

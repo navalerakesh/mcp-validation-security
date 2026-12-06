@@ -379,10 +379,128 @@ that a key remains currently authorized.
 
 ## Application performance without misleading populations
 
-The native workload measures `tools/list`. Omitted/null duration selects bounded
+The default catalog workload measures `tools/list`. Omitted/null duration selects bounded
 count-based probing; an explicit duration requests that interval subject to all
 other limits. A capped/interrupted interval is not a completed duration run.
-Nonempty custom performance scenarios remain rejected.
+
+### Candidate: one explicitly admitted read workload
+
+This is **post-3.3.0 candidate** behavior, not a feature of published 3.3.0.
+Check the installed `mcpval config-schema`: performance custom scenarios must
+support `WarmupRequests`. A matching version string alone does not identify the
+candidate.
+
+One performance `customScenarios` entry can reference an exact tool name in
+`tools.customScenarios`. Arguments and the required scalar result assertion are
+supplied **once**, on that tool entry. Performance `parameters` must be empty.
+Tool discovery/execution must be enabled; safe mode, saved-plan bindings,
+synthetic client-input exchanges, missing assertions and ambiguous catalogs
+cannot authorize this workload. Read-only metadata is required before either
+the functional invocation or the workload; it is not independent proof of effects.
+
+The model is **closed-loop**: each worker starts its next read only after the
+previous read completes. It is not a fixed-arrival-rate capacity test. Warm-up is
+serial and separately recorded; its samples never enter measured percentiles or
+throughput. `requestCount` is the measured count, `concurrentUsers` is the client
+worker limit, and `loadTestDurationSeconds` bounds discovery, warm-up and
+measurement together. Existing request, concurrency and per-request/global
+deadlines remain authoritative. No calibration round or tool retry is added.
+
+Use an owned environment for workloads, not public Learn/GitHub reference
+services. The following complete configuration exercises the owned counter
+fixture. Its three measured requests demonstrate the contract, not an SLA or a
+statistically representative percentile:
+
+```json
+{
+  "assurance": { "profile": "inventory" },
+  "execution": { "mode": "standard", "maxRequests": 30, "maxConcurrency": 1, "timeoutSeconds": 10 },
+  "testExecution": { "retryAttempts": 0, "globalTimeoutMinutes": 1 },
+  "validation": {
+    "categories": {
+      "protocol": { "testJsonRpcCompliance": false, "testMessageFormat": false, "testNotifications": false },
+      "tools": {
+        "testToolDiscovery": true, "testToolExecution": true, "testParameterValidation": false,
+        "customScenarios": [{
+          "toolName": "get_counter", "parameters": {},
+          "resultAssertion": { "pointer": "/structuredContent/value", "expected": 42 }
+        }]
+      },
+      "prompts": { "testPromptExecution": false },
+      "resources": { "testResourceReading": false, "testSubscriptions": false },
+      "security": {
+        "testInputValidation": false, "testMalformedMessages": false,
+        "testInjectionAttacks": false, "testAuthenticationBypass": false
+      },
+      "performance": {
+        "testConcurrentRequests": false, "testResponseTimes": false, "testThroughput": false,
+        "loadTestDurationSeconds": 10, "responseTimeThresholdMs": 10000,
+        "customScenarios": [{
+          "name": "owned-counter-read", "target": "get_counter",
+          "requestCount": 3, "warmupRequests": 1, "concurrentUsers": 1
+        }]
+      },
+      "errorHandling": {
+        "testInvalidMethods": false, "testMalformedJson": false, "testConnectionInterruption": false,
+        "testTimeoutHandling": false, "testGracefulDegradation": false
+      }
+    }
+  }
+}
+```
+
+Save this as `read-workload.json`. From a repository checkout, with Node and a
+qualified candidate CLI installed, run this Bash example (quote equivalent
+absolute paths when using PowerShell):
+
+```bash
+work="$(mktemp -d)"
+printf '{"mode":"complete","value":42,"delayMs":30}\n' > "$work/state.json"
+mcpval validate \
+  --server "node \"$PWD/Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-assertion.cjs\" --state-file \"$work/state.json\"" \
+  --config read-workload.json --protocol-era modern --mcpspec 2026-07-28 \
+  --output "$work/reports"
+```
+
+Expected: exit `0` for this narrow contract; one functional read, one warm-up
+read, three measured reads. The report retains broader core/security gaps rather
+than issuing a comprehensive certificate.
+
+- Set `responseTimeThresholdMs` to `1` to demonstrate an inclusive
+  `average <= threshold` policy breach. This changes the objective; it is not
+  evidence of a target regression.
+- Keep the original configuration and put `"failAfter": 2` in the fixture state
+  to make measured calls fail after functional validation and warm-up.
+- Use `"wrongAfter": 2` instead to return valid, successful MCP replies with the
+  wrong scalar during measurement. They remain failed workload reads, not useful
+  throughput or an MCP schema violation.
+- Put `"holdAfter": 2` in the state and set the workload deadline to `1` second
+  to retain an unconfirmed attempt and unstarted measurements.
+- Restore the healthy state and original configuration to verify recovery.
+  Do not change the scalar expectation to make a wrong result pass.
+
+A failed **or incomplete explicitly selected workload** blocks its operator
+policy, including under inventory (exit `1`); incomplete claims remain
+`incomplete`, not target violations. Explicit user cancellation retains exit
+`124`. Invalid configuration is refused before target contact (exit `64`).
+
+Canonical `performanceTesting.readWorkload` identifies the model, selected
+operation, requested counts, warm-up, deadline, threshold, termination and
+unconfirmed/unstarted measurements. `loadTesting` contains only the measured
+population. Successful reads must complete their response contract **and**
+satisfy the existing private assertion. Latency samples include recorded
+non-success replies; throughput counts successful reads over the measured
+client interval, including client scheduling/validation overhead. Missing
+timings are not zero-millisecond success. Worker concurrency is not a connection
+count or independently observed wire concurrency. Target resource telemetry,
+generator saturation and independent effect observation remain unmeasured.
+P50/P95/P99 use the shared nearest-rank percentile calculation; assertion
+mismatches are an explicit subset of failed reads, not additional attempts.
+
+The closed-loop limitation follows the
+[k6 workload-model guidance](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/).
+
+### Separate observer/workload supplements
 
 For an external application-workload supplement, record:
 
@@ -400,8 +518,8 @@ counted as successful latency samples.
 
 No arbitrary workload-result CLI import is currently supplied. Keep the supplement
 separately attributed rather than using it to replace native measurements or
-alter assurance scores. A native scenario/workload engine is a separate design
-decision, not a prerequisite for honest use of the existing product.
+alter assurance scores. The bounded read contract above is not a general-purpose
+load engine, a mutation workload or an independent target observer.
 
 ## Interpret gaps and choose the next action
 

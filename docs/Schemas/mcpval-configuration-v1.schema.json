@@ -1324,12 +1324,12 @@
                   "minimum": 1,
                   "maximum": 3600,
                   "default": null,
-                  "description": "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries."
+                  "description": "Catalog: null selects a count-based probe, otherwise a measured interval without calibration retries. Read workload: required whole-workload deadline including discovery and warm-up."
                 },
                 "ResponseTimeThresholdMs": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements."
+                  "description": "Positive average response-latency limit in milliseconds for the selected catalog or read workload; equality passes. Incomplete samples cannot satisfy the limit."
                 },
                 "CustomScenarios": {
                   "type": "array",
@@ -1337,19 +1337,34 @@
                     "type": "object",
                     "properties": {
                       "Name": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
                       },
                       "RequestCount": {
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
                       },
                       "ConcurrentUsers": {
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 128
+                      },
+                      "WarmupRequests": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000
                       },
                       "Target": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "description": "Exact name of a ToolTesting.CustomScenarios entry; its literal arguments and required scalar assertion are reused."
                       },
                       "Parameters": {
-                        "type": "object"
+                        "type": "object",
+                        "maxProperties": 0
                       }
                     },
                     "additionalProperties": false,
@@ -1363,6 +1378,9 @@
                       "^[cC][oO][nN][cC][uU][rR][rR][eE][nN][tT][uU][sS][eE][rR][sS]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/ConcurrentUsers"
                       },
+                      "^[wW][aA][rR][mM][uU][pP][rR][eE][qQ][uU][eE][sS][tT][sS]$(?![\\s\\S])": {
+                        "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/WarmupRequests"
+                      },
                       "^[tT][aA][rR][gG][eE][tT]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/Target"
                       },
@@ -1371,7 +1389,7 @@
                       }
                     }
                   },
-                  "maxItems": 0
+                  "maxItems": 1
                 }
               },
               "additionalProperties": false,

@@ -31,6 +31,8 @@ dotnet stryker \
   --mutate '**/SignedControlledEvidenceReader.cs' \
   --mutate '**/ToolScenarioInputs.cs' \
   --mutate '**/SavedAssessmentPlans.cs' \
+  --mutate '**/ReadOperationWorkloads.cs' \
+  --mutate '**/ValidationCalibration.cs' \
   --mutate '**/ValidationDispatchBoundary.cs' \
   --mutate '**/ValidationPolicyEvaluator.cs' \
   --mutate '**/ValidationBaselineEvaluator.cs' \

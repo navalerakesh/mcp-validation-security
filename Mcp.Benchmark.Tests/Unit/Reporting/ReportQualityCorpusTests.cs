@@ -11,6 +11,58 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 public class ReportQualityCorpusTests
 {
     [Fact]
+    public void ExplicitReadWorkloadCause_ShouldLeadItsGenericPerformanceAggregate()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        const string reason = "Read-operation workload average latency 30ms exceeds the 1ms operator limit; warm-up is excluded.";
+        var workload = new ReadWorkloadEvidence { Name = "owned-read", ToolName = "get_counter", RequestedMeasurements = 3 };
+        result.PerformanceTesting = new() { Status = TestStatus.Failed, Message = reason, ReadWorkload = workload };
+        result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+            "performance", "load-testing", ValidationOutcome.Failed));
+        result.Evidence.Coverage.Add(new()
+        {
+            LayerId = Mcp.Benchmark.Core.Services.ReadOperationWorkloads.LayerId,
+            Scope = Mcp.Benchmark.Core.Services.ReadOperationWorkloads.Scope(workload.Name, workload.ToolName),
+            Status = ValidationCoverageStatus.Covered, ObservedOutcome = ValidationOutcome.Failed,
+            Reason = reason, Confidence = EvidenceConfidenceLevel.High, Lane = EvaluationLane.Baseline
+        });
+        result.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        result.PolicyOutcome = Mcp.Benchmark.Core.Services.ValidationPolicyEvaluator.Evaluate(result, "balanced");
+        result.PolicyOutcome.Passed.Should().BeFalse();
+        var action = RemediationOrderBuilder.Build(result).First().Items.First();
+        action.Component.Should().Be("owned-read");
+        action.Remediation.Should().Contain("Keep the original expectation and budget");
+        new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, true)
+            .DecisionReason.Should().Be(reason);
+    }
+
+    [Fact]
+    public void ReadWorkload_ShouldRetainItsPopulationAndNeverFormatMissingLatencyAsZero()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.PerformanceTesting = new()
+        {
+            Status = TestStatus.Inconclusive, Score = 100,
+            LoadTesting = new() { TotalRequests = 3, SuccessfulRequests = 3, TimingSampleCount = 0, ObservationDurationMs = 100 },
+            ReadWorkload = new()
+            {
+                Name = "<script>workload-canary</script>", ToolName = "get_counter", Concurrency = 2,
+                RequestedMeasurements = 3, RequestedWarmups = 1, DeadlineSeconds = 10, ResponseTimeThresholdMs = 50,
+                Termination = "latency-samples-incomplete", Warmup = new() { TotalRequests = 1, SuccessfulRequests = 1 }
+            }
+        };
+        var before = JsonSerializer.Serialize(result);
+        var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, true);
+        html.Should().Contain("Read-operation workload").And.Contain("Not recorded")
+            .And.Contain("Warm-up: 1/1").And.Contain("not arrival-rate capacity")
+            .And.NotContain("<script>workload-canary</script>");
+        new MarkdownReportGenerator().GenerateReport(result).Should()
+            .Contain("| **Average Latency** | Not recorded | Inconclusive |")
+            .And.Contain("| **Error Rate** | 0.00% | Inconclusive |");
+        JsonSerializer.Serialize(result).Should().Be(before);
+    }
+
+    [Fact]
     public void ResidualOwnedWrite_ShouldLeadItsBlockedDependentsWithReadableCaseIdentity()
     {
         var result = ReportQualityTestData.Create("inventory");

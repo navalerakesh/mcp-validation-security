@@ -24,7 +24,7 @@ public static class ComprehensiveAssessmentRequirements
                     (configuration.Execution?.Mode != ExecutionMode.Elevated || configuration.Execution.ConfirmElevatedRisk != true)))
                     errors.Add("Saved assessment writes require elevated mode and explicit risk confirmation; read cases require standard admission.");
                 AddInvocationProbeConflicts(savedCategories, errors);
-                if (savedCategories.PerformanceTesting.HasCatalogWork)
+                if (savedCategories.PerformanceTesting.HasWork)
                     errors.Add("Saved assessment does not admit a concurrent or subsequent load workload.");
                 if (savedCategories.PromptTesting.TestPromptExecution || savedCategories.ResourceTesting.TestResourceReading ||
                     savedCategories.ResourceTesting.TestSubscriptions)
@@ -32,7 +32,18 @@ public static class ComprehensiveAssessmentRequirements
             }
             catch (ArgumentException) { errors.Add("Saved assessment plan could not be admitted."); }
         }
-        errors.AddRange(configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? []);
+        var workloadErrors = configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? [];
+        errors.AddRange(workloadErrors);
+        if (configuration.Validation?.Categories is { PerformanceTesting.HasReadWorkload: true } workloadCategories)
+        {
+            if (workloadErrors.Count == 0)
+            {
+                try { ReadOperationWorkloads.Capture(workloadCategories.PerformanceTesting, workloadCategories.ToolTesting); }
+                catch (ArgumentException exception) { errors.Add(exception.Message); }
+            }
+            if (!planningOnly && configuration.Execution?.Mode is null or ExecutionMode.Safe)
+                errors.Add("An explicit read workload requires standard or elevated execution admission.");
+        }
         var profile = AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId;
         if ((!planningOnly || describeExecutionRequirements) &&
             (profile == AssuranceProfileCatalog.Native.ProfileId || profile == AssuranceProfileCatalog.Comprehensive.ProfileId) &&

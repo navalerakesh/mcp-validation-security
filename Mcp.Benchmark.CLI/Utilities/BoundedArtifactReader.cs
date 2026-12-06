@@ -9,6 +9,7 @@ using System.Reflection;
 using Mcp.Benchmark.CLI.Exceptions;
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 
 namespace Mcp.Benchmark.CLI.Utilities;
 
@@ -90,12 +91,29 @@ internal static class BoundedArtifactReader
                     duration["minimum"] = 1;
                     duration["maximum"] = PerformanceTestingConfig.MaximumLoadTestDurationSeconds;
                     duration["default"] = null;
-                    duration["description"] = "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries.";
-                    properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 0;
+                    duration["description"] = "Catalog: null selects a count-based probe, otherwise a measured interval without calibration retries. Read workload: required whole-workload deadline including discovery and warm-up.";
+                    properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 1;
                     properties[nameof(PerformanceTestingConfig.TestMemoryUsage)]!["const"] = false;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["minimum"] = 1;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["description"] =
-                        "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements.";
+                        "Positive average response-latency limit in milliseconds for the selected catalog or read workload; equality passes. Incomplete samples cannot satisfy the limit.";
+                }
+
+                if (context.TypeInfo.Type == typeof(PerformanceTestScenario))
+                {
+                    properties[nameof(PerformanceTestScenario.Name)]!["minLength"] = 1;
+                    properties[nameof(PerformanceTestScenario.Name)]!["maxLength"] = ReadOperationWorkloads.MaximumNameCharacters;
+                    properties[nameof(PerformanceTestScenario.Target)]!["minLength"] = 1;
+                    properties[nameof(PerformanceTestScenario.Target)]!["maxLength"] = ToolScenarioInputs.MaximumToolNameCharacters;
+                    properties[nameof(PerformanceTestScenario.Target)]!["description"] = "Exact name of a ToolTesting.CustomScenarios entry; its literal arguments and required scalar assertion are reused.";
+                    foreach (var name in new[] { nameof(PerformanceTestScenario.RequestCount), nameof(PerformanceTestScenario.WarmupRequests) })
+                    {
+                        properties[name]!["minimum"] = name == nameof(PerformanceTestScenario.RequestCount) ? 1 : 0;
+                        properties[name]!["maximum"] = ExecutionPolicyDefaults.MaximumRequests;
+                    }
+                    properties[nameof(PerformanceTestScenario.ConcurrentUsers)]!["minimum"] = 1;
+                    properties[nameof(PerformanceTestScenario.ConcurrentUsers)]!["maximum"] = ExecutionPolicyDefaults.MaximumConcurrency;
+                    properties[nameof(PerformanceTestScenario.Parameters)]!["maxProperties"] = 0;
                 }
 
                 if (context.TypeInfo.Type == typeof(ToolResultAssertionConfig))
@@ -206,6 +224,8 @@ internal static class BoundedArtifactReader
             {
                 configuration.TestExecution.ValidateSupportedSettings(configuration.Server.TimeoutMs, configuration.Execution?.TimeoutSeconds);
                 configuration.Validation.Categories.PerformanceTesting.ValidateSupportedWorkload();
+                ReadOperationWorkloads.Capture(configuration.Validation.Categories.PerformanceTesting,
+                    configuration.Validation.Categories.ToolTesting);
             }
             catch (NotSupportedException exception) { throw new CliUsageException(exception.Message); }
             VisitEffectiveConfigurationSettings(configuration, (location, setting) =>

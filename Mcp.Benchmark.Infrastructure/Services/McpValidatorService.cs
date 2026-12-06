@@ -384,9 +384,14 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             var assessmentPack = configuration.Validation?.Categories?.ToolTesting is { AssessmentPlan: not null } assessmentTools
                 ? new SavedAssessmentScenarioPack(assessmentTools) : null;
             if (assessmentPack != null) AddAppliedPacks(result.Evidence.AppliedPacks, [assessmentPack.Descriptor]);
+            var readWorkload = configuration.Validation?.Categories is { PerformanceTesting.HasReadWorkload: true } workloadCategories
+                ? ReadOperationWorkloads.Capture(workloadCategories.PerformanceTesting, workloadCategories.ToolTesting) : null;
+            var readWorkloadPack = readWorkload == null ? null : new ReadWorkloadScenarioPack(readWorkload);
+            if (readWorkloadPack != null) AddAppliedPacks(result.Evidence.AppliedPacks, [readWorkloadPack.Descriptor]);
             var resolvedScenarioPacks = _scenarioPackRegistry.Resolve(applicabilityContext)
                 .Concat(identityBaselinePack == null ? [] : new IValidationScenarioPack[] { identityBaselinePack })
                 .Concat(assessmentPack == null ? [] : new IValidationScenarioPack[] { assessmentPack })
+                .Concat(readWorkloadPack == null ? [] : new IValidationScenarioPack[] { readWorkloadPack })
                 .Concat(assertionPack == null ? [] : new IValidationScenarioPack[] { assertionPack }).ToArray();
             scenarioPlans = resolvedScenarioPacks.Select(pack => new ScenarioPackExecutionPlan(pack.Descriptor)).ToArray();
             var planningFailed = false;
@@ -536,12 +541,15 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
 
             // Performance testing runs after functional validation so load generation
             // cannot cause false negatives in protocol, auth, or capability checks.
-            if (categories.PerformanceTesting.HasCatalogWork)
+            if (categories.PerformanceTesting.HasWork)
             {
                 try
                 {
-                    result.PerformanceTesting = await _performanceValidator.PerformLoadTestingAsync(
-                        configuration.Server, categories.PerformanceTesting, cancellationToken);
+                    result.PerformanceTesting = categories.PerformanceTesting.HasReadWorkload
+                        ? await _performanceValidator.PerformReadWorkloadAsync(configuration.Server,
+                            categories.PerformanceTesting, categories.ToolTesting, cancellationToken)
+                        : await _performanceValidator.PerformLoadTestingAsync(
+                            configuration.Server, categories.PerformanceTesting, cancellationToken);
                     ValidationCalibration.ApplyPerformanceOutcomeCalibration(configuration.Server, result.PerformanceTesting);
                 }
                 catch (OperationCanceledException)
@@ -1026,9 +1034,11 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             }
             foreach (var pending in plan.Pending)
             {
-                if (pending.Descriptor.LayerKey == SavedAssessmentPlans.LayerId)
+                if (pending.Descriptor.LayerKey is SavedAssessmentPlans.LayerId or ReadOperationWorkloads.LayerId)
                 {
-                    var observed = SavedAssessmentScenarioPack.Project(pending.Descriptor, result, cancelled);
+                    var observed = pending.Descriptor.LayerKey == SavedAssessmentPlans.LayerId
+                        ? SavedAssessmentScenarioPack.Project(pending.Descriptor, result, cancelled)
+                        : ReadWorkloadScenarioPack.Project(pending.Descriptor, result, cancelled);
                     result.Assessments.Scenarios.Add(observed.Scenario);
                     AddCoverageDeclarations(result.Evidence.Coverage, observed.Coverage);
                     AddObservations(result.Evidence.Observations, observed.Observations);

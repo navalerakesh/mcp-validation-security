@@ -551,7 +551,7 @@ jobs:
           installed_cli="$GITHUB_WORKSPACE/smoke/standalone/extracted/${{ matrix.executable }}"
           if [[ "$RUNNER_OS" == Windows ]]; then installed_cli=$(cygpath -w "$installed_cli"); fi
           MCPVAL_INTEGRATION_CLI="$installed_cli" node --import tsx --test \
-            --test-name-pattern='Actual CLI saved assessment durable boundary|Actual CLI rejects private endpoint|Actual CLI rejects unsafe private journal' \
+            --test-name-pattern='Actual CLI saved assessment durable boundary|Actual CLI rejects private endpoint|Actual CLI rejects unsafe private journal|Actual CLI read-operation workload' \
             tests/cli-integration.test.ts
 
   # Publish only after version-bump or explicit retry admission on main.

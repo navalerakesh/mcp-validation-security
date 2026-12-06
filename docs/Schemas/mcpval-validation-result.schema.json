@@ -175,6 +175,26 @@
         "performanceTesting": {
           "type": ["object", "null"],
           "properties": {
+            "readWorkload": {
+              "type": ["object", "null"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "toolName": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                "model": { "const": "closed-loop" },
+                "requestedMeasurements": { "type": "integer", "minimum": 1, "maximum": 100000 },
+                "requestedWarmups": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                "deadlineSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+                "concurrency": { "type": "integer", "minimum": 1, "maximum": 128 },
+                "responseTimeThresholdMs": { "type": "integer", "minimum": 1 },
+                "unstartedMeasurements": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                "unconfirmedMeasurements": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                "assertionFailures": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                "warmupAssertionFailures": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                "warmup": { "type": "object" },
+                "termination": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
             "loadTesting": {
               "type": ["object", "null"],
               "properties": {

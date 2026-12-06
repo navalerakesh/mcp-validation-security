@@ -1,5 +1,23 @@
 namespace Mcp.Benchmark.Core.Models;
 
+public sealed class ReadWorkloadEvidence
+{
+    public string Name { get; set; } = string.Empty;
+    public string ToolName { get; set; } = string.Empty;
+    public string Model { get; set; } = "closed-loop";
+    public int RequestedMeasurements { get; set; }
+    public int RequestedWarmups { get; set; }
+    public int DeadlineSeconds { get; set; }
+    public int Concurrency { get; set; }
+    public int ResponseTimeThresholdMs { get; set; }
+    public int UnstartedMeasurements { get; set; }
+    public int UnconfirmedMeasurements { get; set; }
+    public int AssertionFailures { get; set; }
+    public int WarmupAssertionFailures { get; set; }
+    public LoadTestResult Warmup { get; set; } = new();
+    public string Termination { get; set; } = "not-started";
+}
+
 /// <summary>
 /// Represents load testing results with concurrent connection and request metrics.
 /// </summary>
@@ -26,7 +44,7 @@ public class LoadTestResult
     public int TotalRequests { get; set; } = 0;
 
     /// <summary>
-    /// Gets or sets completed successful catalog operations, not merely successful HTTP responses.
+    /// Gets or sets completed successful operations in the named workload, not merely successful HTTP responses.
     /// </summary>
     public int SuccessfulRequests { get; set; } = 0;
 

@@ -142,6 +142,11 @@ provides a complete owned create/read/update/cleanup example, private configurat
 admission requirements and a deliberate failure/recovery exercise. It is not
 available in published 3.3.0 and does not imply comprehensive assurance.
 
+For the same candidate, the [bounded read-workload recipe](docs/AssessmentIntegration.md#candidate-one-explicitly-admitted-read-workload)
+reuses one explicit tool scenario and its scalar assertion, with separate warm-up,
+measured counts, deadlines and an operator latency limit. Use an owned target;
+catalog timing and three demonstration samples do not establish capacity or an SLA.
+
 ```bash
 mcpval validate \
   --server https://example.com/mcp \

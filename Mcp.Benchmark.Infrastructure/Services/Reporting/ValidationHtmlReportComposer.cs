@@ -1827,8 +1827,12 @@ internal sealed class ValidationHtmlReportComposer
         }
 
         var perf = result.PerformanceTesting;
+        var readWorkload = ReportContextFormatter.DescribeReadWorkload(perf);
         var hasObservedMetrics = PerformanceMeasurementEvaluator.HasObservedMetrics(perf);
-        var performanceTone = hasObservedMetrics ? MapScoreTone(perf.Score) : HtmlReportTone.Warning;
+        var performanceTone = perf.ReadWorkload != null
+            ? perf.Status == TestStatus.Passed ? HtmlReportTone.Success :
+                perf.Status is TestStatus.Failed or TestStatus.Error ? HtmlReportTone.Danger : HtmlReportTone.Warning
+            : hasObservedMetrics ? MapScoreTone(perf.Score) : HtmlReportTone.Warning;
         var performanceAbstract = hasObservedMetrics
             ? Array.Empty<(string Label, string Value, HtmlReportTone Tone)>()
             : new (string Label, string Value, HtmlReportTone Tone)[]
@@ -1841,13 +1845,15 @@ internal sealed class ValidationHtmlReportComposer
         var sb = new StringBuilder();
         sb.AppendLine(RenderSectionCardOpen(
             "Runtime Evidence",
-            "Performance Metrics",
+            readWorkload == null ? "Performance Metrics" : "Read-operation Workload",
             hasObservedMetrics
                 ? "Observed values from the completed runtime probe."
                 : "The performance probe did not produce representative timing samples for this run.",
             performanceAbstract,
             performanceTone,
             disclosureLabel: "Runtime measurements and sample context"));
+        if (readWorkload != null)
+            sb.AppendLine($"<p class=\"evidence-note\">{Encode(readWorkload)}</p>");
 
         if (!hasObservedMetrics)
         {
@@ -1875,10 +1881,11 @@ internal sealed class ValidationHtmlReportComposer
         }
         else
         {
+            var hasLatencySamples = perf.ReadWorkload == null || perf.LoadTesting.TimingSampleCount > 0;
             var cards = new List<ValidationHtmlMetricCard>
             {
-                new() { Eyebrow = "Latency", Value = $"{perf.LoadTesting.AverageResponseTimeMs:F1} ms", Label = "Average Latency", SupportingText = "Observed request mean", Tone = HtmlReportTone.Neutral },
-                new() { Eyebrow = "Latency", Value = $"{perf.LoadTesting.P95ResponseTimeMs:F1} ms", Label = "95th-Percentile Latency", SupportingText = "Recorded 95th percentile", Tone = HtmlReportTone.Neutral },
+                new() { Eyebrow = "Latency", Value = hasLatencySamples ? $"{perf.LoadTesting.AverageResponseTimeMs:F1} ms" : "Not recorded", Label = "Average Latency", SupportingText = "Observed request mean", Tone = HtmlReportTone.Neutral },
+                new() { Eyebrow = "Latency", Value = hasLatencySamples ? $"{perf.LoadTesting.P95ResponseTimeMs:F1} ms" : "Not recorded", Label = "95th-Percentile Latency", SupportingText = "Recorded 95th percentile", Tone = HtmlReportTone.Neutral },
                 new() { Eyebrow = "Throughput", Value = $"{perf.LoadTesting.RequestsPerSecond:F2}", Label = "Requests / Second", SupportingText = "Recorded requests per second", Tone = HtmlReportTone.Neutral },
                 new() { Eyebrow = "Failures", Value = $"{perf.LoadTesting.ErrorRate:F2}%", Label = "Error Rate", SupportingText = "Observed failure percentage", Tone = HtmlReportTone.Neutral }
             };

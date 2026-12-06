@@ -114,7 +114,7 @@ public static class ValidationCalibration
 
     public static bool ShouldTreatPerformanceAsAdvisory(McpServerConfig serverConfig, PerformanceTestResult? result)
     {
-        if (result?.LoadTesting == null || HasRecordedPerformanceFailure(result))
+        if (result?.LoadTesting == null || result.ReadWorkload != null || HasRecordedPerformanceFailure(result))
         {
             return false;
         }
@@ -230,7 +230,7 @@ public static class ValidationCalibration
 
     private static bool ShouldTreatUnavailablePublicPerformanceAsAdvisory(McpServerConfig serverConfig, PerformanceTestResult result)
     {
-        if (!IsPublicProfile(serverConfig.Profile))
+        if (result.ReadWorkload != null || !IsPublicProfile(serverConfig.Profile))
         {
             return false;
         }

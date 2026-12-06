@@ -208,6 +208,103 @@ function ownedAssertionConfiguration(expected: string | number) {
   };
 }
 
+for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline", "not-read-only"] as const) {
+  test(`Actual CLI read-operation workload: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built CLI is required.");
+    const evidence = process.env.MCPVAL_READ_WORKLOAD_EVIDENCE_DIRECTORY;
+    if (evidence) await mkdir(evidence, { recursive: true });
+    const root = await mkdtemp(join(evidence ?? tmpdir(), `mcpval-read-${variant}-`));
+    try {
+      for (const file of ["mcp-fixture-assertion.cjs", "mcp-fixture-runtime.cjs"])
+        await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
+      const audit = join(root, "methods.jsonl"), state = join(root, "state.json");
+      await writeFile(state, JSON.stringify({ mode: "complete", value: 42, delayMs: 30,
+        readOnly: variant !== "not-read-only",
+        ...(variant === "fault" ? { failAfter: 2 } : {}),
+        ...(variant === "wrong-result" ? { wrongAfter: 2 } : {}),
+        ...(variant === "deadline" ? { holdAfter: 2 } : {}),
+      }));
+      const base = ownedAssertionConfiguration(42);
+      const configuration = { ...base, validation: { categories: { ...base.validation.categories,
+        protocol: { testJsonRpcCompliance: false, testMessageFormat: false, testNotifications: false },
+        performance: { ...base.validation.categories.performance,
+          loadTestDurationSeconds: variant === "deadline" ? 1 : 10,
+          responseTimeThresholdMs: variant === "threshold" ? 1 : 10000,
+          customScenarios: [{ name: "owned-counter-read", target: "get_counter", requestCount: 3, warmupRequests: 1, concurrentUsers: 1 }],
+        },
+      } } };
+      const configurationFile = join(root, "configuration.json");
+      await writeFile(configurationFile, JSON.stringify(configuration));
+      const server = `${JSON.stringify(process.execPath)} ${JSON.stringify(join(root, "mcp-fixture-assertion.cjs"))} --state-file ${JSON.stringify(state)} --audit-methods ${JSON.stringify(audit)}`;
+      let exit = 0, consoleOutput = "";
+      try {
+        const completed = await promisify(execFile)(cli, ["validate", "--server", server, "--config", configurationFile,
+          "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--report-detail", "full", "--output", join(root, "reports")],
+        { cwd: root, timeout: 30_000, maxBuffer: 1024 * 1024 });
+        consoleOutput = completed.stdout;
+      } catch (error) {
+        assert.equal(typeof record(error).code, "number");
+        exit = Number(record(error).code);
+        consoleOutput = `${record(error).stdout ?? ""}\n${record(error).stderr ?? ""}`;
+      }
+      const expectedExit = variant === "pass" ? 0 : 1;
+      assert.equal(exit, expectedExit, consoleOutput);
+      const bundle = join(root, "reports", (await readdir(join(root, "reports")))[0]);
+      const files = await readdir(bundle);
+      const resultName = files.find(name => name.endsWith("-result.json"));
+      const htmlName = files.find(name => name.endsWith("-report.html"));
+      const markdownName = files.find(name => name.endsWith("-report.md"));
+      assert.ok(resultName && htmlName && markdownName);
+      const resultPath = join(bundle, resultName);
+      const result = record(JSON.parse(await readFile(resultPath, "utf8")));
+      const performance = record(record(result.measurements).performanceTesting);
+      const workload = record(performance.readWorkload), load = record(performance.loadTesting);
+      assert.equal(workload.model, "closed-loop");
+      assert.equal(workload.toolName, "get_counter");
+      assert.equal(record(workload.warmup).successfulRequests, variant === "not-read-only" ? 0 : 1);
+      assert.equal(load.totalRequests, variant === "not-read-only" ? 0 : variant === "deadline" ? 1 : 3);
+      assert.equal(load.successfulRequests, ["fault", "wrong-result", "deadline", "not-read-only"].includes(variant) ? 0 : 3);
+      assert.equal(load.failedRequests, variant === "fault" || variant === "wrong-result" ? 3 : 0);
+      assert.equal(workload.assertionFailures, variant === "wrong-result" ? 3 : 0);
+      assert.equal(workload.unconfirmedMeasurements, variant === "deadline" ? 1 : 0);
+      assert.equal(workload.unstartedMeasurements, variant === "not-read-only" ? 3 : variant === "deadline" ? 2 : 0);
+      const claims = record(result.assurance).claims;
+      assert.ok(Array.isArray(claims));
+      const workloadClaim = claims.map(record).find(claim =>
+        record(claim.metadata).layerId === "performance-read-workload");
+      assert.ok(workloadClaim);
+      assert.equal(workloadClaim.outcome, variant === "pass" ? "satisfied" :
+        variant === "deadline" || variant === "not-read-only" ? "incomplete" : "violated");
+      assert.equal(record(result.policyDecision).passed, variant === "pass");
+      for (const suffix of ["results.junit.xml", "results.sarif.json"]) {
+        const name = files.find(file => file.endsWith(suffix));
+        assert.ok(name);
+        if (variant !== "pass" || suffix === "results.junit.xml")
+          assert.ok((await readFile(join(bundle, name), "utf8")).includes(String(workloadClaim.claimId)),
+            `${suffix} must retain the workload claim identity within its diagnostic role.`);
+      }
+      const observed = (await readFile(audit, "utf8")).trim().split("\n").map(line => record(JSON.parse(line)).method);
+      assert.equal(observed.filter(method => method === "tools/call").length, variant === "not-read-only" ? 0 : variant === "deadline" ? 3 : 5,
+        "The target must observe exactly the functional call, warm-up, and bounded measurements, with no replay.");
+      for (const name of [htmlName, markdownName]) {
+        const text = await readFile(join(bundle, name), "utf8");
+        assert.match(text, /Read-operation workload/);
+        assert.match(text, /Warm-up:/);
+        assert.match(text, /not arrival-rate capacity/);
+        assert.ok(!text.includes("/structuredContent/value"), "Private assertions must remain private.");
+        assert.ok(!text.includes("owned-wrong-value"), "Wrong private results must not be persisted.");
+      }
+      const html = await readFile(join(bundle, htmlName), "utf8");
+      if (variant === "threshold")
+        assert.match(html, /class="decision-reason">Read-operation workload average latency/,
+          "The opening decision must explain the actual workload breach, not a generic aggregate coverage failure.");
+      await writeFile(join(root, "read-workload-receipt.json"), JSON.stringify({ variant, exit, resultPath,
+        htmlPath: join(bundle, htmlName), calls: observed.filter(method => method === "tools/call").length }, null, 2));
+    } finally { if (!evidence) await rm(root, { recursive: true, force: true }); }
+  });
+}
+
 function savedAssessmentConfiguration(journal: string) {
   const binding = { caseId: "create", pointer: "/url", type: "integer",
     urlPathInteger: { expectedOrigin: "https://example.test", pathPrefix: "/approved-owner/approved-repository/issues/" } };

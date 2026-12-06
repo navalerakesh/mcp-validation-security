@@ -19,6 +19,224 @@ namespace Mcp.Benchmark.Tests.Integration;
 
 public class PerformanceValidatorIntegrationTests
 {
+    private const string ReadCatalog = """
+        {"jsonrpc":"2.0","id":"owned","result":{"tools":[{"name":"read_record","inputSchema":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}}]}}
+        """;
+
+    private static (PerformanceTestingConfig Performance, ToolTestingConfig Tools) ReadWorkloadConfiguration(int threshold = 50) => (new()
+    {
+        LoadTestDurationSeconds = 10, ResponseTimeThresholdMs = threshold,
+        CustomScenarios = [new() { Name = "owned-read", Target = "read_record", RequestCount = 3, WarmupRequests = 1, ConcurrentUsers = 1 }]
+    }, new()
+    {
+        CustomScenarios = [new()
+        {
+            ToolName = "read_record", Parameters = new() { ["key"] = "private-workload-input" },
+            ResultAssertion = new() { Pointer = "/structuredContent/value", Expected = JsonSerializer.SerializeToElement(42) }
+        }]
+    });
+
+    private static JsonRpcResponse ReadReply(double? elapsed = 50, bool wrong = false, bool applicationError = false) => new()
+    {
+        StatusCode = 200, IsSuccess = true, ElapsedMs = elapsed,
+        RawJson = JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0", id = "owned",
+            result = new { content = Array.Empty<object>(), structuredContent = new { value = wrong ? 43 : 42 }, isError = applicationError }
+        })
+    };
+
+    [Theory]
+    [InlineData(50, TestStatus.Passed)]
+    [InlineData(49, TestStatus.Failed)]
+    public async Task ReadWorkload_SeparatesWarmupAndUsesTheExplicitInclusiveLatencyBudget(int threshold, TestStatus expected)
+    {
+        var (performance, tools) = ReadWorkloadConfiguration(threshold);
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object parameters, AuthenticationConfig _, CancellationToken _) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog };
+                ValidationInvocationScope.EnsureAllowed(JsonSerializer.SerializeToElement(new { method, @params = parameters }));
+                return ReadReply(Interlocked.Increment(ref calls) == 1 ? 900 : 50);
+            });
+        var measured = await _validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25", Transport = "http" }, performance, tools);
+        measured.Status.Should().Be(expected);
+        measured.ReadWorkload!.Warmup.TotalRequests.Should().Be(1);
+        measured.ReadWorkload.Warmup.AverageResponseTimeMs.Should().Be(900);
+        measured.LoadTesting.TotalRequests.Should().Be(3);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(3);
+        measured.LoadTesting.TimingSampleCount.Should().Be(3);
+        measured.LoadTesting.AverageResponseTimeMs.Should().Be(50);
+        measured.Throughput.MeetsPerformanceTargets.Should().Be(expected == TestStatus.Passed);
+        calls.Should().Be(4);
+        JsonSerializer.Serialize(measured).Should().NotContain("private-workload-input");
+    }
+
+    [Theory]
+    [InlineData("not-read-only")]
+    [InlineData("bad-input")]
+    [InlineData("wrong-result")]
+    [InlineData("application-error")]
+    public async Task ReadWorkload_DoesNotCreditUnadmittedOrUnsuccessfulOperations(string failure)
+    {
+        var (performance, tools) = ReadWorkloadConfiguration();
+        var calls = 0;
+        if (failure == "bad-input") tools.CustomScenarios[0].Parameters!["key"] = 42;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object _, AuthenticationConfig _, CancellationToken _) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = failure == "not-read-only"
+                        ? ReadCatalog.Replace("\"readOnlyHint\":true", "\"readOnlyHint\":false", StringComparison.Ordinal) : ReadCatalog };
+                Interlocked.Increment(ref calls);
+                return ReadReply(wrong: failure == "wrong-result", applicationError: failure == "application-error");
+            });
+        var measured = await _validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.Status.Should().NotBe(TestStatus.Passed);
+        measured.LoadTesting.TotalRequests.Should().Be(0);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        calls.Should().Be(failure is "not-read-only" or "bad-input" ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task ReadWorkload_CancellationRetainsUnconfirmedAttemptAndStopsFurtherDispatch()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var (performance, tools) = ReadWorkloadConfiguration();
+        performance.CustomScenarios[0].WarmupRequests = 0;
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string method, object _, AuthenticationConfig _, CancellationToken token) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return Task.FromResult(new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog });
+                Interlocked.Increment(ref calls);
+                cancellation.Cancel();
+                return Task.FromCanceled<JsonRpcResponse>(token);
+            });
+        var measured = await _validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools, cancellation.Token);
+        var publicProfile = new McpServerConfig { Profile = McpServerProfile.Public };
+        ValidationCalibration.ApplyPerformanceOutcomeCalibration(publicProfile, measured);
+        measured.Status.Should().Be(TestStatus.Cancelled);
+        ValidationCalibration.GetOperationalReadinessScore(publicProfile, measured).Should().Be(0);
+        measured.LoadTesting.TotalRequests.Should().Be(1);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(0);
+        measured.LoadTesting.FailedRequests.Should().Be(0);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ReadWorkload_MissingLatencyDoesNotBecomeAZeroMillisecondPass()
+    {
+        var (performance, tools) = ReadWorkloadConfiguration();
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object _, AuthenticationConfig _, CancellationToken _) =>
+                method == ValidationConstants.Methods.ToolsList
+                    ? new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog } : ReadReply(null));
+        var measured = await _validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.Status.Should().Be(TestStatus.Inconclusive);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(3);
+        measured.LoadTesting.TimingSampleCount.Should().Be(0);
+        measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
+        measured.ReadWorkload!.Termination.Should().Be("latency-samples-incomplete");
+    }
+
+    [Fact]
+    public async Task ReadWorkload_UsesBoundedConcurrentWorkersWithoutExceedingTheRequestedCount()
+    {
+        var (performance, tools) = ReadWorkloadConfiguration();
+        performance.CustomScenarios[0].WarmupRequests = 0;
+        performance.CustomScenarios[0].ConcurrentUsers = 2;
+        var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sync = new object();
+        var active = 0;
+        var peak = 0;
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string method, object _, AuthenticationConfig _, CancellationToken token) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog };
+                lock (sync)
+                {
+                    calls++;
+                    peak = Math.Max(peak, ++active);
+                    if (active == 2) together.TrySetResult();
+                }
+                await together.Task.WaitAsync(token);
+                await Task.Yield();
+                lock (sync) active--;
+                return ReadReply();
+            });
+        var measured = await _validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.Status.Should().Be(TestStatus.Passed);
+        calls.Should().Be(3);
+        peak.Should().Be(2);
+        measured.LoadTesting.PeakInFlightRequests.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReadWorkload_DeadlineDuringDiscoveryRetainsRequiredUnstartedWork()
+    {
+        var clock = new LoadClock();
+        var validator = new PerformanceValidator(Mock.Of<ILogger<PerformanceValidator>>(), _httpClient.Object, clock);
+        var (performance, tools) = ReadWorkloadConfiguration();
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, object _, AuthenticationConfig _, CancellationToken token) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(10));
+                using var responseWindow = ValidationDispatchBoundary.CreateResponseWindow(token);
+                responseWindow.Token.IsCancellationRequested.Should().BeTrue("workload expiry is not explicit-cancellation response grace");
+                return Task.FromCanceled<JsonRpcResponse>(token);
+            });
+        var measured = await validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.TimedOut);
+        measured.ReadWorkload!.UnstartedMeasurements.Should().Be(3);
+        measured.LoadTesting.TotalRequests.Should().Be(0);
+        measured.Status.Should().Be(TestStatus.Inconclusive);
+    }
+
+    [Fact]
+    public async Task ReadWorkload_ElapsedDeadlineStopsNewAttemptsEvenBeforeTheTimerCallback()
+    {
+        var clock = new LoadClock();
+        var validator = new PerformanceValidator(Mock.Of<ILogger<PerformanceValidator>>(), _httpClient.Object, clock);
+        var (performance, tools) = ReadWorkloadConfiguration();
+        performance.CustomScenarios[0].WarmupRequests = 0;
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object _, AuthenticationConfig _, CancellationToken token) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog };
+                calls++;
+                clock.Advance(TimeSpan.FromSeconds(11), fireTimers: false);
+                token.IsCancellationRequested.Should().BeFalse();
+                return ReadReply();
+            });
+        var measured = await validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.TimedOut);
+        measured.ReadWorkload!.UnstartedMeasurements.Should().Be(2);
+        calls.Should().Be(1);
+    }
+
     private static JsonRpcResponse CatalogReply(double? elapsed = 50) => new()
     {
         StatusCode = 200, IsSuccess = true, ElapsedMs = elapsed,
@@ -241,7 +459,7 @@ public class PerformanceValidatorIntegrationTests
     }
 
     [Fact]
-    public async Task CustomPerformanceScenarios_ShouldBeRejectedBeforeDirectValidatorDispatchForEveryServerProfile()
+    public async Task UnsupportedCustomPerformanceScenarios_ShouldBeRejectedBeforeDirectValidatorDispatchForEveryServerProfile()
     {
         var config = new PerformanceTestingConfig();
         config.CustomScenarios.Add(new PerformanceTestScenario { Target = "tools/call" });
@@ -259,7 +477,7 @@ public class PerformanceValidatorIntegrationTests
     [InlineData("ci")]
     [InlineData("comprehensive")]
     [InlineData("provider")]
-    public async Task CustomPerformanceScenarios_ShouldBeRejectedAtConfigurationAdmissionForEveryAssuranceProfile(string profile)
+    public async Task UnsupportedCustomPerformanceScenarios_ShouldBeRejectedAtConfigurationAdmissionForEveryAssuranceProfile(string profile)
     {
         var configuration = new McpValidatorConfiguration();
         configuration.Assurance.Profile = profile;
@@ -487,12 +705,13 @@ public class PerformanceValidatorIntegrationTests
             }
             return timer;
         }
-        public void Advance(TimeSpan duration)
+        public void Advance(TimeSpan duration, bool fireTimers = true)
         {
             LoadTimer[] due;
             lock (_timers)
             {
                 Interlocked.Add(ref _ticks, duration.Ticks);
+                if (!fireTimers) return;
                 due = _timers.Where(timer => timer.Due <= _ticks).ToArray();
                 foreach (var timer in due) timer.Due = long.MaxValue;
             }

@@ -225,10 +225,12 @@ public static class AssuranceClaimProjector
             var dimension = DimensionForLayer(coverage.LayerId, coverage.Lane);
             var savedCase = coverage.LayerId == SavedAssessmentPlans.LayerId
                 ? savedCases.GetValueOrDefault(coverage.Scope) : null;
+            var readWorkload = coverage.LayerId == ReadOperationWorkloads.LayerId && result.PerformanceTesting?.ReadWorkload is { } measured &&
+                ReadOperationWorkloads.Scope(measured.Name, measured.ToolName) == coverage.Scope ? measured : null;
             claims.Add(new AssuranceClaim
             {
                 ClaimId = ValidationEvidenceIdBuilder.ForClaim("coverage", coverage.LayerId, coverage.Scope, coverage.Lane?.ToString()),
-                Subject = string.IsNullOrWhiteSpace(savedCase?.CaseId) ? coverage.Scope : savedCase.CaseId,
+                Subject = readWorkload?.Name ?? (string.IsNullOrWhiteSpace(savedCase?.CaseId) ? coverage.Scope : savedCase.CaseId),
                 Dimension = dimension,
                 RequirementLevel = dimension == AssuranceDimension.ExternalConformance && unscoredExternalScopes.Contains(coverage.Scope)
                     ? AssuranceRequirementLevel.May : dimension switch
@@ -240,7 +242,8 @@ public static class AssuranceClaimProjector
                 Authority = AssuranceAuthority.ProviderPolicy,
                 Source = new AssuranceSourceReference { Revision = coverage.LayerId == OperatorResultAssertions.LayerId
                     ? OperatorResultAssertions.Revision : coverage.LayerId == SavedAssessmentPlans.LayerId
-                        ? SavedAssessmentPlans.Revision : AssuranceProfileCatalog.Revision },
+                        ? SavedAssessmentPlans.Revision : coverage.LayerId == ReadOperationWorkloads.LayerId
+                            ? ReadOperationWorkloads.Revision : AssuranceProfileCatalog.Revision },
                 Applicability = coverage.Status == ValidationCoverageStatus.NotApplicable
                     ? AssuranceApplicability.NotApplicable
                     : AssuranceApplicability.Applicable,
@@ -256,7 +259,9 @@ public static class AssuranceClaimProjector
                         ? savedCase?.BindingFailure != null
                             ? "Review the private result pointer, scalar type and approved URL identity. Separately approve identity/state verification before recovery; do not replay this report."
                             : "Review the private recovery journal and original target configuration. Separately approve identity/state verification before any recovery mutation. Do not replay the public report."
-                        : null,
+                        : coverage.LayerId == ReadOperationWorkloads.LayerId && coverage.Outcome != ValidationOutcome.Succeeded
+                            ? "Resolve the recorded workload prerequisite, interruption or failed objective, then approve a bounded rerun on the owned target. Keep the original expectation and budget when verifying a repair; changing the objective does not prove a fix."
+                            : null,
                 Metadata = coverage.LayerId == OperatorResultAssertions.LayerId
                     ? new(StringComparer.Ordinal) { ["layerId"] = OperatorResultAssertions.LayerId,
                         ["assertionRevision"] = OperatorResultAssertions.Revision }
@@ -268,7 +273,10 @@ public static class AssuranceClaimProjector
                             ["outstandingCleanup"] = savedCase?.OutstandingCleanup.ToString() ?? "not-recorded",
                             ["bindingFailure"] = savedCase?.BindingFailure?.ToString() ?? "not-recorded"
                         }
-                        : new(StringComparer.Ordinal)
+                        : coverage.LayerId == ReadOperationWorkloads.LayerId
+                            ? new(StringComparer.Ordinal) { ["layerId"] = ReadOperationWorkloads.LayerId,
+                                ["workloadRevision"] = ReadOperationWorkloads.Revision }
+                            : new(StringComparer.Ordinal)
             });
         }
     }

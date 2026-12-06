@@ -9,6 +9,24 @@ namespace Mcp.Benchmark.Infrastructure.Services.Reporting;
 
 internal static class ReportContextFormatter
 {
+    internal static string? DescribeReadWorkloadScope(PerformanceTestResult? performance) =>
+        performance?.ReadWorkload is { } workload
+            ? FormattableString.Invariant($"Selected read workload: {workload.Name}; {performance.LoadTesting.SuccessfulRequests}/{workload.RequestedMeasurements} successful measured reads, {workload.UnconfirmedMeasurements} unconfirmed, {workload.UnstartedMeasurements} not started. Warm-up is separate. This is not target-capacity, broad security or core-conformance assurance.")
+            : null;
+
+    internal static string? DescribeReadWorkload(PerformanceTestResult performance)
+    {
+        if (performance.ReadWorkload is not { } workload) return null;
+        return string.Join(" ", new FormattableString[]
+        {
+            $"Read-operation workload '{workload.Name}' on '{workload.ToolName}': {workload.Model}, {workload.Concurrency} configured measured workers, deadline {workload.DeadlineSeconds}s.",
+            $"Measured calls: {performance.LoadTesting.TotalRequests}/{workload.RequestedMeasurements} started, {performance.LoadTesting.SuccessfulRequests} successful, {performance.LoadTesting.FailedRequests} failed (including {workload.AssertionFailures} assertion mismatches), {workload.UnconfirmedMeasurements} unconfirmed, {workload.UnstartedMeasurements} not started.",
+            $"Warm-up: {workload.Warmup.TotalRequests}/{workload.RequestedWarmups} started, {workload.Warmup.SuccessfulRequests} successful, {workload.WarmupAssertionFailures} assertion mismatches, excluded from measured latency and throughput.",
+            $"Latency samples: {performance.LoadTesting.TimingSampleCount ?? 0}; operator average-latency limit: {workload.ResponseTimeThresholdMs}ms (inclusive). Termination: {workload.Termination}."
+        }.Select(FormattableString.Invariant)) +
+            " Closed-loop throughput includes client overhead and is not arrival-rate capacity. Target telemetry, generator saturation and independent read-only effects were not measured.";
+    }
+
     internal static string FormatTargetEndpoint(McpServerConfig server) =>
         string.Equals(server.Transport, "stdio", StringComparison.OrdinalIgnoreCase)
             ? "STDIO command withheld from shareable report"

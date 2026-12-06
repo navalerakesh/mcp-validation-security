@@ -215,6 +215,10 @@ public interface IPerformanceValidator
     /// <returns>Performance test results with metrics and benchmarks.</returns>
     Task<PerformanceTestResult> PerformLoadTestingAsync(McpServerConfig serverConfig, PerformanceTestingConfig config, CancellationToken cancellationToken = default);
 
+    Task<PerformanceTestResult> PerformReadWorkloadAsync(McpServerConfig serverConfig, PerformanceTestingConfig config,
+        ToolTestingConfig toolInputs, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This performance validator does not support admitted read workloads.");
+
     /// <summary>
     /// Measures response time performance for various operations.
     /// </summary>

@@ -6,6 +6,17 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+### Added
+
+- Add one bounded, explicitly selected read-operation workload using existing
+  tool inputs and required scalar assertions. Keep serial warm-up separate from
+  measured closed-loop latency/throughput, retain failed, unconfirmed and
+  unstarted work, and enforce the operator's inclusive latency limit.
+  A versioned required scenario preserves missing evidence across interruption;
+  catalog calibration cannot turn an incomplete selected workload into advice.
+  Owned fixture controls cover success, threshold breach, RPC failure,
+  success-shaped wrong results, deadline expiry and non-read-only refusal.
+
 ### Fixed
 
 - Preserve completed saved-workflow call observations independently of blocked

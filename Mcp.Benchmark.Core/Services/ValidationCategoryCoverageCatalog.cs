@@ -47,7 +47,7 @@ public static class ValidationCategoryCoverageCatalog
             categories.PromptTesting, result.PromptTesting),
         new("security-boundaries", "security-assessment", categories.SecurityTesting.TestInputValidation, false, null,
             categories.SecurityTesting, result.SecurityTesting),
-        new("performance", "load-testing", categories.PerformanceTesting.HasCatalogWork, false, null,
+        new("performance", "load-testing", categories.PerformanceTesting.HasWork, false, null,
             categories.PerformanceTesting, result.PerformanceTesting),
         new("error-handling", "error-handling", IsErrorHandlingEnabled(categories.ErrorHandling), false, null,
             categories.ErrorHandling, result.ErrorHandling)

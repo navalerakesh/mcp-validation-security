@@ -40,6 +40,12 @@ Default performance scope is client-observable catalog latency, concurrent reque
 
 Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` retains count-based catalog probing; an explicitly configured value from 1 through 3600 requests duration-based measurement. Duration mode does not restart calibration rounds or override request, concurrency, per-request, or whole-run limits. If cancellation or an exhausted request budget prevents the requested interval, retained observations do not earn completed-duration credit. Inspect the recorded measurement policy and actual duration rather than interpreting either mode as application throughput.
 
+The **post-3.3.0 candidate** additionally supports [one bounded read-operation workload](../docs/AssessmentIntegration.md#candidate-one-explicitly-admitted-read-workload).
+It references existing exact tool arguments and a required scalar assertion;
+warm-up is separate and the configured duration is a whole-workload deadline.
+Required incomplete work blocks the selected operator policy, without becoming
+a target violation. This is not available in published 3.3.0.
+
 `validate --conformance-results <wrapper.json>` imports pinned official conformance evidence through the Core importer contract. Provider assurance additionally requires `--provider-harness <manifest.json>`, `--provider-authorization-key <public-key.pem>`, and `--sign-attestation`; the P-256-signed authorization and prior-run harness, target, protocol revision, dry-run execution-plan digest, repeated receipts, and internally produced current run must all verify. Repeatable `--extension <id>` selections flow through the existing applicability resolver; they do not create extension-specific top-level commands. Core, security, operations, extensions, clients, and external conformance remain independent typed assessments.
 
 ### Opt-in External Collection

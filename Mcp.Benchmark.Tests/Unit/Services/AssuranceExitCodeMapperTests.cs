@@ -152,10 +152,11 @@ public sealed class AssuranceExitCodeMapperTests
         categories.SecurityTesting.TestBufferOverflow = true;
         categories.SecurityTesting.TestResourceExhaustion = true;
         var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true);
-        errors.Should().HaveCount(6).And.OnlyHaveUniqueItems();
+        errors.Should().HaveCount(7).And.OnlyHaveUniqueItems();
         errors.Should().Contain(error => error.Contains("Exact operation/input selection"));
         errors.Should().Contain(error => error.Contains("ToolTesting.CustomScenarios") && error.Contains("cannot be executed"));
-        errors.Should().Contain(error => error.Contains("PerformanceTesting.CustomScenarios") && error.Contains("cannot be executed"));
+        errors.Should().Contain(error => error.Contains("PerformanceTesting.CustomScenarios") && error.Contains("bounded name"));
+        errors.Should().Contain(error => error.Contains("LoadTestDurationSeconds") && error.Contains("bound the entire read workload"));
         errors.Should().Contain(error => error.Contains("Target-memory") && error.Contains("operator-owned observer"));
         errors.Should().Contain(error => error.Contains("Buffer-overflow") && error.Contains("isolated stress harness"));
         errors.Should().Contain(error => error.Contains("Resource-exhaustion") && error.Contains("isolated stress harness"));

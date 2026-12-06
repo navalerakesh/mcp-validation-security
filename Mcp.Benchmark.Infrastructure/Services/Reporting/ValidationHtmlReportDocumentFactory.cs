@@ -283,6 +283,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
             return $"{NativeAssessment.ScopeLimitation} {native.MissingScopes.Count} missing scope(s); {native.ExcludedScopes.Count} explicitly excluded scope(s), without pass credit.";
         if (result.ToolValidation?.AssessmentCases is { Count: > 0 } cases)
             return FormattableString.Invariant($"Saved assessment: {cases.Count} recorded case outcomes; {cases.Count(item => item.OutstandingCleanup)} outstanding cleanup obligations. Other assurance lanes remain separate. See Coverage for additional missing observations; this report does not authorize recovery.");
+        if (ReportContextFormatter.DescribeReadWorkloadScope(result.PerformanceTesting) is { } workloadScope)
+            return workloadScope;
         var baseline = result.Evidence.Coverage.Where(ValidationEvidenceLaneClassifier.IsBaseline).ToArray();
         if (baseline.Length == 0)
             return result.Evidence.Coverage.Count == 0
