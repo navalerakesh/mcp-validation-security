@@ -46,11 +46,11 @@ When using GitHub Copilot agents, run the workspace `repo-precommit-review` skil
 The verdict mutation gate includes native scope reduction, comparison identity,
 canonical evidence identity, saved-plan admission and the cancellation dispatch
 boundary alongside the existing reducers. Its threshold
-remains 90%. It runs in the required **Build & Test** job on pull requests and
-manual workflow runs, not again on pushes to `main`. Main relies on the
+remains 90%. It runs in the required **Build & Test** job only on pull requests,
+not on pushes to `main` or manual workflow runs. Main relies on the
 up-to-date PR check required by branch protection; do not bypass that check.
-Manual runs retain mutation qualification for explicit requalification and
-publication retries. CI uploads `mutation-evidence` containing the JSON report
+Manual publication retries rely on the protected PR qualification rather than
+running mutation again. CI uploads `mutation-evidence` containing the JSON report
 and log when mutation runs, even when the gate fails. Inspect survived/uncovered cases before changing
 behavioral tests; ordinary test counts do not replace mutation qualification.
 A build failing before mutation may have no mutation artifact.

@@ -37,13 +37,13 @@ test("manual runs default to qualification without publication", () => {
   assert.deepEqual(workflow.on.pull_request.branches, ["main"]);
 });
 
-test("mutation qualifies PRs and manual runs without repeating on main pushes", () => {
+test("mutation qualifies only PRs, not main pushes or manual runs", () => {
   const build = workflow.jobs["build-and-test"];
   const mutation = build.steps.filter(step => step.run === "scripts/validate-mutation.sh");
   assert.equal(mutation.length, 1, "Keep one authoritative mutation gate");
   assert.equal(mutation[0].id, "mutation");
   assert.equal(mutation[0].if,
-    "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'");
+    "github.event_name == 'pull_request'");
   assert.ok(!mutation[0]["continue-on-error"], "Mutation failures must fail the required Build & Test job");
   assert.ok(!build["continue-on-error"]);
   const upload = build.steps.find(step => step.with?.name === "mutation-evidence");

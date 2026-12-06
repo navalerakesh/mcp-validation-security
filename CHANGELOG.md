@@ -6,8 +6,17 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.3.1 - 2026-12-06
+
+Release candidate. Publication requires successful qualification and protected
+deployment approvals; this heading does not claim publication.
+
 ### Added
 
+- Add bounded saved assessment cases with explicit dependencies, typed bindings,
+  run-owned writes, ownership/cleanup verification and private recovery journals.
+  Cancellation stops new dispatch; uncertain effects remain visible without
+  automatic replay. Journals use restricted Unix permissions or Windows ACLs.
 - Add one bounded, explicitly selected read-operation workload using existing
   tool inputs and required scalar assertions. Keep serial warm-up separate from
   measured closed-loop latency/throughput, retain failed, unconfirmed and
@@ -19,6 +28,24 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Admit exact operator arguments against bounded `pattern` constraints and
+  explicitly declared Draft-07 schemas, preserving the declared dialect.
+  Per-match and aggregate regex budgets fail closed without synthetic fallback.
+  Patterned values use a documented printable-ASCII syntax subset rather than
+  treating .NET/JavaScript Unicode regex semantics as interchangeable.
+- Apply policy-capped transport concurrency only during selected read workloads,
+  restore functional limits on completion/error/cancellation, and report the
+  effective limit separately from requested workers. STDIO remains serialized.
+- Preserve observed tool input/output schemas and annotations in JSON discovery
+  across modern, legacy and negotiated fallback routes. Distinguish absent,
+  invalid-shape and withheld metadata without exporting credential-bearing
+  objects or redacted executable placeholders. Reject ambiguous/unbounded JSON.
+- Inspect individual request-cookie credentials, including quoted and duplicate
+  values, before retaining metadata or bindings. Ambiguous cookie syntax makes
+  retention unavailable rather than relying on whole-header matching.
+- Strengthen hosted-mutation regression coverage for saved-plan admission,
+  workload failure attribution and calibration boundaries without changing the
+  mutation threshold or excluding production code.
 - Restructure saved-plan guards to avoid definite-assignment instrumentation
   failures, and qualify array/scalar bindings, ownership/budget boundaries and residual outcomes.
   Response windows inherit a host clock so deadline clipping and the 500 ms
@@ -30,8 +57,9 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 - Explain saved-case output binding failures at the producing case without
   disclosing private values. Keep created objects requiring recovery ahead of
   equally severe dependent blockers, with readable case IDs and stable claim IDs.
-- Avoid repeating the verdict mutation gate on main pushes after protected PR
-  qualification; retain mutation on PRs and manual runs, including failure evidence.
+- Run the verdict mutation gate only on PRs, retaining failure evidence.
+  Main pushes and manual runs rely on protected PR qualification without
+  repeating mutation.
 - Correct the candidate saved-assessment guide's write admission and ownership
   requirements, with an executable six-case fixture recipe and a failed-assertion
   control that retains cleanup.

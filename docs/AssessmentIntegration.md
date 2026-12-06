@@ -406,6 +406,13 @@ worker limit, and `loadTestDurationSeconds` bounds discovery, warm-up and
 measurement together. Existing request, concurrency and per-request/global
 deadlines remain authoritative. No calibration round or tool retry is added.
 
+The 3.3.1 candidate scopes the HTTP transport limit to the admitted workload,
+capped by `execution.maxConcurrency`, then restores functional-probe calibration
+even after failure or cancellation. `readWorkload.effectiveTransportConcurrency`
+records this limit separately from requested workers. It is not an independent
+measurement of server overlap. STDIO exchanges remain serialized, so their
+effective transport limit is one. Historical absent limits remain unrecorded.
+
 Use an owned environment for workloads, not public Learn/GitHub reference
 services. The following complete configuration exercises the owned counter
 fixture. Its three measured requests demonstrate the contract, not an SLA or a

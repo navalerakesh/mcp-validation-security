@@ -20,7 +20,7 @@ public partial class ToolValidator
         var outputs = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
         var verifiedOwners = new HashSet<string>(StringComparer.Ordinal);
         var quarantinedOwners = new HashSet<string>(StringComparer.Ordinal);
-        var canRetainBinding = Http.McpAuthenticationHelper.CreateAssessmentBindingGuard(server);
+        var canRetainBinding = Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
         var catalog = new List<IndividualToolResult>();
         foreach (var tool in tools)
         {

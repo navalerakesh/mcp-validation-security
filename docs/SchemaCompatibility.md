@@ -9,6 +9,13 @@ precedence. Historical unspecified findings are not retroactively reclassified. 
 
 MCP Validator public JSON artifacts identify both `documentType` and `documentSchemaVersion`. Consumers must validate both values before reading an artifact.
 
+The 3.3.1 candidate adds optional
+`measurements.performanceTesting.readWorkload.effectiveTransportConcurrency`
+within the existing result contract. It records the admitted client transport
+limit, not measured server overlap; absent historical values remain unknown.
+Discovery JSON additionally retains input/output schemas, annotations and typed
+metadata availability. Neither addition changes canonical assurance rules.
+
 The CLI and npm wrapper release family is `3.x`; this is distinct from individual artifact schema versions. Release `3.0.0` emits assurance-result `3.8.0` and retains the explicit historical `2.x` reader. Upgrade automation for nullable unmeasured values, stricter configuration/evidence admission and per-run artifact directories before adopting the new release. Published `2.0.1` packages and their tag are immutable historical inputs, not identifiers for these later local changes.
 
 ## Upgrading To 3.0

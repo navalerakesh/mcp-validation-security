@@ -279,7 +279,9 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         var requestedConcurrency = configuration.TestExecution?.EnableParallelExecution == false
             ? 1
             : configuration.TestExecution?.MaxParallelThreads ?? Environment.ProcessorCount;
-        var calibratedConcurrency = ValidationCalibration.GetFunctionalProbeConcurrency(configuration.Server, requestedConcurrency);
+        var executionConcurrency = configuration.Execution?.MaxConcurrency ?? ExecutionPolicyDefaults.DefaultMaxConcurrency;
+        var calibratedConcurrency = Math.Min(
+            ValidationCalibration.GetFunctionalProbeConcurrency(configuration.Server, requestedConcurrency), executionConcurrency);
         _httpClient.SetConcurrencyLimit(calibratedConcurrency);
 
         ValidationSessionContext session;
@@ -356,7 +358,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             }
 
             conformanceBound = importedConformance != null;
-            var effectiveConcurrency = ValidationCalibration.GetFunctionalProbeConcurrency(session.EffectiveServer, requestedConcurrency);
+            var effectiveConcurrency = Math.Min(
+                ValidationCalibration.GetFunctionalProbeConcurrency(session.EffectiveServer, requestedConcurrency), executionConcurrency);
             if (effectiveConcurrency != calibratedConcurrency)
             {
                 _httpClient.SetConcurrencyLimit(effectiveConcurrency);
@@ -543,13 +546,20 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             // cannot cause false negatives in protocol, auth, or capability checks.
             if (categories.PerformanceTesting.HasWork)
             {
+                var workloadConcurrency = readWorkload == null ? (int?)null :
+                    string.Equals(configuration.Server.Transport, "stdio", StringComparison.OrdinalIgnoreCase) ? 1 :
+                    Math.Min(readWorkload.Concurrency, executionConcurrency);
                 try
                 {
+                    if (workloadConcurrency.HasValue)
+                        _httpClient.SetConcurrencyLimit(workloadConcurrency.Value);
                     result.PerformanceTesting = categories.PerformanceTesting.HasReadWorkload
                         ? await _performanceValidator.PerformReadWorkloadAsync(configuration.Server,
                             categories.PerformanceTesting, categories.ToolTesting, cancellationToken)
                         : await _performanceValidator.PerformLoadTestingAsync(
                             configuration.Server, categories.PerformanceTesting, cancellationToken);
+                    if (result.PerformanceTesting?.ReadWorkload is { } observedWorkload)
+                        observedWorkload.EffectiveTransportConcurrency = workloadConcurrency;
                     ValidationCalibration.ApplyPerformanceOutcomeCalibration(configuration.Server, result.PerformanceTesting);
                 }
                 catch (OperationCanceledException)
@@ -569,6 +579,11 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                         Score = ScoringConstants.ScoreMinimum,
                         Message = ex.Message
                     };
+                }
+                finally
+                {
+                    if (workloadConcurrency.HasValue)
+                        _httpClient.SetConcurrencyLimit(effectiveConcurrency);
                 }
             }
 
@@ -1228,7 +1243,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                         Description = discovery.Instructions ?? "Discovered through modern server/discover."
                     },
                     SupportedTransports = [serverConfig.Transport ?? "http"],
-                    SupportedTools = ExtractObservedTools(modernCapabilityPayload?.ToolListResponse),
+                    SupportedTools = ExtractObservedTools(modernCapabilityPayload?.ToolListResponse, serverConfig, session.EffectiveServer),
                     SupportedResources = ExtractObservedResources(modernCapabilityPayload?.ResourceListResponse),
                     SupportedPrompts = ExtractObservedPrompts(modernCapabilityPayload?.PromptListResponse),
                     AdditionalCapabilities = BuildDiscoveryMetadata(discovery.CapabilityNames, modernCapabilityPayload)
@@ -1260,7 +1275,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                     Description = "Discovered via REAL MCP protocol communication"
                 },
                 SupportedTransports = new List<string> { serverConfig.Transport ?? "http" },
-                SupportedTools = ExtractObservedTools(capabilityPayload?.ToolListResponse),
+                SupportedTools = ExtractObservedTools(capabilityPayload?.ToolListResponse, serverConfig),
                 SupportedResources = ExtractObservedResources(capabilityPayload?.ResourceListResponse),
                 SupportedPrompts = ExtractObservedPrompts(capabilityPayload?.PromptListResponse),
                 AdditionalCapabilities = BuildDiscoveryMetadata(
@@ -1299,7 +1314,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                 Description = "Discovered through negotiated legacy initialize and list capabilities."
             },
             SupportedTransports = [serverConfig.Transport ?? "http"],
-            SupportedTools = ExtractObservedTools(capabilityPayload?.ToolListResponse),
+            SupportedTools = ExtractObservedTools(capabilityPayload?.ToolListResponse, serverConfig, session.EffectiveServer),
             SupportedResources = ExtractObservedResources(capabilityPayload?.ResourceListResponse),
             SupportedPrompts = ExtractObservedPrompts(capabilityPayload?.PromptListResponse),
             AdditionalCapabilities = BuildDiscoveryMetadata(
@@ -1308,14 +1323,43 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         };
     }
 
-    private static List<ToolCapability> ExtractObservedTools(JsonRpcResponse? response) =>
-        ExtractObservedItems(response, "tools", "name")
-            .Select(item => new ToolCapability
+    private static List<ToolCapability> ExtractObservedTools(JsonRpcResponse? response, McpServerConfig server,
+        McpServerConfig? effectiveServer = null)
+    {
+        var canRetain = Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
+        var canRetainEffective = effectiveServer == null ? canRetain :
+            Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(effectiveServer);
+        return ExtractObservedItems(response, "tools", "name").Select(item =>
+        {
+            var tool = new ToolCapability { Name = item.Identity, Description = item.Description };
+            tool.InputSchema = RetainMetadata("inputSchema");
+            tool.OutputSchema = RetainMetadata("outputSchema");
+            tool.Annotations = RetainMetadata("annotations");
+            return tool;
+
+            Dictionary<string, object>? RetainMetadata(string name)
             {
-                Name = item.Identity,
-                Description = item.Description
-            })
-            .ToList();
+                if (!item.ToolMetadata.TryGetProperty(name, out var value))
+                {
+                    tool.MetadataAvailability[name] = DiscoveryMetadataDisposition.Missing;
+                    return null;
+                }
+                if (value.ValueKind != JsonValueKind.Object)
+                {
+                    tool.MetadataAvailability[name] = DiscoveryMetadataDisposition.InvalidShape;
+                    return null;
+                }
+                if (!canRetain(value) || !canRetainEffective(value))
+                {
+                    tool.MetadataAvailability[name] = DiscoveryMetadataDisposition.Withheld;
+                    return null;
+                }
+                tool.MetadataAvailability[name] = DiscoveryMetadataDisposition.Observed;
+                return value.EnumerateObject().ToDictionary(property => property.Name,
+                    property => (object)property.Value.Clone(), StringComparer.Ordinal);
+            }
+        }).ToList();
+    }
 
     private static List<ResourceCapability> ExtractObservedResources(JsonRpcResponse? response) =>
         ExtractObservedItems(response, "resources", "uri")
@@ -1342,11 +1386,15 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         string identityProperty)
     {
         if (string.IsNullOrWhiteSpace(response?.RawJson)) return [];
+        if (response.RawJson.Length > ExecutionPolicyDefaults.MaximumResponseBytes ||
+            System.Text.Encoding.UTF8.GetByteCount(response.RawJson) > ExecutionPolicyDefaults.MaximumResponseBytes)
+            throw new InvalidOperationException("Discovery response exceeded the maximum retained payload size.");
         try
         {
             using var document = JsonDocument.Parse(response.RawJson, new JsonDocumentOptions
             {
                 MaxDepth = 64,
+                AllowDuplicateProperties = false,
                 CommentHandling = JsonCommentHandling.Disallow,
                 AllowTrailingCommas = false
             });
@@ -1367,7 +1415,8 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                         : null,
                     item.TryGetProperty("mimeType", out var mimeType) && mimeType.ValueKind == JsonValueKind.String
                         ? mimeType.GetString()
-                        : null))
+                        : null,
+                    collectionName == "tools" ? item.Clone() : default))
                 .GroupBy(item => item.Identity, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(item => item.Identity, StringComparer.Ordinal)
@@ -1375,7 +1424,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         }
         catch (JsonException)
         {
-            return [];
+            throw new InvalidOperationException("Discovery response contains invalid, duplicate or excessively nested JSON.");
         }
     }
 
@@ -1396,7 +1445,7 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         };
     }
 
-    private sealed record ObservedDiscoveryItem(string Identity, string? Description, string? MimeType);
+    private sealed record ObservedDiscoveryItem(string Identity, string? Description, string? MimeType, JsonElement ToolMetadata);
 
     /// <summary>
     /// Validates specific aspects of the MCP server based on the provided test categories.

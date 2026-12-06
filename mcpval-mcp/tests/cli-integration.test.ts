@@ -71,6 +71,86 @@ function isAlive(pid: unknown): boolean {
   }
 }
 
+for (const protocol of ["2025-11-25", "2026-07-28"]) {
+  test(`Actual CLI discovery retains safe tool contracts without invocation: ${protocol}`, { timeout: 30_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli);
+    const root = await mkdtemp(join(tmpdir(), "mcpval-discovery-contract-"));
+    const credential = randomBytes(32).toString("hex");
+    const methods: string[] = [];
+    const inputSchema = { type: "object", properties: { id: { type: "integer" } }, required: ["id"] };
+    const target = createServer(async (request, response) => {
+      if (request.method !== "POST") { response.writeHead(405); response.end(); return; }
+      let body = "";
+      for await (const chunk of request) body += String(chunk);
+      const message = record(JSON.parse(body));
+      const method = String(message.method);
+      methods.push(method);
+      if (!("id" in message)) { response.writeHead(202); response.end(); return; }
+      let result: Record<string, unknown>;
+      switch (method) {
+        case "initialize":
+          result = { protocolVersion: protocol, capabilities: { tools: {} }, serverInfo: { name: "owned-discovery", version: "1" } };
+          break;
+        case "server/discover":
+          result = { supportedVersions: [protocol], capabilities: { tools: {} } };
+          break;
+        case "tools/list":
+          result = { tools: [
+            { name: "safe-read", inputSchema, outputSchema: { type: "object", properties: { value: { type: "string" } } },
+              annotations: { readOnlyHint: true, destructiveHint: false } },
+            { name: "private-schema", inputSchema: { type: "object", properties: { value: { type: "string", enum: [credential] } } } },
+          ] };
+          break;
+        default:
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Not supported by owned fixture" } }));
+          return;
+      }
+      if (protocol === "2026-07-28") Object.assign(result, { resultType: "complete", cacheScope: "private", ttlMs: 60000 });
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    });
+    await new Promise<void>(resolveListen => target.listen(0, "127.0.0.1", resolveListen));
+    try {
+      const address = target.address();
+      assert.ok(address && typeof address === "object");
+      const configurationFile = join(root, "config.json");
+      await writeFile(configurationFile, JSON.stringify({
+        server: { endpoint: `http://127.0.0.1:${address.port}/mcp`, transport: "http", protocolVersion: protocol, authentication: {
+          type: "bearer", tokenRef: { provider: "environment", name: "MCPVAL_DISCOVERY_TEST_TOKEN" },
+        } },
+        execution: { mode: "safe", allowPrivateAddresses: true, maxRequests: 20 },
+      }), { mode: 0o600 });
+      const { stdout, stderr } = await promisify(execFile)(cli, ["discover", "--config", configurationFile,
+        "--protocol-era", protocol === "2026-07-28" ? "modern" : "legacy",
+        "--format", "json", "--output-format", "json"], {
+        cwd: root, timeout: 20_000, maxBuffer: 1024 * 1024,
+        env: { ...process.env, MCPVAL_DISCOVERY_TEST_TOKEN: credential, MCPVAL_BEARER_TOKEN: "" },
+      });
+      assert.ok(!stdout.includes(credential) && !stderr.includes(credential));
+      const tools = record(record(JSON.parse(stdout)).result).supportedTools;
+      assert.ok(Array.isArray(tools));
+      const safe = tools.map(record).find(tool => tool.name === "safe-read");
+      const withheld = tools.map(record).find(tool => tool.name === "private-schema");
+      assert.ok(safe && withheld);
+      assert.deepEqual(safe.inputSchema, inputSchema);
+      assert.equal(record(record(record(safe.outputSchema).properties).value).type, "string");
+      assert.equal(record(safe.annotations).readOnlyHint, true);
+      assert.deepEqual(safe.metadataAvailability, { inputSchema: "observed", outputSchema: "observed", annotations: "observed" });
+      assert.equal(withheld.inputSchema, null);
+      assert.equal(record(withheld.metadataAvailability).inputSchema, "withheld");
+      assert.ok(methods.includes("tools/list"));
+      assert.ok(methods.every(method => ["initialize", "notifications/initialized", "server/discover", "tools/list",
+        "resources/list", "resources/templates/list", "prompts/list", "ping"].includes(method)),
+      "Discovery must not invoke tools or issue active probes.");
+    } finally {
+      await new Promise<void>((resolveClose, reject) => target.close(error => error ? reject(error) : resolveClose()));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 test("Actual active CLI run preserves the STDIO session after notification observation", { timeout: 60_000 }, async () => {
   const cli = process.env.MCPVAL_INTEGRATION_CLI;
   assert.ok(cli, "A freshly built CLI is required.");
@@ -128,6 +208,119 @@ test("Actual active CLI run preserves the STDIO session after notification obser
       assert.ok(methods.includes(method), `The owned target did not observe ${method}`);
     assert.equal(record(result.run).terminationOutcome, "succeeded");
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Actual CLI assesses explicit pattern-bearing wrapper tools without removing constraints", { timeout: 60_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli);
+  const root = await mkdtemp(join(tmpdir(), "mcpval-wrapper-patterns-"));
+  try {
+    const fixture = [process.execPath, resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-compliant.cjs")]
+      .map(value => JSON.stringify(value)).join(" ");
+    const wrapper = [process.execPath, process.env.MCPVAL_INTEGRATION_SERVER ?? resolve(packageRoot, "dist/index.js")]
+      .map(value => JSON.stringify(value)).join(" ");
+    const base = ownedAssertionConfiguration(1);
+    const configuration = {
+      ...base,
+      server: { environment: { MCPVAL_CLI_PATH: cli, MCPVAL_ENABLE_LOCAL_EXECUTION: "true" } },
+      execution: { ...base.execution, mode: "elevated", confirmElevatedRisk: true, timeoutSeconds: 30 },
+      validation: { categories: { ...base.validation.categories,
+        tools: { testParameterValidation: false, customScenarios: [
+          { toolName: "health_check", parameters: { server: fixture, protocolEra: "legacy" },
+            resultAssertion: { pointer: "/structuredContent/result/isHealthy", expected: true } },
+          { toolName: "validate", parameters: { server: fixture, protocolEra: "legacy", assurance: "inventory" } },
+        ] },
+      } },
+    };
+    const path = join(root, "config.json");
+    await writeFile(path, JSON.stringify(configuration), { mode: 0o600 });
+    const { stdout } = await promisify(execFile)(cli, ["validate", "--server", wrapper, "--config", path,
+      "--protocol-era", "legacy", "--mcpspec", "2025-11-25", "--output", join(root, "reports"), "--output-format", "json"],
+    { cwd: root, timeout: 45_000, maxBuffer: 8 * 1024 * 1024 });
+    const result = record(record(JSON.parse(stdout)).result);
+    const tools = record(record(result.measurements).toolValidation).toolResults;
+    assert.ok(Array.isArray(tools));
+    for (const name of ["health_check", "validate"]) {
+      const tool = tools.map(record).find(item => item.toolName === name);
+      assert.ok(tool);
+      assert.equal(tool.executionSuccessful, true, JSON.stringify(tool.issues));
+    }
+    assert.equal(record(result.policyDecision).passed, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Actual HTTP workload admits policy-capped target overlap, not only concurrent workers", { timeout: 30_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli);
+  const root = await mkdtemp(join(tmpdir(), "mcpval-workload-overlap-"));
+  let active = 0, peak = 0, calls = 0, coordinationExpired = false;
+  let releaseMeasurements!: () => void;
+  const measurementGate = new Promise<void>(resolveGate => { releaseMeasurements = resolveGate; });
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const target = createServer(async (request, response) => {
+    if (request.method !== "POST") { response.writeHead(405); response.end(); return; }
+    let raw = "";
+    for await (const chunk of request) raw += String(chunk);
+    const message = record(JSON.parse(raw));
+    let result: Record<string, unknown>;
+    if (message.method === "server/discover") result = { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } };
+    else if (message.method === "tools/list") result = { tools: [{
+      name: "get_counter", inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }] };
+    else if (message.method === "tools/call") {
+      active++; calls++; peak = Math.max(peak, active);
+      if (calls > 2 && !deadline)
+        deadline = setTimeout(() => { coordinationExpired = true; releaseMeasurements(); }, 5000);
+      if (active === 3) {
+        if (deadline) clearTimeout(deadline);
+        releaseMeasurements();
+      }
+      if (calls > 2) await measurementGate;
+      active--;
+      result = { content: [{ type: "text", text: "42" }], structuredContent: { value: 42 } };
+    } else {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Owned unsupported method" } }));
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id,
+      result: { ...result, resultType: "complete", cacheScope: "public", ttlMs: 60000 } }));
+  });
+  await new Promise<void>(resolveListen => target.listen(0, "127.0.0.1", resolveListen));
+  try {
+    const address = target.address();
+    assert.ok(address && typeof address === "object");
+    const base = ownedAssertionConfiguration(42);
+    const configuration = { ...base,
+      execution: { ...base.execution, allowPrivateAddresses: true, maxConcurrency: 3, maxRequests: 40, timeoutSeconds: 15 },
+      validation: { categories: { ...base.validation.categories,
+        protocol: { testJsonRpcCompliance: false, testMessageFormat: false, testNotifications: false },
+        performance: { testConcurrentRequests: false, testResponseTimes: false, testThroughput: false,
+          responseTimeThresholdMs: 10000, loadTestDurationSeconds: 10,
+          customScenarios: [{ name: "owned-overlap", target: "get_counter", requestCount: 6, warmupRequests: 1, concurrentUsers: 4 }] },
+      } },
+    };
+    const path = join(root, "config.json");
+    await writeFile(path, JSON.stringify(configuration), { mode: 0o600 });
+    const { stdout } = await promisify(execFile)(cli, ["validate", "--server", `http://127.0.0.1:${address.port}/mcp`,
+      "--config", path, "--access", "public", "--protocol-era", "modern", "--mcpspec", "2026-07-28",
+      "--output-format", "json", "--output", join(root, "reports")],
+    { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 });
+    const performance = record(record(record(record(JSON.parse(stdout)).result).measurements).performanceTesting);
+    assert.equal(coordinationExpired, false, "Target requests must overlap before the fixture deadline releases them.");
+    assert.equal(calls, 8, "One functional read, one warm-up and six measured reads.");
+    assert.equal(peak, 3, "The target observes overlap at the execution cap, not the four requested workers.");
+    assert.equal(record(performance.readWorkload).concurrency, 4);
+    assert.equal(record(performance.readWorkload).effectiveTransportConcurrency, 3);
+    assert.equal(record(performance.loadTesting).successfulRequests, 6);
+  } finally {
+    if (deadline) clearTimeout(deadline);
+    releaseMeasurements();
+    await new Promise<void>((resolveClose, reject) => target.close(error => error ? reject(error) : resolveClose()));
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -19,9 +19,9 @@ Reviewers must approve the version and release notes before merging such a PR.
 An explicitly authorized manual run on `main` with `publish: true` remains
 available for retries. Mutation runs in the required **Build & Test** PR check;
 branch protection requires that check against an up-to-date branch before merge.
-Pushes to `main` do not repeat mutation. Manual runs retain it for explicit
-requalification, including publication retries. A main push is not fresh mutation
-evidence, and bypassing the protected PR path is not qualified by this policy.
+Pushes to `main` and manual runs, including publication retries, do not repeat
+mutation. They rely on the protected PR qualification, not fresh mutation
+evidence; bypassing the protected PR path is not qualified by this policy.
 Both publication routes still require Windows supervision,
 report quality, package matrices and clean installs before immutable tag
 reservation. Protected `NuGet`, `Npm` and `Ghcr` environment approvals and
@@ -35,8 +35,8 @@ defense in depth, not the mechanism for opting out of publication.
 
 The candidate is not a published release. Keep published and candidate installs
 separate, pin their exact bytes/source revisions, and do not infer publication
-from `--version` alone. The prepared candidate now prints `3.3.0`; older local
-rehearsals printed `3.2.0`. Do not upload rehearsal bytes under the existing
+from `--version` alone. The approved candidate version is `3.3.1`; older local
+rehearsals printed `3.2.0` or `3.3.0`. Do not upload rehearsal bytes under the existing
 immutable registry version.
 
 ### Install and switch explicitly
@@ -61,7 +61,7 @@ cat > ./candidate/NuGet.Config <<EOF
 </packageSources></configuration>
 EOF
 NUGET_PACKAGES="$PWD/candidate/cache" dotnet tool install McpVal \
-  --tool-path ./candidate/tool --version 3.3.0 \
+  --tool-path ./candidate/tool --version 3.3.1 \
   --configfile ./candidate/NuGet.Config
 npm install --prefix ./candidate/wrapper --ignore-scripts "$WRAPPER_TGZ"
 export MCPVAL_CLI_PATH="$PWD/candidate/tool/mcpval"
@@ -76,8 +76,8 @@ hashes against the candidate receipt before installing. After publication is
 independently verified, install the same version from the public registries:
 
 ```bash
-dotnet tool update --global McpVal --version 3.3.0
-npm install --global mcpval-localmcp@3.3.0
+dotnet tool update --global McpVal --version 3.3.1
+npm install --global mcpval-localmcp@3.3.1
 ```
 
 Configure the MCP host to launch the installed candidate wrapper, with
@@ -144,7 +144,13 @@ its selected outcome and exact required assertion claims.
 
 ### Version recommendation and channel reconciliation
 
-**Approved target: 3.3.0, pending final release qualification and publication.**
+**Approved target: 3.3.1, pending final release qualification and publication.**
+This version was explicitly selected for the reviewed fixes and opt-in
+assessment/workload additions. Published 3.3.0 remains immutable.
+Exact-candidate tests and hosted checks, not the historical comparison below,
+govern this release decision.
+
+**Historical 3.3.0 versus 3.2.0 compatibility evidence:**
 Release size alone does not require a major version. The installed comparison
 against published 3.2.0 preserves all five commands and 101 parser-facing option
 contracts, including aliases, arity, defaults and secrecy. All 191 existing

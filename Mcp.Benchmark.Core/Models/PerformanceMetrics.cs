@@ -9,6 +9,8 @@ public sealed class ReadWorkloadEvidence
     public int RequestedWarmups { get; set; }
     public int DeadlineSeconds { get; set; }
     public int Concurrency { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? EffectiveTransportConcurrency { get; set; }
     public int ResponseTimeThresholdMs { get; set; }
     public int UnstartedMeasurements { get; set; }
     public int UnconfirmedMeasurements { get; set; }

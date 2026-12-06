@@ -13,6 +13,34 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 public sealed class SavedAssessmentPlanTests
 {
     [Theory]
+    [InlineData("session=\"unterminated")]
+    [InlineData("session=secret; broken")]
+    [InlineData("session=secret, other=value")]
+    [InlineData("session=secret;; other=value")]
+    [InlineData("session=\"back\\slash\"")]
+    public void AmbiguousCookieCredentialsMakeRetentionUnavailable(string header)
+    {
+        var server = new McpServerConfig { Authentication = null, Headers = new() { ["Cookie"] = header } };
+        var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
+        guard(JsonSerializer.SerializeToElement("public-value")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CookieCredentialCaptureRetainsAllDuplicateValuesAndQuoteRepresentations(bool authenticationHeader)
+    {
+        const string cookie = "session=first-cookie; session=\"second-cookie\"";
+        var server = new McpServerConfig { Authentication = new() { Type = "none" } };
+        if (authenticationHeader) server.Authentication.CustomHeaders["cOoKiE"] = cookie;
+        else server.Headers["Cookie"] = cookie;
+        var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
+        foreach (var secret in new[] { "first-cookie", "second-cookie", "\"second-cookie\"" })
+            guard(JsonSerializer.SerializeToElement(secret)).Should().BeFalse();
+        guard(JsonSerializer.SerializeToElement("public-value")).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("revision")]
     [InlineData("legacy-selection")]
     [InlineData("legacy-scenarios")]
@@ -33,6 +61,11 @@ public sealed class SavedAssessmentPlanTests
     [InlineData("missing-ownership-read")]
     [InlineData("foreign-owner")]
     [InlineData("unbound-owner-input")]
+    [InlineData("invalid-identity-type")]
+    [InlineData("read-owner-marker")]
+    [InlineData("read-owned-identity")]
+    [InlineData("write-without-owner")]
+    [InlineData("read-after-cleanup")]
     public void WritePlansRejectContradictoryAuthorityAndMissingRecoveryPrerequisites(string invalid)
     {
         var configuration = OwnedConfiguration();
@@ -63,12 +96,23 @@ public sealed class SavedAssessmentPlanTests
             case "missing-ownership-read": plan.Cases[1].VerifyRunOwnerPointer = null; break;
             case "foreign-owner": plan.Cases[2].OwnedBy = "verify-owner"; break;
             case "unbound-owner-input": plan.Cases[2].IdentityArgument = "different"; break;
+            case "invalid-identity-type": create.OwnedIdentity!.Output.Type = "object"; break;
+            case "read-owner-marker": plan.Cases[1].RunOwnerArgument = "owner"; break;
+            case "read-owned-identity": plan.Cases[1].OwnedIdentity = create.OwnedIdentity; break;
+            case "write-without-owner":
+                plan.Cases[1].Operation = AssessmentOperation.Update;
+                plan.Cases[1].OwnedBy = null;
+                plan.Cases[1].IdentityArgument = null;
+                plan.Cases[1].VerifyRunOwnerPointer = null;
+                break;
+            case "read-after-cleanup": plan.Cases.Add(new() { Id = "late-read", ToolName = "read", Operation = AssessmentOperation.Read }); break;
         }
         FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration))
             .Should().Throw<ArgumentException>().Which.Message.Should().NotBeNullOrWhiteSpace();
     }
 
     [Theory]
+    [InlineData(0, false)]
     [InlineData(64, true)]
     [InlineData(65, false)]
     public void ReadPlanCasePopulationHasAnInclusiveBound(int count, bool admitted)
@@ -138,6 +182,50 @@ public sealed class SavedAssessmentPlanTests
             Cases = ids.Select(id => new SavedAssessmentCase { Id = id, ToolName = "read", Operation = AssessmentOperation.Read }).ToList()
         }
     };
+
+    [Theory]
+    [InlineData("empty-name")]
+    [InlineData("long-name")]
+    [InlineData("literal-collision")]
+    [InlineData("undeclared-dependency")]
+    [InlineData("invalid-type")]
+    [InlineData("unowned-identity")]
+    public void ReadBindingsRejectUndeclaredInputsAndIdentityAuthority(string invalid)
+    {
+        var configuration = ReadConfiguration("source", "consumer");
+        var consumer = configuration.AssessmentPlan!.Cases[1];
+        consumer.DependsOn = ["source"];
+        var name = invalid == "empty-name" ? "" : invalid == "long-name" ? new string('a', 513) : "argument";
+        consumer.Bindings[name] = new() { CaseId = "source", Pointer = "/value", Type = "string" };
+        switch (invalid)
+        {
+            case "literal-collision": consumer.Arguments![name] = "literal"; break;
+            case "undeclared-dependency": consumer.DependsOn.Clear(); break;
+            case "invalid-type": consumer.Bindings[name].Type = "object"; break;
+            case "unowned-identity": consumer.IdentityArgument = name; break;
+        }
+        FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration))
+            .Should().Throw<ArgumentException>().Which.Message.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Theory]
+    [InlineData("string")]
+    [InlineData("integer")]
+    [InlineData("number")]
+    [InlineData("boolean")]
+    public void ReadBindingsCaptureEverySupportedScalarAtTheArgumentNameLimit(string type)
+    {
+        var configuration = ReadConfiguration("source", "consumer");
+        configuration.AssessmentPlan!.RecoveryJournalPath = new string('a', 4096);
+        var consumer = configuration.AssessmentPlan.Cases[1];
+        consumer.DependsOn = ["source"];
+        var name = new string('a', 512);
+        consumer.Bindings[name] = new() { CaseId = "source", Pointer = "/value", Type = type };
+        var captured = SavedAssessmentPlans.Capture(configuration);
+        consumer.Bindings[name].Pointer = "/changed";
+        captured[1].Bindings[name].Pointer.Should().Be("/value");
+        captured[1].Bindings[name].Type.Should().Be(type);
+    }
 
     [Theory]
     [InlineData("owner-argument", 512, true)]
@@ -402,7 +490,7 @@ public sealed class SavedAssessmentPlanTests
         var credential = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         var endpoint = "https://example.test/mcp?api_key=" + credential;
         var server = new McpServerConfig { Endpoint = endpoint, Transport = "http", Authentication = null };
-        var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreateAssessmentBindingGuard(server);
+        var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
         guard(JsonSerializer.SerializeToElement(credential)).Should().BeFalse();
         var configuration = new McpValidatorConfiguration
         {
@@ -474,7 +562,7 @@ public sealed class SavedAssessmentPlanTests
         {
             var server = new McpServerConfig { Authentication = new()
             { Type = "bearer", TokenRef = new() { Provider = "environment", Name = variable } } };
-            var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreateAssessmentBindingGuard(server);
+            var guard = Mcp.Benchmark.Infrastructure.Http.McpAuthenticationHelper.CreatePrivateValueRetentionGuard(server);
             guard(JsonSerializer.SerializeToElement("owned-object")).Should().BeTrue();
             guard(JsonSerializer.SerializeToElement(credential)).Should().BeFalse();
             guard(JsonSerializer.SerializeToElement("Bearer " + credential)).Should().BeFalse();

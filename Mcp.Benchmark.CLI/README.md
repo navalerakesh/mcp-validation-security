@@ -40,7 +40,7 @@ Default performance scope is client-observable catalog latency, concurrent reque
 
 Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` retains count-based catalog probing; an explicitly configured value from 1 through 3600 requests duration-based measurement. Duration mode does not restart calibration rounds or override request, concurrency, per-request, or whole-run limits. If cancellation or an exhausted request budget prevents the requested interval, retained observations do not earn completed-duration credit. Inspect the recorded measurement policy and actual duration rather than interpreting either mode as application throughput.
 
-The **post-3.3.0 candidate** additionally supports [one bounded read-operation workload](../docs/AssessmentIntegration.md#candidate-one-explicitly-admitted-read-workload).
+The **3.3.1 candidate** additionally supports [one bounded read-operation workload](../docs/AssessmentIntegration.md#candidate-one-explicitly-admitted-read-workload).
 It references existing exact tool arguments and a required scalar assertion;
 warm-up is separate and the configured duration is a whole-workload deadline.
 Required incomplete work blocks the selected operator policy, without becoming
@@ -179,7 +179,19 @@ Supply positive arguments through the existing configuration record and `--confi
 }
 ```
 
-Arguments are not execution permission: Safe mode remains non-executing. Standard/elevated policy and all selected assurance prerequisites still apply. One positive scenario per tool is supported, with at most 64 scenarios, 64 JSON values and 16 nesting levels per argument object, 64 KiB serialized arguments per scenario and 1 MiB in aggregate. Values must be JSON-compatible. Unsupported or schema-invalid explicit inputs never fall back to synthetic arguments. Bounded conditional schemas and supported local references are evaluated against the original schema; regex-dependent, cyclic, external and ambiguous-resource evaluation remains unavailable.
+Arguments are not execution permission: Safe mode remains non-executing. Standard/elevated policy and all selected assurance prerequisites still apply. One positive scenario per tool is supported, with at most 64 scenarios, 64 JSON values and 16 nesting levels per argument object, 64 KiB serialized arguments per scenario and 1 MiB in aggregate. Values must be JSON-compatible. Unsupported or schema-invalid explicit inputs never fall back to synthetic arguments. Bounded conditional schemas and supported local references are evaluated against the original schema. The 3.3.1 candidate admits supplied arguments using default/explicit Draft 2020-12 and explicitly declared Draft-07, retaining each dialect's reference semantics. Supplied arguments can use `pattern` constraints bounded to 4096 characters, 25 ms per match, 4096 evaluations and a 100 ms aggregate matching budget. Unsupported dialects, mixed nested dialects, Draft-07 dependency/tuple applicators, `patternProperties`, cyclic/external references and ambiguous resources remain unavailable. Pattern support does not enable synthetic regex-based argument generation.
+
+Pattern evaluation admits a printable-ASCII subset for both patterns and the
+strings they evaluate. Ordinary groups/alternation, noncapturing groups,
+positive/negative lookahead, anchors, ordinary character classes/quantifiers
+and common character-class escapes are supported. Backreferences, numeric
+escapes, inline options, class subtraction/ambiguous closing brackets and other
+unsupported group/escape constructs are refused. Non-ASCII or control-character
+values under a pattern are **unsupported**, not evidence of a server violation.
+Unsupported evaluation aborts the whole schema check, including under `not`;
+it cannot become admission through a negated mismatch. Unpatterned strings
+retain their existing Unicode support. This avoids equating .NET and JavaScript
+Unicode regex semantics or broadening the advertised input language.
 
 Non-null `ExpectedResult`, `ExpectError: true`, unavailable/null `Parameters`, duplicate names, and combining custom inputs with `SpecificTools` are rejected. Custom performance scenarios remain unsupported. Positive success requires a completed, schema-valid, non-error response; protocol-valid errors do not satisfy a positive scenario. Unplanned client input requests remain incomplete.
 

@@ -546,7 +546,7 @@ public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidato
             {
                 result.Status = result.MetadataValid ? TestStatus.Inconclusive : TestStatus.Failed;
                 result.ExecutionSuccessful = false;
-                result.Issues.Add("Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.");
+                result.Issues.Add(InputAdmissionDiagnostic(tool.Name, explicitArguments));
                 return result;
             }
             var toolCallStartTime = DateTime.UtcNow;
@@ -1170,7 +1170,7 @@ public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidato
                     {
                         toolResult.Status = TestStatus.Inconclusive;
                         toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add("Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.");
+                        toolResult.Issues.Add(InputAdmissionDiagnostic(tool.Name, explicitArguments));
                         continue;
                     }
                     var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1456,6 +1456,11 @@ public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidato
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ToolCallParameters? parameters)
         => TryCreateToolCallParams(tool, server, explicitArguments, _schemaRegistry, _schemaValidator, out parameters);
 
+    private static string InputAdmissionDiagnostic(string toolName, IReadOnlyDictionary<string, CapturedToolScenario> inputs) =>
+        inputs.ContainsKey(toolName)
+            ? "Tool invocation was not attempted: explicit operator arguments were not admitted by input-schema validation. Resolve invalid arguments or unsupported schema evaluation (including pattern character/syntax support, patternProperties, references, dialect or work limits); no synthetic fallback was used."
+            : "Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.";
+
     internal static bool TryCreateToolCallParams(ToolInfo tool, McpServerConfig server,
         IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments, ISchemaRegistry schemaRegistry,
         ISchemaValidator schemaValidator, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ToolCallParameters? parameters)
@@ -1475,7 +1480,11 @@ public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidato
             arguments = generated;
         }
         var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText());
-        if (schema is null || !schemaValidator.Validate(arguments, schema).IsValid) return false;
+        if (schema is null) return false;
+        var validation = inspection.RequiresBoundedEvaluation
+            ? schemaValidator.ValidateWithBoundedPatterns(arguments, schema)
+            : schemaValidator.Validate(arguments, schema);
+        if (!validation.IsValid) return false;
         var capturedArguments = JsonSerializer.SerializeToElement(arguments);
         if (string.Equals(server.Transport, "http", StringComparison.OrdinalIgnoreCase) && ProtocolEraVersions.IsModern(server.ProtocolVersion) &&
             !inspection.TryCreateParameterHeaders(capturedArguments, out _)) return false;

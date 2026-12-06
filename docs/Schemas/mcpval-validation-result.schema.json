@@ -185,6 +185,7 @@
                 "requestedWarmups": { "type": "integer", "minimum": 0, "maximum": 100000 },
                 "deadlineSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
                 "concurrency": { "type": "integer", "minimum": 1, "maximum": 128 },
+                "effectiveTransportConcurrency": { "type": ["integer", "null"], "minimum": 1, "maximum": 128 },
                 "responseTimeThresholdMs": { "type": "integer", "minimum": 1 },
                 "unstartedMeasurements": { "type": "integer", "minimum": 0, "maximum": 100000 },
                 "unconfirmedMeasurements": { "type": "integer", "minimum": 0, "maximum": 100000 },

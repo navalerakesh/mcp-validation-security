@@ -863,6 +863,37 @@ public class ToolValidatorComprehensiveTests
             It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("https://example.test/mcp", true)]
+    [InlineData("https://example.test/mcp with-space", false)]
+    [InlineData("file:///private", false)]
+    [InlineData("https://example.test/a\u00a0b", false)]
+    public async Task ExplicitWrapperStyleInputsUseBoundedPatternValidationWithoutSyntheticFallback(string endpoint, bool admitted)
+    {
+        SetupToolsList(_httpClient, """
+            [{"name":"health_check","description":"Inspects an approved endpoint.","annotations":{"readOnlyHint":true},
+              "inputSchema":{"type":"object","properties":{"server":{"type":"string","pattern":"^(https?:\\/\\/|wss?:\\/\\/)\\S+$"}},"required":["server"]}}]
+            """, authenticated: true);
+        object? captured = null;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+                It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, object?, AuthenticationConfig?, CancellationToken>((_, _, input, _, _) => captured = input)
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"call","result":{"content":[]}}""" });
+        var result = await _validator.ValidateToolExecutionAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp" },
+            new ToolTestingConfig { CustomScenarios = [new() { ToolName = "health_check", Parameters = new() { ["server"] = endpoint } }] });
+        result.ToolResults.Single().ExecutionSuccessful.Should().Be(admitted);
+        if (admitted)
+            System.Text.Json.JsonSerializer.SerializeToElement(captured).GetProperty("arguments").GetProperty("server")
+                .GetString().Should().Be(endpoint);
+        else
+        {
+            captured.Should().BeNull();
+            result.ToolResults.Single().Issues.Should().Contain(issue => issue.Contains("explicit operator arguments"));
+        }
+    }
+
     [Fact]
     public async Task ValidateToolExecution_OversizedConstant_ShouldNotCloneAndDispatchLargeCandidate()
     {

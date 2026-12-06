@@ -2,10 +2,32 @@
 
 ## Availability and scope
 
-This is a **post-3.3.0 candidate** contract. Published 3.3.0 supports one positive
+This is a **3.3.1 candidate** contract. Published 3.3.0 supports one positive
 scenario per tool and read-only scalar assertions, not the multi-case workflow
 described here. Check the installed configuration schema for `assessmentPlan`;
 matching package version text alone does not identify an unreleased candidate.
+
+### Inspect the observed tool contract first
+
+For an approved HTTP target, use the candidate's `discover --output-format json`
+command before authoring inputs. `supportedTools` retains observed `inputSchema`,
+`outputSchema` and `annotations` objects. These are untrusted server declarations,
+not schema-validation results, verified read-only behavior or permission to call.
+No referenced schemas are fetched and discovery does not invoke tools.
+
+`metadataAvailability` distinguishes `observed`, `missing`, `invalidShape` and
+`withheld` for each field in structured output. `missing` means absent from the observed listing, not
+proof that another page or authorization context has no metadata. `withheld` means the complete object could not be retained safely under the available
+credential context; no redacted executable schema is substituted. Endpoint
+private components or unavailable interactive credentials also cause metadata
+withholding. Use an approved explicit credential reference and inspect private
+target documentation rather than treating null as an empty schema.
+Known request-cookie values are inspected individually, including quoted and
+duplicate values from both configured header locations. Malformed or unsupported
+compound-cookie syntax makes retention unavailable rather than guessing how
+the target interprets it.
+JSON/structured discovery carries these objects; table/YAML views remain summaries.
+For STDIO, use the existing validation catalog route rather than HTTP discovery.
 
 Private journals require an existing private directory outside report output:
 mode `0700` on Linux/macOS, or a local Windows NTFS directory owned by the current

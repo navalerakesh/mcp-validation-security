@@ -30,6 +30,9 @@ public sealed class ReadOperationWorkloadTests
     [InlineData("missing-deadline")]
     [InlineData("request-overflow")]
     [InlineData("concurrency-overflow")]
+    [InlineData("saved-plan")]
+    [InlineData("client-input")]
+    [InlineData("control-name")]
     public void InvalidWorkloadsRefuseBeforeExecution(string invalid)
     {
         var (performance, tools) = Configuration();
@@ -44,9 +47,47 @@ public sealed class ReadOperationWorkloadTests
             case "missing-deadline": performance.LoadTestDurationSeconds = null; break;
             case "request-overflow": scenario.WarmupRequests = int.MaxValue; break;
             case "concurrency-overflow": scenario.ConcurrentUsers = int.MaxValue; break;
+            case "saved-plan": tools.AssessmentPlan = new(); break;
+            case "client-input":
+                tools.CustomScenarios[0].ClientInputRounds = [new()
+                {
+                    ExpectedRequests = JsonSerializer.SerializeToElement(new { roots = new { method = "roots/list" } }),
+                    Responses = JsonSerializer.SerializeToElement(new { roots = new { } })
+                }];
+                break;
+            case "control-name": scenario.Name = "read\nworkload"; break;
         }
         var exception = Record.Exception(() => ReadOperationWorkloads.Capture(performance, tools));
         Assert.True(exception is ArgumentException or NotSupportedException);
+        exception!.Message.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void WorkloadSelectionDoesNotSilentlyChooseOneOfMultiplePlans(int count)
+    {
+        var (performance, tools) = Configuration();
+        var scenario = performance.CustomScenarios.Single();
+        performance.CustomScenarios = Enumerable.Repeat(scenario, count).ToList();
+        if (count == 0) ReadOperationWorkloads.Capture(performance, tools).Should().BeNull();
+        else FluentActions.Invoking(() => ReadOperationWorkloads.Capture(performance, tools))
+            .Should().Throw<NotSupportedException>().WithMessage("*exactly one*");
+    }
+
+    [Fact]
+    public void MaximalAdmittedNameAndRequestPopulationRemainExecutableInputs()
+    {
+        var (performance, tools) = Configuration();
+        var scenario = performance.CustomScenarios.Single();
+        scenario.Name = new string('n', ReadOperationWorkloads.MaximumNameCharacters);
+        scenario.Target = tools.CustomScenarios[0].ToolName = new string('t', ToolScenarioInputs.MaximumToolNameCharacters);
+        scenario.RequestCount = Mcp.Benchmark.Core.Constants.ExecutionPolicyDefaults.MaximumRequests;
+        scenario.WarmupRequests = 0;
+        var captured = ReadOperationWorkloads.Capture(performance, tools)!;
+        captured.Name.Should().Be(scenario.Name);
+        captured.ToolName.Should().Be(scenario.Target);
+        captured.Requests.Should().Be(scenario.RequestCount);
     }
 
     [Theory]
@@ -110,6 +151,11 @@ public sealed class ReadOperationWorkloadTests
     [InlineData("unstarted")]
     [InlineData("not-captured")]
     [InlineData("not-completed")]
+    [InlineData("missing-measurements")]
+    [InlineData("missing-warmup")]
+    [InlineData("zero-measurements")]
+    [InlineData("zero-threshold")]
+    [InlineData("zero-duration")]
     public void ARecordedSuccessCannotOverrideContradictoryWorkloadEvidence(string contradiction)
     {
         var performance = new PerformanceTestResult
@@ -142,8 +188,73 @@ public sealed class ReadOperationWorkloadTests
             case "unstarted": performance.ReadWorkload.UnstartedMeasurements = 1; break;
             case "not-captured": performance.MeasurementDisposition = PerformanceMeasurementDisposition.Unavailable; break;
             case "not-completed": performance.ReadWorkload.Termination = "measurement-interrupted"; break;
+            case "missing-measurements": performance.LoadTesting = null!; break;
+            case "missing-warmup": performance.ReadWorkload.Warmup = null!; break;
+            case "zero-measurements":
+                performance.ReadWorkload.RequestedMeasurements = 0;
+                performance.LoadTesting.TotalRequests = performance.LoadTesting.SuccessfulRequests = 0;
+                performance.LoadTesting.TimingSampleCount = 0;
+                break;
+            case "zero-threshold": performance.ReadWorkload.ResponseTimeThresholdMs = 0; performance.LoadTesting.AverageResponseTimeMs = 0; break;
+            case "zero-duration": performance.LoadTesting.ObservationDurationMs = 0; break;
         }
         ReadOperationWorkloads.EffectiveOutcome(performance).Should().Be(ValidationOutcome.Inconclusive);
+    }
+
+    [Theory]
+    [InlineData("complete", ValidationOutcome.Failed)]
+    [InlineData("at-threshold", ValidationOutcome.Inconclusive)]
+    [InlineData("missing", ValidationOutcome.Inconclusive)]
+    [InlineData("no-attempts", ValidationOutcome.Inconclusive)]
+    [InlineData("partial-success", ValidationOutcome.Inconclusive)]
+    [InlineData("partial-total", ValidationOutcome.Inconclusive)]
+    [InlineData("partial-timing", ValidationOutcome.Inconclusive)]
+    [InlineData("invalid-threshold", ValidationOutcome.Inconclusive)]
+    [InlineData("infinite-latency", ValidationOutcome.Inconclusive)]
+    [InlineData("warmup-failure", ValidationOutcome.Failed)]
+    public void FailedStatusRequiresObservedFailureRatherThanIncompleteLatencyEvidence(string observation, ValidationOutcome expected)
+    {
+        var result = new PerformanceTestResult
+        {
+            Status = TestStatus.Failed,
+            ReadWorkload = new() { RequestedMeasurements = 3, ResponseTimeThresholdMs = 50, Warmup = new() },
+            LoadTesting = new() { TotalRequests = 3, SuccessfulRequests = 3, TimingSampleCount = 3, AverageResponseTimeMs = 51 }
+        };
+        switch (observation)
+        {
+            case "at-threshold": result.LoadTesting.AverageResponseTimeMs = 50; break;
+            case "missing": result.LoadTesting = null!; break;
+            case "no-attempts": result.LoadTesting.TotalRequests = 0; break;
+            case "partial-success": result.LoadTesting.SuccessfulRequests = 2; break;
+            case "partial-total": result.LoadTesting.TotalRequests = 2; break;
+            case "partial-timing": result.LoadTesting.TimingSampleCount = 2; break;
+            case "invalid-threshold": result.ReadWorkload.ResponseTimeThresholdMs = 0; break;
+            case "infinite-latency": result.LoadTesting.AverageResponseTimeMs = double.PositiveInfinity; break;
+            case "warmup-failure": result.LoadTesting = null!; result.ReadWorkload.Warmup.FailedRequests = 1; break;
+        }
+        ReadOperationWorkloads.EffectiveOutcome(result).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    public void CapturedMeasurementsAdmitZeroAndInclusiveThresholdLatency(double latency)
+    {
+        var result = new PerformanceTestResult
+        {
+            Status = TestStatus.Passed, MeasurementDisposition = PerformanceMeasurementDisposition.Captured,
+            ReadWorkload = new()
+            {
+                RequestedMeasurements = 1, RequestedWarmups = 0, ResponseTimeThresholdMs = 50,
+                Termination = "count-completed", Warmup = new()
+            },
+            LoadTesting = new()
+            {
+                TotalRequests = 1, SuccessfulRequests = 1, TimingSampleCount = 1,
+                ObservationDurationMs = 1, AverageResponseTimeMs = latency
+            }
+        };
+        ReadOperationWorkloads.EffectiveOutcome(result).Should().Be(ValidationOutcome.Succeeded);
     }
 
     private static (PerformanceTestingConfig, ToolTestingConfig) Configuration() => (new()

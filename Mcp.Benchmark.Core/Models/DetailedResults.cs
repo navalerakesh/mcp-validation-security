@@ -581,11 +581,19 @@ public class ToolCapability
     /// </summary>
     public Dictionary<string, object>? InputSchema { get; set; }
 
+    public Dictionary<string, object>? OutputSchema { get; set; }
+    public Dictionary<string, object>? Annotations { get; set; }
+    public Dictionary<string, DiscoveryMetadataDisposition> MetadataAvailability { get; set; } = new();
+
     /// <summary>
     /// Gets or sets whether the tool supports streaming.
     /// </summary>
     public bool SupportsStreaming { get; set; } = false;
 }
+
+/// <summary>Describes retained discovery data, not schema validity or execution permission.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DiscoveryMetadataDisposition>))]
+public enum DiscoveryMetadataDisposition { Missing, Observed, InvalidShape, Withheld }
 
 /// <summary>
 /// Represents capability information for a resource.

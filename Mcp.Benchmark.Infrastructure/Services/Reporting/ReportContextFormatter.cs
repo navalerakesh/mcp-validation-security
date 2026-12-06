@@ -20,6 +20,7 @@ internal static class ReportContextFormatter
         return string.Join(" ", new FormattableString[]
         {
             $"Read-operation workload '{workload.Name}' on '{workload.ToolName}': {workload.Model}, {workload.Concurrency} configured measured workers, deadline {workload.DeadlineSeconds}s.",
+            $"Effective transport concurrency limit: {workload.EffectiveTransportConcurrency?.ToString(CultureInfo.InvariantCulture) ?? "not recorded"}. This is an admitted client limit, not independently observed target overlap.",
             $"Measured calls: {performance.LoadTesting.TotalRequests}/{workload.RequestedMeasurements} started, {performance.LoadTesting.SuccessfulRequests} successful, {performance.LoadTesting.FailedRequests} failed (including {workload.AssertionFailures} assertion mismatches), {workload.UnconfirmedMeasurements} unconfirmed, {workload.UnstartedMeasurements} not started.",
             $"Warm-up: {workload.Warmup.TotalRequests}/{workload.RequestedWarmups} started, {workload.Warmup.SuccessfulRequests} successful, {workload.WarmupAssertionFailures} assertion mismatches, excluded from measured latency and throughput.",
             $"Latency samples: {performance.LoadTesting.TimingSampleCount ?? 0}; operator average-latency limit: {workload.ResponseTimeThresholdMs}ms (inclusive). Termination: {workload.Termination}."

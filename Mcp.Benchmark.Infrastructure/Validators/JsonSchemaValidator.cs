@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Json.Schema;
+using Json.Schema.Keywords;
 using Mcp.Benchmark.Core.Abstractions;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
@@ -12,8 +15,15 @@ namespace Mcp.Benchmark.Infrastructure.Validators;
 public class JsonSchemaValidator : ISchemaValidator
 {
     private static readonly Dialect ExtensibleDraft202012 = CreateExtensibleDraft202012();
+    private static readonly Dialect ExtensibleDraft7 = Dialect.Draft07.With([], allowUnknownKeywords: true);
 
-    public SchemaValidationResult Validate(JsonNode? instance, JsonNode schema)
+    public SchemaValidationResult Validate(JsonNode? instance, JsonNode schema) =>
+        Validate(instance, schema, boundedPatterns: false);
+
+    public SchemaValidationResult ValidateWithBoundedPatterns(JsonNode? instance, JsonNode schema) =>
+        Validate(instance, schema, boundedPatterns: true);
+
+    private static SchemaValidationResult Validate(JsonNode? instance, JsonNode schema, bool boundedPatterns)
     {
         try
         {
@@ -22,7 +32,16 @@ public class JsonSchemaValidator : ISchemaValidator
             {
                 schemaObject.Remove("$id");
             }
-            var jsonSchema = ParseSchema(schemaForEvaluation);
+            var dialect = boundedPatterns
+                ? SelectDialect(schemaForEvaluation).With([new BoundedPatternKeyword()])
+                : ExtensibleDraft202012;
+            if (boundedPatterns)
+            {
+                using var definition = JsonDocument.Parse(schemaForEvaluation.ToJsonString());
+                if (!new Services.SchemaInspectionContext(definition.RootElement).CanEvaluateSuppliedArguments())
+                    throw new JsonSchemaException("Supplied schema is not supported within bounded evaluation.");
+            }
+            var jsonSchema = ParseSchema(schemaForEvaluation, dialect);
             
             // Convert JsonNode to JsonElement for evaluation
             // Note: JsonSchema.Net supports JsonNode, but we are seeing compilation errors suggesting it wants JsonElement.
@@ -79,6 +98,14 @@ public class JsonSchemaValidator : ISchemaValidator
                 Errors = errors
             };
         }
+        catch (RegexMatchTimeoutException)
+        {
+            return new SchemaValidationResult
+            {
+                IsValid = false,
+                Errors = ["Pattern evaluation exceeded its bounded runtime; arguments were not admitted."]
+            };
+        }
         catch (Exception ex)
         {
             return new SchemaValidationResult
@@ -113,11 +140,100 @@ public class JsonSchemaValidator : ISchemaValidator
         }
     }
 
-    private static JsonSchema ParseSchema(JsonNode schema) =>
+    private static JsonSchema ParseSchema(JsonNode schema, Dialect? dialect = null) =>
         JsonSchema.FromText(
             schema.ToJsonString(),
-            new BuildOptions { Dialect = ExtensibleDraft202012 });
+            new BuildOptions { Dialect = dialect ?? ExtensibleDraft202012 });
+
+    private static Dialect SelectDialect(JsonNode schema)
+    {
+        if (schema is not JsonObject schemaObject || !schemaObject.TryGetPropertyValue("$schema", out var declared))
+            return ExtensibleDraft202012;
+        if (declared is JsonValue value && value.TryGetValue<string>(out var uri))
+        {
+            if (Services.SchemaInspectionContext.IsDraft7Dialect(uri)) return ExtensibleDraft7;
+            if (Services.SchemaInspectionContext.IsDraft202012Dialect(uri)) return ExtensibleDraft202012;
+        }
+        throw new JsonSchemaException("Unsupported JSON Schema dialect; supported dialects are 2020-12 and Draft-07.");
+    }
 
     private static Dialect CreateExtensibleDraft202012() =>
         Dialect.Draft202012.With([], allowUnknownKeywords: true);
+
+    private sealed class BoundedPatternKeyword : PatternKeyword
+    {
+        private int _remainingMatches = 4096;
+        private TimeSpan _elapsed;
+
+        public override object ValidateKeywordValue(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.String ||
+                value.GetString()!.Length > Services.SchemaInspectionContext.MaximumPatternCharacters)
+                throw new JsonSchemaException("Pattern must be a bounded string of at most 4096 characters.");
+            var pattern = value.GetString()!;
+            ValidateSupportedSyntax(pattern);
+            try
+            {
+                return new Regex(pattern, RegexOptions.ECMAScript | RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(25));
+            }
+            catch (ArgumentException)
+            {
+                throw new JsonSchemaException("Pattern syntax is invalid.");
+            }
+        }
+
+        public override KeywordEvaluation Evaluate(KeywordData keyword, EvaluationContext context)
+        {
+            if (context.Instance.ValueKind != JsonValueKind.String) return KeywordEvaluation.Ignore;
+            if (context.Instance.GetString()!.Any(character => character is < ' ' or > '~'))
+                throw new JsonSchemaException("Bounded pattern evaluation supports printable ASCII values only.");
+            if (--_remainingMatches < 0 || _elapsed >= TimeSpan.FromMilliseconds(100))
+                throw new JsonSchemaException("Pattern evaluation exceeded its aggregate work budget.");
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                var result = base.Evaluate(keyword, context);
+                if (!result.IsValid)
+                    return new KeywordEvaluation { Keyword = Name, IsValid = false, Error = "String does not match its declared pattern." };
+                return result;
+            }
+            finally { _elapsed += Stopwatch.GetElapsedTime(started); }
+        }
+
+        private static void ValidateSupportedSyntax(string pattern)
+        {
+            var inClass = false;
+            var classStart = -1;
+            for (var index = 0; index < pattern.Length; index++)
+            {
+                var character = pattern[index];
+                if (character is < ' ' or > '~')
+                    throw new JsonSchemaException("Bounded pattern evaluation supports printable ASCII patterns only.");
+                if (character == '\\')
+                {
+                    if (++index >= pattern.Length ||
+                        !"dDsSwWbBfnrtv\\/.^$|?*+()[]{}-".Contains(pattern[index]))
+                        throw new JsonSchemaException("Pattern syntax is invalid or unsupported by bounded evaluation.");
+                    continue;
+                }
+                if (character == '[')
+                {
+                    if (inClass) throw new JsonSchemaException("Pattern character-class subtraction is unsupported.");
+                    inClass = true;
+                    classStart = index + 1;
+                    if (classStart < pattern.Length && pattern[classStart] == '^') classStart++;
+                }
+                else if (character == ']')
+                {
+                    if (!inClass || index == classStart)
+                        throw new JsonSchemaException("Pattern character-class syntax is unsupported.");
+                    inClass = false;
+                }
+                else if (!inClass && character == '(' && index + 1 < pattern.Length && pattern[index + 1] == '?' &&
+                    (index + 2 >= pattern.Length || pattern[index + 2] is not (':' or '=' or '!')))
+                    throw new JsonSchemaException("Pattern syntax is invalid or unsupported by bounded evaluation.");
+            }
+        }
+    }
 }

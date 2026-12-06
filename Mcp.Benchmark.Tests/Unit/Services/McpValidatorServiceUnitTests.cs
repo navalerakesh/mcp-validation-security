@@ -1461,6 +1461,65 @@ public partial class McpValidatorServiceUnitTests
         _httpClientMock.Verify(client => client.SetConcurrencyLimit(1), Times.AtLeastOnce);
     }
 
+    [Theory]
+    [InlineData("http", 4, "return", 4)]
+    [InlineData("http", 2, "return", 2)]
+    [InlineData("stdio", 4, "return", 1)]
+    [InlineData("http", 4, "error", 4)]
+    [InlineData("http", 4, "cancel", 4)]
+    [InlineData("http", 2, "unclassified", 2)]
+    public async Task ExplicitReadWorkloadUsesScopedPolicyCappedConcurrencyAndRestoresFunctionalLimit(
+        string transport, int policyLimit, string completion, int expectedLimit)
+    {
+        var configuration = CreateFunctionalCategoryConfiguration();
+        configuration.Server.Transport = transport;
+        configuration.Server.Profile = completion == "unclassified" ? McpServerProfile.Unspecified : McpServerProfile.Public;
+        configuration.TestExecution.MaxParallelThreads = 8;
+        configuration.Execution = new() { Mode = ExecutionMode.Standard, MaxConcurrency = policyLimit };
+        var categories = configuration.Validation.Categories;
+        categories.ToolTesting.CustomScenarios = [new()
+        {
+            ToolName = "read_record", Parameters = new(),
+            ResultAssertion = new() { Pointer = "/structuredContent/value", Expected = JsonSerializer.SerializeToElement(42) }
+        }];
+        categories.PerformanceTesting = new()
+        {
+            LoadTestDurationSeconds = 10,
+            CustomScenarios = [new() { Name = "read", Target = "read_record", RequestCount = 4, WarmupRequests = 0, ConcurrentUsers = 4 }]
+        };
+        using var cancellation = new CancellationTokenSource();
+        var limits = new List<int>();
+        var called = false;
+        _httpClientMock.Setup(client => client.SetConcurrencyLimit(It.IsAny<int>())).Callback<int>(limits.Add);
+        _performanceValidatorMock.Setup(validator => validator.PerformReadWorkloadAsync(
+            It.IsAny<McpServerConfig>(), It.IsAny<PerformanceTestingConfig>(), It.IsAny<ToolTestingConfig>(), It.IsAny<CancellationToken>()))
+            .Returns((McpServerConfig _, PerformanceTestingConfig _, ToolTestingConfig _, CancellationToken token) =>
+            {
+                called = true;
+                limits[^1].Should().Be(expectedLimit);
+                if (completion == "error") throw new InvalidOperationException("Owned workload failure.");
+                if (completion == "cancel")
+                {
+                    cancellation.Cancel();
+                    return Task.FromCanceled<PerformanceTestResult>(token);
+                }
+                return Task.FromResult(new PerformanceTestResult
+                {
+                    Status = TestStatus.Inconclusive,
+                    ReadWorkload = new() { Name = "read", ToolName = "read_record", Concurrency = 4, RequestedMeasurements = 4 }
+                });
+            });
+        var result = await _validatorService.ValidateServerAsync(configuration, cancellation.Token);
+        called.Should().BeTrue();
+        limits[^1].Should().Be(completion == "unclassified" ? 2 : 1,
+            "policy-capped functional admission must be restored even after error or cancellation");
+        if (completion is "return" or "unclassified")
+        {
+            result.PerformanceTesting!.ReadWorkload!.Concurrency.Should().Be(4);
+            result.PerformanceTesting.ReadWorkload.EffectiveTransportConcurrency.Should().Be(expectedLimit);
+        }
+    }
+
     [Fact]
     public async Task ValidateServerAsync_WithProtocolFailure_ShouldReturnFailedResult()
     {
@@ -2045,6 +2104,145 @@ public partial class McpValidatorServiceUnitTests
         result.SupportedTools.Should().ContainSingle(tool => tool.Name == "actual-tool");
         result.SupportedTools.Should().NotContain(tool => tool.Name == "tools-validated");
         _httpClientMock.Verify(client => client.ValidateInitializeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("2026-07-28")]
+    [InlineData("2025-11-25")]
+    [InlineData("fallback")]
+    public async Task DiscoverServerCapabilitiesAsync_PreservesObservedToolContractsWithoutInvokingTools(string protocol)
+    {
+        var server = new McpServerConfig
+        {
+            Endpoint = "https://example.test/mcp", Transport = "http",
+            ProtocolVersion = protocol == "fallback" ? "2026-07-28" : protocol,
+            Authentication = null
+        };
+        const string raw = """
+            {"result":{"tools":[{"name":"read","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]},
+            "outputSchema":{"type":"object","properties":{"value":{"type":"string"}}},
+            "annotations":{"readOnlyHint":true,"destructiveHint":false}}]}}
+            """;
+        var summary = new CapabilitySummary { ToolListingSucceeded = true, ToolListResponse = new() { RawJson = raw } };
+        _sessionBuilderMock.Setup(builder => builder.BuildAsync(It.IsAny<McpValidatorConfiguration>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((McpValidatorConfiguration configuration, CancellationToken _) => new ValidationSessionContext(configuration, server)
+            {
+                ProtocolVersion = protocol == "fallback" ? "2025-11-25" : protocol,
+                ModernDiscovery = new() { Payload = new() { IsValid = protocol != "fallback" } },
+                CapabilitySnapshot = new() { Payload = summary }
+            });
+        _httpClientMock.Setup(client => client.ValidateInitializeAsync(server.Endpoint, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransportResult<ModelContextProtocol.Protocol.InitializeResult>
+            {
+                IsSuccessful = true, Payload = new()
+                {
+                    ProtocolVersion = "2025-11-25", Capabilities = new(),
+                    ServerInfo = new() { Name = "owned", Version = "1" }
+                }
+            });
+        _httpClientMock.Setup(client => client.ValidateCapabilitiesAsync(server.Endpoint, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransportResult<CapabilitySummary> { IsSuccessful = true, Payload = summary });
+
+        var result = await _validatorService.DiscoverServerCapabilitiesAsync(server);
+        var tool = result.SupportedTools.Should().ContainSingle().Subject;
+        JsonSerializer.SerializeToElement(tool.InputSchema).GetProperty("properties").GetProperty("id").GetProperty("type")
+            .GetString().Should().Be("integer");
+        JsonSerializer.SerializeToElement(tool.OutputSchema).GetProperty("properties").GetProperty("value").GetProperty("type")
+            .GetString().Should().Be("string");
+        JsonSerializer.SerializeToElement(tool.Annotations).GetProperty("readOnlyHint").GetBoolean().Should().BeTrue();
+        tool.MetadataAvailability.Should().HaveCount(3).And.OnlyContain(pair => pair.Value == DiscoveryMetadataDisposition.Observed);
+        _httpClientMock.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("missing", DiscoveryMetadataDisposition.Missing)]
+    [InlineData("invalid-shape", DiscoveryMetadataDisposition.InvalidShape)]
+    [InlineData("secret-value", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("secret-key", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("unknown-credentials", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("private-endpoint", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("rotated-credential", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-server", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-auth", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-quoted", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-effective", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-output", DiscoveryMetadataDisposition.Withheld)]
+    [InlineData("cookie-annotations", DiscoveryMetadataDisposition.Withheld)]
+    public async Task DiscoverServerCapabilitiesAsync_ExplainsUnavailableMetadataWithoutExportingExecutablePlaceholders(
+        string variant, DiscoveryMetadataDisposition expected)
+    {
+        var credential = variant.StartsWith("cookie", StringComparison.Ordinal) ? "owned-cookie-canary" : "owned\"credential\\canary";
+        var server = new McpServerConfig
+        {
+            Endpoint = variant == "private-endpoint" ? "https://example.test/mcp?key=private" : "https://example.test/mcp",
+            Transport = "http", ProtocolVersion = "2026-07-28",
+            Authentication = variant == "unknown-credentials" ? new() { Type = "oauth", Required = true }
+                : new() { Type = "bearer", Token = variant == "rotated-credential" ? "previous-credential" : credential }
+        };
+        if (variant.StartsWith("cookie", StringComparison.Ordinal))
+        {
+            server.Authentication = new() { Type = "none" };
+            var cookie = variant == "cookie-quoted" ? $"session=\"{credential}\"" :
+                variant == "cookie-effective" ? "session=previous" : $"other=unrelated; session={credential}";
+            if (variant == "cookie-auth") server.Authentication.CustomHeaders["Cookie"] = cookie;
+            else server.Headers["Cookie"] = cookie;
+        }
+        var effectiveServer = server.CloneForExecution();
+        if (variant == "cookie-effective") effectiveServer.Headers["Cookie"] = $"session={credential}";
+        if (variant == "rotated-credential") effectiveServer.Authentication!.Token = credential;
+        var item = new Dictionary<string, object> { ["name"] = "read" };
+        var field = variant == "cookie-output" ? "outputSchema" : variant == "cookie-annotations" ? "annotations" : "inputSchema";
+        if (variant != "missing")
+            item[field] = variant == "invalid-shape" ? (object)42 :
+                new Dictionary<string, object>
+                {
+                    ["type"] = "object",
+                    ["properties"] = new Dictionary<string, object>
+                    {
+                        [variant == "secret-key" ? credential : "value"] = new
+                        {
+                            type = "string", @enum = new[] { variant is "secret-value" or "rotated-credential" ||
+                                variant.StartsWith("cookie", StringComparison.Ordinal) ? credential : "public" }
+                        }
+                    }
+                };
+        var raw = JsonSerializer.Serialize(new { result = new { tools = new[] { item } } });
+        _sessionBuilderMock.Setup(builder => builder.BuildAsync(It.IsAny<McpValidatorConfiguration>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((McpValidatorConfiguration configuration, CancellationToken _) => new ValidationSessionContext(configuration, effectiveServer)
+            {
+                ProtocolVersion = "2026-07-28", ModernDiscovery = new() { Payload = new() { IsValid = true } },
+                CapabilitySnapshot = new() { Payload = new() { ToolListingSucceeded = true, ToolListResponse = new() { RawJson = raw } } }
+            });
+        var tool = (await _validatorService.DiscoverServerCapabilitiesAsync(server)).SupportedTools.Single();
+        var metadata = field == "outputSchema" ? tool.OutputSchema : field == "annotations" ? tool.Annotations : tool.InputSchema;
+        metadata.Should().BeNull();
+        tool.MetadataAvailability[field].Should().Be(expected);
+        if (field != "outputSchema") tool.MetadataAvailability["outputSchema"].Should().Be(DiscoveryMetadataDisposition.Missing);
+        var serialized = JsonSerializer.Serialize(tool);
+        serialized.Should().NotContain("canary").And.NotContain("[REDACTED]");
+    }
+
+    [Theory]
+    [InlineData("duplicate")]
+    [InlineData("too-deep")]
+    [InlineData("too-large")]
+    public async Task DiscoverServerCapabilitiesAsync_RejectsAmbiguousOrUnboundedCatalogJson(string invalid)
+    {
+        var raw = invalid switch
+        {
+            "duplicate" => """{"result":{"tools":[{"name":"read","inputSchema":{"type":"object","type":"string"}}]}}""",
+            "too-deep" => new string('[', 65) + "0" + new string(']', 65),
+            _ => new string(' ', Mcp.Benchmark.Core.Constants.ExecutionPolicyDefaults.MaximumResponseBytes) + "{}"
+        };
+        var server = new McpServerConfig { Endpoint = "https://example.test/mcp", Transport = "http", ProtocolVersion = "2026-07-28" };
+        _sessionBuilderMock.Setup(builder => builder.BuildAsync(It.IsAny<McpValidatorConfiguration>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((McpValidatorConfiguration configuration, CancellationToken _) => new ValidationSessionContext(configuration, server)
+            {
+                ProtocolVersion = "2026-07-28", ModernDiscovery = new() { Payload = new() { IsValid = true } },
+                CapabilitySnapshot = new() { Payload = new() { ToolListResponse = new() { RawJson = raw } } }
+            });
+        await FluentActions.Awaiting(() => _validatorService.DiscoverServerCapabilitiesAsync(server))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Discovery response*");
     }
 
     [Fact]
