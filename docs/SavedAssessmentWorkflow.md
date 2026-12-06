@@ -16,6 +16,8 @@ protected current-user-only ACL and verified through both the creation handle an
 a reopened read handle before any private record or target contact. Windows network
 or unsupported storage, mapped-drive aliases (including `SUBST`), reparse/symbolic-link paths, unsafe ACLs and inaccessible
 locations fail closed. Existing journals are never overwritten or replayed.
+Windows path aliases are rejected before full-path normalization can erase them,
+for both private journals and public output locations.
 An opened journal admits exactly one engine run, including failed or cancelled
 runs; it cannot authorize a subsequent or concurrent run within the same process.
 Windows native qualification must pass on a hosted Windows runner; compilation

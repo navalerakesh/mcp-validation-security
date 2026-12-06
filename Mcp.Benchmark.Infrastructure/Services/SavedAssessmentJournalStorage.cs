@@ -17,12 +17,14 @@ public static class SavedAssessmentJournalStorage
     {
         try
         {
+            if (OperatingSystem.IsWindows()) RejectWindowsNormalizationAliases(path);
             path = Path.GetFullPath(path);
             var comparisonPath = OperatingSystem.IsWindows() ? ValidateWindowsStorage(path) : path;
             if (File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget != null)
                 throw new ArgumentException("Recovery journal must be a new file; existing journals are never replayed or overwritten.");
             if (publicOutputDirectory != null)
             {
+                if (OperatingSystem.IsWindows()) RejectWindowsNormalizationAliases(publicOutputDirectory);
                 var output = Path.GetFullPath(publicOutputDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 var comparisonOutput = OperatingSystem.IsWindows() ? ValidateWindowsStorage(output) : output;
                 RejectSymbolicAncestors(new DirectoryInfo(output));
@@ -94,12 +96,9 @@ public static class SavedAssessmentJournalStorage
     [SupportedOSPlatform("windows")]
     private static string ValidateWindowsStorage(string path)
     {
-        // Reject UNC/device namespaces, alternate data streams and Win32 normalization aliases.
+        // Reject UNC/device namespaces and alternate data streams after lexical alias admission.
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\' ||
-            path.AsSpan(2).Contains(':') ||
-            path[3..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Any(part =>
-                part.EndsWith('.') || part.EndsWith(' ') || part.Contains('~') ||
-                IsDeviceName(part.Split('.')[0])))
+            path.AsSpan(2).Contains(':'))
             throw Unavailable();
         var deviceBuffer = new char[32768];
         if (QueryDosDeviceW(path[..2], deviceBuffer, (uint)deviceBuffer.Length) == 0) throw Unavailable();
@@ -117,6 +116,16 @@ public static class SavedAssessmentJournalStorage
             throw Unavailable();
         // Different real drive letters may still name the same volume.
         return device + path[2..];
+    }
+
+    internal static void RejectWindowsNormalizationAliases(string path)
+    {
+        // GetFullPath can erase trailing dots/spaces before storage checks can see them.
+        if (path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Any(part =>
+                part is not ("." or "..") &&
+                (part.EndsWith('.') || part.EndsWith(' ') || part.Contains('~') ||
+                 IsDeviceName(part.Split('.')[0]))))
+            throw Unavailable();
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

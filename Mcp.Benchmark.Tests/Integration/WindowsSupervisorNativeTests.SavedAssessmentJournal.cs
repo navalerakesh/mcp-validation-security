@@ -114,10 +114,16 @@ public sealed partial class WindowsSupervisorNativeTests
             @"\\invalid.example\share\run.jsonl", @"\\?\C:\run.jsonl", @"\\.\C:\run.jsonl",
             Path.Combine(workspace.Private.FullName, "run.jsonl:stream"),
             Path.Combine(workspace.Private.FullName, "run.jsonl."),
+            Path.Combine(workspace.Private.FullName, "run.jsonl "),
+            Path.Combine(workspace.Private.FullName + ".", "run.jsonl"),
             Path.Combine(workspace.Private.FullName, "NUL.jsonl"),
             Path.Combine(workspace.Root, "missing", "run.jsonl")
         })
-            Assert.Throws<ArgumentException>(() => SavedAssessmentJournalStorage.ValidateLocation(path));
+            Assert.True(Record.Exception(() => SavedAssessmentJournalStorage.ValidateLocation(path)) is ArgumentException,
+                $"Expected rejection of journal path alias: {path}");
+        foreach (var output in new[] { "reports.", "reports " })
+            Assert.Throws<ArgumentException>(() => SavedAssessmentJournalStorage.ValidateLocation(
+                Path.Combine(workspace.Private.FullName, "run.jsonl"), Path.Combine(workspace.Root, output)));
     }
 
     [WindowsFact]

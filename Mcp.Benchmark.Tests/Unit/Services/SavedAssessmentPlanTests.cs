@@ -12,6 +12,28 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 public sealed class SavedAssessmentPlanTests
 {
     [Theory]
+    [InlineData(@"C:\private\run.jsonl.")]
+    [InlineData(@"C:\private\run.jsonl ")]
+    [InlineData(@"C:\private.\run.jsonl")]
+    [InlineData("C:/private /run.jsonl")]
+    [InlineData(@"C:\private\NUL.jsonl")]
+    [InlineData(@"C:\PRIVAT~1\run.jsonl")]
+    public void WindowsJournalPathsRejectAliasesBeforeNormalization(string path)
+    {
+        FluentActions.Invoking(() => SavedAssessmentJournalStorage.RejectWindowsNormalizationAliases(path))
+            .Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(@"C:\private\.\run.jsonl")]
+    [InlineData("C:/private/other/../run.jsonl")]
+    public void WindowsJournalPathsPreserveOrdinaryNavigationSegments(string path)
+    {
+        FluentActions.Invoking(() => SavedAssessmentJournalStorage.RejectWindowsNormalizationAliases(path))
+            .Should().NotThrow();
+    }
+
+    [Theory]
     [InlineData("{}", AssessmentBindingFailure.MissingValue)]
     [InlineData("{\"url\":42}", AssessmentBindingFailure.UnexpectedTypeOrSize)]
     [InlineData("{\"url\":\"https://other.test/items/42\"}", AssessmentBindingFailure.UrlNotAdmitted)]
