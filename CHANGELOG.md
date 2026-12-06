@@ -19,6 +19,10 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Restructure saved-plan guards to avoid definite-assignment instrumentation
+  failures, and qualify array/scalar bindings, ownership/budget boundaries and residual outcomes.
+  Response windows inherit a host clock so deadline clipping and the 500 ms
+  shutdown limit can be tested deterministically without timing-dependent passes.
 - Preserve completed saved-workflow call observations independently of blocked
   later cases, and retain metadata/disposition records for nonselected catalog
   tools. Report actual call populations and timing availability separately from

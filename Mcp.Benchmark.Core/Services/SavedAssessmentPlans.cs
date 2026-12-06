@@ -11,7 +11,8 @@ public static class SavedAssessmentPlans
 
     public static IReadOnlyList<CapturedAssessmentCase> Capture(ToolTestingConfig configuration)
     {
-        if (configuration.AssessmentPlan is not { } plan) return [];
+        var plan = configuration.AssessmentPlan;
+        if (plan == null) return [];
         if (plan.Revision != Revision || plan.Cases is not { Count: > 0 and <= 64 } ||
             configuration.CustomScenarios is not { Count: 0 } || configuration.SpecificTools is not { Count: 0 } ||
             string.IsNullOrWhiteSpace(plan.RecoveryJournalPath) || plan.RecoveryJournalPath.Length > 4096)
@@ -47,11 +48,13 @@ public static class SavedAssessmentPlans
             }
             if (item.Operation == AssessmentOperation.Create)
             {
+                var identity = item.OwnedIdentity?.Output;
+                var scopeArguments = item.OwnedIdentity?.ScopeArguments;
                 if (string.IsNullOrWhiteSpace(item.RunOwnerArgument) || item.RunOwnerArgument.Length > 512 ||
                     inputs.TryGetProperty(item.RunOwnerArgument, out _) || item.Bindings.ContainsKey(item.RunOwnerArgument) ||
                     item.OwnedBy != null || item.ExpectedOutcome != AssessmentExpectedOutcome.Success ||
-                    item.OwnedIdentity?.Output is not { } identity || identity.CaseId != item.Id ||
-                    item.IdentityArgument != null || item.OwnedIdentity.ScopeArguments is not { Count: <= 16 } scopeArguments ||
+                    identity == null || identity.CaseId != item.Id ||
+                    item.IdentityArgument != null || scopeArguments is not { Count: <= 16 } ||
                     scopeArguments.Distinct(StringComparer.Ordinal).Count() != scopeArguments.Count ||
                     scopeArguments.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 512 || !inputs.TryGetProperty(name, out _)))
                     throw Invalid();
@@ -63,10 +66,12 @@ public static class SavedAssessmentPlans
             if (item.Operation is AssessmentOperation.Update or AssessmentOperation.Cleanup or AssessmentOperation.VerifyCleanup ||
                 item.OwnedBy != null)
             {
-                if (item.OwnedBy == null || !cases.TryGetValue(item.OwnedBy, out var owner) ||
+                CapturedAssessmentCase? owner = null;
+                AssessmentOutputBinding? identity = null;
+                if (item.OwnedBy == null || !cases.TryGetValue(item.OwnedBy, out owner) ||
                     owner.Operation != AssessmentOperation.Create || owner.OwnedIdentity == null ||
                     item.IdentityArgument == null || item.Bindings.Count != 1 ||
-                    !item.Bindings.TryGetValue(item.IdentityArgument, out var identity) ||
+                    !item.Bindings.TryGetValue(item.IdentityArgument, out identity) ||
                     BindingIdentity(identity) != BindingIdentity(owner.OwnedIdentity.Output) ||
                     owner.OwnedIdentity.ScopeArguments.Any(name =>
                         !inputs.TryGetProperty(name, out var value) || !JsonElement.DeepEquals(value, owner.Arguments.GetProperty(name))))
@@ -84,11 +89,12 @@ public static class SavedAssessmentPlans
                 if (item.Operation != AssessmentOperation.Read || item.OwnedBy == null) throw Invalid();
                 OperatorResultAssertions.Capture(new() { Pointer = item.VerifyRunOwnerPointer, Expected = JsonSerializer.SerializeToElement(0) });
             }
+            var ownedIdentity = item.OwnedIdentity;
             cases.Add(item.Id, new(item.Id, item.ToolName, inputs, item.DependsOn.ToArray(),
                 item.Bindings.ToDictionary(pair => pair.Key, pair => CloneBinding(pair.Value), StringComparer.Ordinal),
                 item.Operation, item.ExpectedOutcome, item.Assertion == null ? null : OperatorResultAssertions.Capture(item.Assertion),
                 item.OwnedBy, item.RunOwnerArgument, item.ResultSource, item.VerifyRunOwnerPointer,
-                item.OwnedIdentity is { } owned ? new() { Output = CloneBinding(owned.Output), ScopeArguments = owned.ScopeArguments.ToList() } : null,
+                ownedIdentity != null ? new() { Output = CloneBinding(ownedIdentity.Output), ScopeArguments = ownedIdentity.ScopeArguments.ToList() } : null,
                 item.IdentityArgument));
         }
         var ordered = cases.Values.ToArray();
@@ -108,12 +114,16 @@ public static class SavedAssessmentPlans
         return ordered;
     }
 
-    private static AssessmentOutputBinding CloneBinding(AssessmentOutputBinding binding) => new()
+    private static AssessmentOutputBinding CloneBinding(AssessmentOutputBinding binding)
     {
-        CaseId = binding.CaseId, Pointer = binding.Pointer, Type = binding.Type,
-        UrlPathInteger = binding.UrlPathInteger is { } extraction ? new()
-        { ExpectedOrigin = extraction.ExpectedOrigin, PathPrefix = extraction.PathPrefix } : null
-    };
+        var extraction = binding.UrlPathInteger;
+        return new()
+        {
+            CaseId = binding.CaseId, Pointer = binding.Pointer, Type = binding.Type,
+            UrlPathInteger = extraction != null ? new()
+            { ExpectedOrigin = extraction.ExpectedOrigin, PathPrefix = extraction.PathPrefix } : null
+        };
+    }
 
     public static ValidationOutcome EffectiveOutcome(AssessmentCaseEvidence evidence) =>
         evidence.OutstandingCleanup && evidence.Outcome == ValidationOutcome.Succeeded ? ValidationOutcome.Inconclusive : evidence.Outcome;
@@ -147,7 +157,8 @@ public static class SavedAssessmentPlans
         }
         if (canRetain != null && !canRetain(selected))
         { selected = default; failure = AssessmentBindingFailure.PrivateValueUnavailable; return false; }
-        if (binding.UrlPathInteger is { } extraction)
+        var extraction = binding.UrlPathInteger;
+        if (extraction != null)
         {
             ValidateExtraction(binding);
             if (selected.ValueKind != JsonValueKind.String || !IsBoundScalar(selected, "string"))
@@ -179,12 +190,14 @@ public static class SavedAssessmentPlans
 
     private static void ValidateExtraction(AssessmentOutputBinding binding)
     {
-        if (binding.UrlPathInteger is not { } extraction) return;
+        var extraction = binding.UrlPathInteger;
+        if (extraction == null) return;
         var origin = extraction.ExpectedOrigin;
         var prefix = extraction.PathPrefix;
+        Uri? uri = null;
         if (binding.Type != "integer" || origin is not { Length: > 0 and <= 512 } ||
             !origin.StartsWith("https://", StringComparison.Ordinal) || origin.Any(character => !char.IsAscii(character) || char.IsWhiteSpace(character)) ||
-            !Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.UserInfo.Length != 0 ||
+            !Uri.TryCreate(origin, UriKind.Absolute, out uri) || uri.UserInfo.Length != 0 ||
             uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.GetLeftPart(UriPartial.Authority) != origin ||
             prefix is not { Length: > 0 and <= 512 } || prefix[0] != '/' || prefix[^1] != '/' ||
             prefix.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('/' or '-' or '_' or '.' or '~')) ||

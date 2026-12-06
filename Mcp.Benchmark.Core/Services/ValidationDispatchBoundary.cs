@@ -12,12 +12,14 @@ public sealed class ValidationDispatchBoundary : IDisposable
     private readonly CancellationToken _token;
     private readonly CancellationToken _explicitCancellation;
     private readonly DateTimeOffset _deadline;
+    private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenRegistration _registration;
     private bool _stopped;
 
-    private ValidationDispatchBoundary(CancellationToken token, DateTimeOffset deadline)
+    private ValidationDispatchBoundary(CancellationToken token, DateTimeOffset deadline, TimeProvider? timeProvider)
     {
         _parent = Current.Value;
+        _timeProvider = _parent?._timeProvider ?? timeProvider ?? TimeProvider.System;
         _token = token;
         _explicitCancellation = _parent?._explicitCancellation ?? token;
         _deadline = _parent != null && _parent._deadline < deadline ? _parent._deadline : deadline;
@@ -25,11 +27,12 @@ public sealed class ValidationDispatchBoundary : IDisposable
         Current.Value = this;
     }
 
-    public static ValidationDispatchBoundary Begin(CancellationToken token, DateTimeOffset? deadline = null) =>
-        new(token, deadline ?? DateTimeOffset.MaxValue);
+    public static ValidationDispatchBoundary Begin(CancellationToken token, DateTimeOffset? deadline = null, TimeProvider? timeProvider = null) =>
+        new(token, deadline ?? DateTimeOffset.MaxValue, timeProvider);
 
     public static ResponseWindow CreateResponseWindow(CancellationToken operationToken) =>
-        new(operationToken, Current.Value?._explicitCancellation ?? operationToken, Current.Value?._deadline ?? DateTimeOffset.MaxValue);
+        new(operationToken, Current.Value?._explicitCancellation ?? operationToken, Current.Value?._deadline ?? DateTimeOffset.MaxValue,
+            Current.Value?._timeProvider ?? TimeProvider.System);
     public static IDisposable ObserveDispatch(Action observer)
     {
         var previous = Observer.Value;
@@ -75,18 +78,19 @@ public sealed class ValidationDispatchBoundary : IDisposable
 
     public sealed class ResponseWindow : IDisposable
     {
-        private readonly CancellationTokenSource _source = new();
+        private readonly CancellationTokenSource _source;
         private readonly CancellationTokenRegistration _registration;
         public CancellationToken Token => _source.Token;
 
-        internal ResponseWindow(CancellationToken operation, CancellationToken explicitCancellation, DateTimeOffset deadline)
+        internal ResponseWindow(CancellationToken operation, CancellationToken explicitCancellation, DateTimeOffset deadline, TimeProvider timeProvider)
         {
-            var remaining = deadline - DateTimeOffset.UtcNow;
+            _source = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider);
+            var remaining = deadline - timeProvider.GetUtcNow();
             if (remaining <= TimeSpan.Zero) _source.Cancel();
             else if (remaining < TimeSpan.FromDays(1)) _source.CancelAfter(remaining);
             _registration = operation.Register(() =>
             {
-                var grace = deadline - DateTimeOffset.UtcNow;
+                var grace = deadline - timeProvider.GetUtcNow();
                 if (!explicitCancellation.IsCancellationRequested || grace <= TimeSpan.Zero) _source.Cancel();
                 else _source.CancelAfter(grace < TimeSpan.FromMilliseconds(ShutdownResponseGraceMilliseconds)
                     ? grace : TimeSpan.FromMilliseconds(ShutdownResponseGraceMilliseconds));

@@ -14,6 +14,7 @@ using System.Net;
 using System.Text;
 using Moq.Protected;
 using Mcp.Benchmark.Infrastructure.Http;
+using Mcp.Benchmark.Tests.Fixtures;
 
 namespace Mcp.Benchmark.Tests.Integration;
 
@@ -150,6 +151,32 @@ public class PerformanceValidatorIntegrationTests
         measured.LoadTesting.TimingSampleCount.Should().Be(0);
         measured.Throughput.MeetsPerformanceTargets.Should().BeFalse();
         measured.ReadWorkload!.Termination.Should().Be("latency-samples-incomplete");
+    }
+
+    [Fact]
+    public async Task ReadWorkloadPartialFailureCannotBeDowngradedByCatalogCalibration()
+    {
+        var (performance, tools) = ReadWorkloadConfiguration();
+        performance.CustomScenarios[0].RequestCount = 10;
+        performance.CustomScenarios[0].WarmupRequests = 0;
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object _, AuthenticationConfig _, CancellationToken _) =>
+                method == ValidationConstants.Methods.ToolsList
+                    ? new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog }
+                    : ReadReply(wrong: Interlocked.Increment(ref calls) == 1));
+        var server = new McpServerConfig
+        {
+            Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25", Profile = McpServerProfile.Public
+        };
+        var measured = await _validator.PerformReadWorkloadAsync(server, performance, tools);
+        measured.LoadTesting.SuccessfulRequests.Should().Be(9);
+        measured.LoadTesting.FailedRequests.Should().Be(1);
+        ValidationCalibration.ApplyPerformanceOutcomeCalibration(server, measured);
+        measured.Status.Should().Be(TestStatus.Failed);
+        measured.CalibrationOverrides.Should().BeEmpty();
+        ValidationCalibration.GetOperationalReadinessScore(server, measured).Should().Be(measured.Score);
     }
 
     [Fact]
@@ -687,50 +714,6 @@ public class PerformanceValidatorIntegrationTests
         result.LoadTesting.ObservationDurationMs.Should().Be(1000);
         result.Score.Should().Be(0);
         calls.Should().Be(3);
-    }
-
-    private sealed class LoadClock : TimeProvider
-    {
-        private long _ticks;
-        private readonly List<LoadTimer> _timers = [];
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new LoadTimer(this, callback, state);
-            lock (_timers)
-            {
-                _timers.Add(timer);
-                timer.Change(dueTime, period);
-            }
-            return timer;
-        }
-        public void Advance(TimeSpan duration, bool fireTimers = true)
-        {
-            LoadTimer[] due;
-            lock (_timers)
-            {
-                Interlocked.Add(ref _ticks, duration.Ticks);
-                if (!fireTimers) return;
-                due = _timers.Where(timer => timer.Due <= _ticks).ToArray();
-                foreach (var timer in due) timer.Due = long.MaxValue;
-            }
-            foreach (var timer in due) timer.Fire();
-        }
-        private sealed class LoadTimer(LoadClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            public long Due { get; set; } = long.MaxValue;
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                period.Should().Be(Timeout.InfiniteTimeSpan);
-                lock (clock._timers)
-                    Due = dueTime == Timeout.InfiniteTimeSpan ? long.MaxValue : clock.GetTimestamp() + dueTime.Ticks;
-                return true;
-            }
-            public void Fire() => callback(state);
-            public void Dispose() { lock (clock._timers) clock._timers.Remove(this); }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
     }
 
     [Theory]

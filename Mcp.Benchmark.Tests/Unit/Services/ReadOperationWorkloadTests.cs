@@ -97,6 +97,55 @@ public sealed class ReadOperationWorkloadTests
         else Assert.IsType<NotSupportedException>(exception);
     }
 
+    [Theory]
+    [InlineData("missing-samples")]
+    [InlineData("missing-duration")]
+    [InlineData("invalid-latency")]
+    [InlineData("over-budget")]
+    [InlineData("warmup-incomplete")]
+    [InlineData("warmup-failed")]
+    [InlineData("failed-read")]
+    [InlineData("wrong-result")]
+    [InlineData("unconfirmed")]
+    [InlineData("unstarted")]
+    [InlineData("not-captured")]
+    [InlineData("not-completed")]
+    public void ARecordedSuccessCannotOverrideContradictoryWorkloadEvidence(string contradiction)
+    {
+        var performance = new PerformanceTestResult
+        {
+            Status = TestStatus.Passed, MeasurementDisposition = PerformanceMeasurementDisposition.Captured,
+            LoadTesting = new()
+            {
+                TotalRequests = 3, SuccessfulRequests = 3, TimingSampleCount = 3,
+                ObservationDurationMs = 100, AverageResponseTimeMs = 10
+            },
+            ReadWorkload = new()
+            {
+                Name = "read", ToolName = "read_record", RequestedMeasurements = 3, RequestedWarmups = 1,
+                ResponseTimeThresholdMs = 50, Termination = "count-completed",
+                Warmup = new() { TotalRequests = 1, SuccessfulRequests = 1 }
+            }
+        };
+        ReadOperationWorkloads.EffectiveOutcome(performance).Should().Be(ValidationOutcome.Succeeded);
+        switch (contradiction)
+        {
+            case "missing-samples": performance.LoadTesting.TimingSampleCount = null; break;
+            case "missing-duration": performance.LoadTesting.ObservationDurationMs = null; break;
+            case "invalid-latency": performance.LoadTesting.AverageResponseTimeMs = double.NaN; break;
+            case "over-budget": performance.LoadTesting.AverageResponseTimeMs = 51; break;
+            case "warmup-incomplete": performance.ReadWorkload.Warmup.SuccessfulRequests = 0; break;
+            case "warmup-failed": performance.ReadWorkload.Warmup.FailedRequests = 1; break;
+            case "failed-read": performance.LoadTesting.FailedRequests = 1; break;
+            case "wrong-result": performance.ReadWorkload.AssertionFailures = 1; break;
+            case "unconfirmed": performance.ReadWorkload.UnconfirmedMeasurements = 1; break;
+            case "unstarted": performance.ReadWorkload.UnstartedMeasurements = 1; break;
+            case "not-captured": performance.MeasurementDisposition = PerformanceMeasurementDisposition.Unavailable; break;
+            case "not-completed": performance.ReadWorkload.Termination = "measurement-interrupted"; break;
+        }
+        ReadOperationWorkloads.EffectiveOutcome(performance).Should().Be(ValidationOutcome.Inconclusive);
+    }
+
     private static (PerformanceTestingConfig, ToolTestingConfig) Configuration() => (new()
     {
         LoadTestDurationSeconds = 10,

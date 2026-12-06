@@ -6,11 +6,258 @@ using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
 using Mcp.Benchmark.Core.Services;
 using Mcp.Benchmark.Infrastructure.Services;
+using Mcp.Benchmark.Tests.Fixtures;
 
 namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class SavedAssessmentPlanTests
 {
+    [Theory]
+    [InlineData("revision")]
+    [InlineData("legacy-selection")]
+    [InlineData("legacy-scenarios")]
+    [InlineData("empty-journal")]
+    [InlineData("oversized-journal")]
+    [InlineData("duplicate-id")]
+    [InlineData("invalid-operation")]
+    [InlineData("invalid-outcome")]
+    [InlineData("invalid-result-source")]
+    [InlineData("missing-identity")]
+    [InlineData("foreign-identity")]
+    [InlineData("owner-literal-collision")]
+    [InlineData("create-expected-error")]
+    [InlineData("missing-scope-argument")]
+    [InlineData("duplicate-scope-argument")]
+    [InlineData("missing-cleanup")]
+    [InlineData("missing-verification")]
+    [InlineData("missing-ownership-read")]
+    [InlineData("foreign-owner")]
+    [InlineData("unbound-owner-input")]
+    public void WritePlansRejectContradictoryAuthorityAndMissingRecoveryPrerequisites(string invalid)
+    {
+        var configuration = OwnedConfiguration();
+        var plan = configuration.AssessmentPlan!;
+        var create = plan.Cases[0];
+        switch (invalid)
+        {
+            case "revision": plan.Revision = "unsupported"; break;
+            case "legacy-selection": configuration.SpecificTools.Add("write"); break;
+            case "legacy-scenarios": configuration.CustomScenarios.Add(new() { ToolName = "write", Parameters = new() }); break;
+            case "empty-journal": plan.RecoveryJournalPath = ""; break;
+            case "oversized-journal": plan.RecoveryJournalPath = new string('x', 4097); break;
+            case "duplicate-id": plan.Cases[1].Id = "CREATE"; break;
+            case "invalid-operation": create.Operation = (AssessmentOperation)999; break;
+            case "invalid-outcome": create.ExpectedOutcome = (AssessmentExpectedOutcome)999; break;
+            case "invalid-result-source": create.ResultSource = "implicit-auto-detection"; break;
+            case "missing-identity": create.OwnedIdentity = null; break;
+            case "foreign-identity": create.OwnedIdentity!.Output.CaseId = "another"; break;
+            case "owner-literal-collision": create.Arguments!["owner"] = "fixed-marker"; break;
+            case "create-expected-error": create.ExpectedOutcome = AssessmentExpectedOutcome.ApplicationError; break;
+            case "missing-scope-argument": create.OwnedIdentity!.ScopeArguments.Add("missing"); break;
+            case "duplicate-scope-argument":
+                foreach (var item in plan.Cases) item.Arguments!["repo"] = "owned";
+                create.OwnedIdentity!.ScopeArguments = ["repo", "repo"];
+                break;
+            case "missing-cleanup": plan.Cases.RemoveAt(2); break;
+            case "missing-verification": plan.Cases.RemoveAt(3); break;
+            case "missing-ownership-read": plan.Cases[1].VerifyRunOwnerPointer = null; break;
+            case "foreign-owner": plan.Cases[2].OwnedBy = "verify-owner"; break;
+            case "unbound-owner-input": plan.Cases[2].IdentityArgument = "different"; break;
+        }
+        FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration))
+            .Should().Throw<ArgumentException>().Which.Message.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Theory]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    public void ReadPlanCasePopulationHasAnInclusiveBound(int count, bool admitted)
+    {
+        var configuration = ReadConfiguration(Enumerable.Range(0, count).Select(index => "read-" + index).ToArray());
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().HaveCount(count);
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    public void CaseIdentityLengthIsBoundedWithoutRejectingItsBoundary(int length, bool admitted)
+    {
+        var configuration = ReadConfiguration(new string('a', length));
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().ContainSingle();
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+        configuration.AssessmentPlan!.Cases[0].Id = "valid/invalid";
+        FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(16, true)]
+    [InlineData(17, false)]
+    public void DependencyPopulationIsBoundedBeforeExecution(int count, bool admitted)
+    {
+        var configuration = ReadConfiguration(Enumerable.Range(0, count + 1).Select(index => "read-" + index).ToArray());
+        configuration.AssessmentPlan!.Cases[^1].DependsOn = configuration.AssessmentPlan.Cases.Take(count).Select(item => item.Id).ToList();
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().HaveCount(count + 1);
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    public void BindingBudgetAppliesAcrossCasesNotJustWithinOneCase(int consumers, bool admitted)
+    {
+        var configuration = ReadConfiguration(Enumerable.Range(0, consumers + 1).Select(index => "read-" + index).ToArray());
+        foreach (var item in configuration.AssessmentPlan!.Cases.Skip(1))
+        {
+            item.DependsOn = ["read-0"];
+            item.Bindings = Enumerable.Range(0, 16).ToDictionary(index => "arg-" + index,
+                _ => new AssessmentOutputBinding { CaseId = "read-0", Pointer = "/id", Type = "integer" });
+        }
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().HaveCount(consumers + 1);
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(16, true)]
+    [InlineData(17, false)]
+    public void LiteralArgumentsRespectBothPerCaseAndAggregateByteBudgets(int count, bool admitted)
+    {
+        var configuration = ReadConfiguration(Enumerable.Range(0, count).Select(index => "read-" + index).ToArray());
+        foreach (var item in configuration.AssessmentPlan!.Cases)
+            item.Arguments!["a"] = new string('x', 65528);
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().HaveCount(count);
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    private static ToolTestingConfig ReadConfiguration(params string[] ids) => new()
+    {
+        AssessmentPlan = new()
+        {
+            RecoveryJournalPath = "private.jsonl",
+            Cases = ids.Select(id => new SavedAssessmentCase { Id = id, ToolName = "read", Operation = AssessmentOperation.Read }).ToList()
+        }
+    };
+
+    [Theory]
+    [InlineData("owner-argument", 512, true)]
+    [InlineData("owner-argument", 513, false)]
+    [InlineData("scope-arguments", 16, true)]
+    [InlineData("scope-arguments", 17, false)]
+    [InlineData("case-bindings", 16, true)]
+    [InlineData("case-bindings", 17, false)]
+    public void WriteAuthorityAndBindingBoundariesAreInclusive(string boundary, int count, bool admitted)
+    {
+        var configuration = boundary == "case-bindings" ? ReadConfiguration("source", "consumer") : OwnedConfiguration();
+        var cases = configuration.AssessmentPlan!.Cases;
+        switch (boundary)
+        {
+            case "owner-argument": cases[0].RunOwnerArgument = new string('a', count); break;
+            case "scope-arguments":
+                var names = Enumerable.Range(0, count).Select(index => "scope-" + index).ToList();
+                foreach (var item in cases)
+                    foreach (var name in names) item.Arguments![name] = "owned";
+                cases[0].OwnedIdentity!.ScopeArguments = names;
+                break;
+            case "case-bindings":
+                cases[1].DependsOn = ["source"];
+                cases[1].Bindings = Enumerable.Range(0, count).ToDictionary(index => "argument-" + index,
+                    _ => new AssessmentOutputBinding { CaseId = "source", Pointer = "/id", Type = "integer" });
+                break;
+        }
+        if (admitted) SavedAssessmentPlans.Capture(configuration).Should().HaveCount(cases.Count);
+        else FluentActions.Invoking(() => SavedAssessmentPlans.Capture(configuration)).Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(ValidationOutcome.Succeeded, false, ValidationOutcome.Succeeded)]
+    [InlineData(ValidationOutcome.Succeeded, true, ValidationOutcome.Inconclusive)]
+    [InlineData(ValidationOutcome.Failed, true, ValidationOutcome.Failed)]
+    [InlineData(ValidationOutcome.Cancelled, true, ValidationOutcome.Cancelled)]
+    [InlineData(ValidationOutcome.AuthRequired, false, ValidationOutcome.AuthRequired)]
+    public void ResidualFinalizationPreservesObservedFailuresAndOnlyWithholdsUnverifiedSuccess(
+        ValidationOutcome observed, bool outstanding, ValidationOutcome expected)
+    {
+        var evidence = new AssessmentCaseEvidence { Outcome = observed, OutstandingCleanup = outstanding, Summary = "Recorded outcome." };
+        SavedAssessmentPlans.EffectiveOutcome(evidence).Should().Be(expected);
+        SavedAssessmentPlans.FinalizeResiduals([evidence]);
+        evidence.Outcome.Should().Be(expected);
+        if (observed != expected) evidence.Summary.Should().Contain("outstanding cleanup prevents");
+        else evidence.Summary.Should().Be("Recorded outcome.");
+        var summary = evidence.Summary;
+        SavedAssessmentPlans.FinalizeResiduals([evidence]);
+        evidence.Summary.Should().Be(summary);
+    }
+
+    [Theory]
+    [InlineData("0", true)]
+    [InlineData("1", true)]
+    [InlineData("9", true)]
+    [InlineData("", false)]
+    [InlineData("01", false)]
+    [InlineData("+1", false)]
+    [InlineData("-1", false)]
+    [InlineData("1 ", false)]
+    [InlineData("0a", false)]
+    [InlineData("10", false)]
+    [InlineData("2147483648", false)]
+    [InlineData("1/child", false)]
+    public void ArrayBindingsRequireCanonicalInRangeIndices(string index, bool admitted)
+    {
+        using var document = JsonDocument.Parse("""{"values":[0,1,2,3,4,5,6,7,8,9]}""");
+        var accepted = SavedAssessmentPlans.TrySelect(document.RootElement,
+            new() { Pointer = "/values/" + index, Type = "integer" }, out var selected, out var failure);
+        accepted.Should().Be(admitted);
+        if (admitted) { selected.GetRawText().Should().Be(index); failure.Should().BeNull(); }
+        else failure.Should().Be(AssessmentBindingFailure.MissingValue);
+    }
+
+    [Theory]
+    [InlineData("""{"id":42}""")]
+    [InlineData("42")]
+    [InlineData("null")]
+    public void MissingObjectPropertiesCannotBeReinterpretedAsArrayOffsets(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        SavedAssessmentPlans.TrySelect(document.RootElement, new() { Pointer = "/0", Type = "integer" },
+            out _, out var failure).Should().BeFalse();
+        failure.Should().Be(AssessmentBindingFailure.MissingValue);
+    }
+
+    [Theory]
+    [InlineData(4094, 'a', true)]
+    [InlineData(4095, 'a', false)]
+    [InlineData(2047, '\u00e9', true)]
+    [InlineData(2048, '\u00e9', false)]
+    public void BoundStringsHonorTheEncodedByteLimitIncludingQuotes(int characters, char character, bool admitted)
+    {
+        using var document = JsonDocument.Parse("\"" + new string(character, characters) + "\"");
+        SavedAssessmentPlans.IsBoundScalar(document.RootElement, "string").Should().Be(admitted);
+        SavedAssessmentPlans.IsBoundScalar(default, "string").Should().BeFalse();
+    }
+
+    [Fact]
+    public void DerivedIdentityMustPassTheRetentionGuardAgain()
+    {
+        using var document = JsonDocument.Parse("""{"url":"https://example.test/items/1"}""");
+        var binding = new AssessmentOutputBinding
+        {
+            Pointer = "/url", Type = "integer", UrlPathInteger = new() { ExpectedOrigin = "https://example.test", PathPrefix = "/items/" }
+        };
+        var inspected = new List<JsonValueKind>();
+        SavedAssessmentPlans.TrySelect(document.RootElement, binding, out var selected, out var failure, value =>
+        {
+            inspected.Add(value.ValueKind);
+            return value.ValueKind == JsonValueKind.String;
+        }).Should().BeFalse();
+        inspected.Should().Equal(JsonValueKind.String, JsonValueKind.Number);
+        selected.ValueKind.Should().Be(JsonValueKind.Undefined);
+        failure.Should().Be(AssessmentBindingFailure.PrivateValueUnavailable);
+        binding.UrlPathInteger.ExpectedOrigin = "http://example.test";
+        FluentActions.Invoking(() => SavedAssessmentPlans.TrySelect(document.RootElement, binding, out _))
+            .Should().Throw<ArgumentException>().WithMessage("*HTTPS origin*");
+    }
+
     [Theory]
     [InlineData(@"C:\private\run.jsonl.")]
     [InlineData(@"C:\private\run.jsonl ")]
@@ -282,8 +529,9 @@ public sealed class SavedAssessmentPlanTests
     };
 
     [Theory]
-    [InlineData("https://example.test/approved/items/17", true)]
-    [InlineData("https://example.test/approved/items/9223372036854775807", true)]
+    [InlineData("https://example.test/approved/items/17", true, 17L)]
+    [InlineData("https://example.test/approved/items/1", true, 1L)]
+    [InlineData("https://example.test/approved/items/9223372036854775807", true, long.MaxValue)]
     [InlineData("https://other.test/approved/items/17", false)]
     [InlineData("https://example.test/other/items/17", false)]
     [InlineData("https://example.test/approved/items/%31%37", false)]
@@ -296,7 +544,7 @@ public sealed class SavedAssessmentPlanTests
     [InlineData("https://user@example.test/approved/items/17", false)]
     [InlineData("https://example.test/approved/items/../17", false)]
     [InlineData("https://example.test/approved/items/17/", false)]
-    public void UrlExtractionUsesOnlyAnExplicitGuardedCanonicalInteger(string url, bool accepted)
+    public void UrlExtractionUsesOnlyAnExplicitGuardedCanonicalInteger(string url, bool accepted, long expected = 0)
     {
         var binding = new AssessmentOutputBinding
         {
@@ -308,7 +556,7 @@ public sealed class SavedAssessmentPlanTests
         if (accepted)
         {
             selected.ValueKind.Should().Be(JsonValueKind.Number);
-            selected.GetInt64().Should().Be(url.EndsWith("/17", StringComparison.Ordinal) ? 17 : long.MaxValue);
+            selected.GetInt64().Should().Be(expected);
         }
         var originalIdentity = SavedAssessmentPlans.BindingIdentity(binding);
         binding.UrlPathInteger.PathPrefix = "/other/items/";
@@ -386,6 +634,14 @@ public sealed class SavedAssessmentPlanTests
     [InlineData("42.5", "integer", false)]
     [InlineData("null", "string", false)]
     [InlineData("{}", "string", false)]
+    [InlineData("\"\"", "string", false)]
+    [InlineData("42", "integer", true)]
+    [InlineData("42.5", "number", true)]
+    [InlineData("1e400", "number", false)]
+    [InlineData("true", "boolean", true)]
+    [InlineData("false", "boolean", true)]
+    [InlineData("\"true\"", "boolean", false)]
+    [InlineData("42", "unknown", false)]
     public void OutputBindingsRequireBoundedTypedScalars(string value, string type, bool accepted) =>
         SavedAssessmentPlans.TrySelect(JsonSerializer.Deserialize<JsonElement>("{\"id\":" + value + "}"),
             new() { Pointer = "/id", Type = type }, out _).Should().Be(accepted);
@@ -408,13 +664,127 @@ public sealed class SavedAssessmentPlanTests
     [Fact]
     public async Task InFlightResponseMayCompleteAfterCancellationButCannotExtendDeadline()
     {
+        var clock = new LoadClock();
         using var caller = new CancellationTokenSource();
-        using var boundary = ValidationDispatchBoundary.Begin(caller.Token, DateTimeOffset.UtcNow.AddMilliseconds(100));
+        using var boundary = ValidationDispatchBoundary.Begin(caller.Token, clock.GetUtcNow().AddMilliseconds(100), clock);
         using var window = ValidationDispatchBoundary.CreateResponseWindow(caller.Token);
         caller.Cancel();
         window.Token.IsCancellationRequested.Should().BeFalse();
-        await FluentActions.Awaiting(() => Task.Delay(TimeSpan.FromSeconds(2), window.Token))
+        clock.Advance(TimeSpan.FromMilliseconds(99));
+        window.Token.IsCancellationRequested.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await FluentActions.Awaiting(() => Task.Delay(Timeout.InfiniteTimeSpan, window.Token))
             .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData(1000, 2000)]
+    [InlineData(2000, 1000)]
+    public void NestedResponseWindowsUseTheEarlierDeadline(int parentMilliseconds, int childMilliseconds)
+    {
+        var clock = new LoadClock();
+        using var caller = new CancellationTokenSource();
+        using var parent = ValidationDispatchBoundary.Begin(caller.Token, clock.GetUtcNow().AddMilliseconds(parentMilliseconds), clock);
+        using var child = ValidationDispatchBoundary.Begin(CancellationToken.None, clock.GetUtcNow().AddMilliseconds(childMilliseconds));
+        using var window = ValidationDispatchBoundary.CreateResponseWindow(caller.Token);
+        clock.Advance(TimeSpan.FromMilliseconds(700));
+        caller.Cancel();
+        clock.Advance(TimeSpan.FromMilliseconds(299));
+        window.Token.IsCancellationRequested.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        window.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResponseGraceIsAtMostFiveHundredMillisecondsWithoutAnEarlierDeadline()
+    {
+        var clock = new LoadClock();
+        using var caller = new CancellationTokenSource();
+        using var boundary = ValidationDispatchBoundary.Begin(caller.Token, timeProvider: clock);
+        using var window = ValidationDispatchBoundary.CreateResponseWindow(caller.Token);
+        clock.Advance(TimeSpan.FromHours(2));
+        window.Token.IsCancellationRequested.Should().BeFalse();
+        caller.Cancel();
+        clock.Advance(TimeSpan.FromMilliseconds(499));
+        window.Token.IsCancellationRequested.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        window.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResponseDeadlineExpiresEvenWithoutCallerOrOperationCancellation()
+    {
+        var clock = new LoadClock();
+        using var boundary = ValidationDispatchBoundary.Begin(CancellationToken.None, clock.GetUtcNow().AddSeconds(1), clock);
+        using var window = ValidationDispatchBoundary.CreateResponseWindow(CancellationToken.None);
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        window.Token.IsCancellationRequested.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        window.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public void LocalTimeoutIsNotUserCancellationAndExpiredWindowsNeverGrantGrace()
+    {
+        var clock = new LoadClock();
+        using var caller = new CancellationTokenSource();
+        using var operation = new CancellationTokenSource();
+        using var parent = ValidationDispatchBoundary.Begin(caller.Token, timeProvider: clock);
+        using (ValidationDispatchBoundary.Begin(operation.Token))
+        using (var window = ValidationDispatchBoundary.CreateResponseWindow(operation.Token))
+        {
+            operation.Cancel();
+            window.Token.IsCancellationRequested.Should().BeTrue();
+        }
+        using var expired = ValidationDispatchBoundary.Begin(caller.Token, clock.GetUtcNow().AddSeconds(-1));
+        using var expiredWindow = ValidationDispatchBoundary.CreateResponseWindow(caller.Token);
+        expiredWindow.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PersistenceStopRevokesBothChildAndParentWithoutCallerCancellation()
+    {
+        using var parent = ValidationDispatchBoundary.Begin(CancellationToken.None);
+        using (ValidationDispatchBoundary.Begin(CancellationToken.None))
+        {
+            ValidationDispatchBoundary.Stop();
+            await FluentActions.Awaiting(() => ValidationDispatchBoundary.Dispatch(() => Task.FromResult(1)))
+                .Should().ThrowAsync<OperationCanceledException>();
+        }
+        await FluentActions.Awaiting(() => ValidationDispatchBoundary.Dispatch(() => Task.CompletedTask))
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task DisposedBoundaryCannotBeUsedByCapturedBackgroundWork()
+    {
+        using var parent = ValidationDispatchBoundary.Begin(CancellationToken.None);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task captured;
+        using (ValidationDispatchBoundary.Begin(CancellationToken.None))
+            captured = Task.Run(async () =>
+            {
+                await released.Task;
+                await ValidationDispatchBoundary.Dispatch(() => Task.CompletedTask);
+            });
+        released.SetResult();
+        await FluentActions.Awaiting(() => captured).Should().ThrowAsync<OperationCanceledException>();
+        await ValidationDispatchBoundary.Dispatch(() => Task.CompletedTask);
+    }
+
+    [Fact]
+    public void ResponseWindowDisposalReleasesTimerAndCancellationCallbacks()
+    {
+        var clock = new LoadClock();
+        using var caller = new CancellationTokenSource();
+        using var boundary = ValidationDispatchBoundary.Begin(caller.Token, clock.GetUtcNow().AddSeconds(1), clock);
+        var window = ValidationDispatchBoundary.CreateResponseWindow(caller.Token);
+        var callbacks = 0;
+        using var registration = window.Token.Register(() => callbacks++);
+        window.Dispose();
+        FluentActions.Invoking(caller.Cancel).Should().NotThrow();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        callbacks.Should().Be(0);
     }
 
     [Fact]

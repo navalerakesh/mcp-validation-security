@@ -17,7 +17,8 @@ public static class ReadOperationWorkloads
 
     public static ValidationOutcome EffectiveOutcome(PerformanceTestResult performance)
     {
-        if (performance.ReadWorkload is not { } workload) return ValidationOutcome.Inconclusive;
+        var workload = performance.ReadWorkload;
+        if (workload == null) return ValidationOutcome.Inconclusive;
         if (performance.Status == TestStatus.Failed)
         {
             var observed = performance.LoadTesting;
@@ -38,8 +39,11 @@ public static class ReadOperationWorkloads
                 TestStatus.AuthRequired => ValidationOutcome.AuthRequired,
                 _ => ValidationOutcome.Inconclusive
             };
-        if (performance.LoadTesting is not { } measured || workload.Warmup is not { } warmup)
+        var measured = performance.LoadTesting;
+        var warmup = workload.Warmup;
+        if (measured == null || warmup == null)
             return ValidationOutcome.Inconclusive;
+        var duration = measured.ObservationDurationMs;
         return performance.MeasurementDisposition == PerformanceMeasurementDisposition.Captured &&
             workload.Termination == "count-completed" && workload.RequestedMeasurements > 0 &&
             workload.RequestedWarmups >= 0 && workload.ResponseTimeThresholdMs > 0 &&
@@ -48,7 +52,7 @@ public static class ReadOperationWorkloads
             warmup.TotalRequests == workload.RequestedWarmups && warmup.SuccessfulRequests == workload.RequestedWarmups &&
             warmup.FailedRequests == 0 && workload.UnconfirmedMeasurements == 0 && workload.UnstartedMeasurements == 0 &&
             workload.AssertionFailures == 0 && workload.WarmupAssertionFailures == 0 &&
-            measured.ObservationDurationMs is { } duration && double.IsFinite(duration) && duration > 0 &&
+            duration.HasValue && double.IsFinite(duration.Value) && duration.Value > 0 &&
             double.IsFinite(measured.AverageResponseTimeMs) && measured.AverageResponseTimeMs >= 0 &&
             measured.AverageResponseTimeMs <= workload.ResponseTimeThresholdMs
                 ? ValidationOutcome.Succeeded : ValidationOutcome.Inconclusive;
@@ -56,8 +60,10 @@ public static class ReadOperationWorkloads
     public static IReadOnlyList<string> GetConfigurationErrors(PerformanceTestingConfig configuration)
     {
         if (configuration.CustomScenarios is { Count: 0 }) return [];
-        if (configuration.CustomScenarios is not { Count: 1 } scenarios || scenarios[0] is not { } scenario)
+        var scenarios = configuration.CustomScenarios;
+        if (scenarios is not { Count: 1 } || scenarios[0] == null)
             return ["PerformanceTesting.CustomScenarios supports exactly one explicitly selected read workload, or an empty list for catalog measurements."];
+        var scenario = scenarios[0];
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(scenario.Name) || scenario.Name.Length > MaximumNameCharacters || scenario.Name.Any(char.IsControl) ||
             string.IsNullOrWhiteSpace(scenario.Target) || scenario.Target.Length > ToolScenarioInputs.MaximumToolNameCharacters)
@@ -85,7 +91,8 @@ public static class ReadOperationWorkloads
             throw new ArgumentException("A read workload references literal custom tool inputs, not saved-plan bindings.");
         var scenario = configuration.CustomScenarios[0];
         var inputs = ToolScenarioInputs.CaptureScenarios(tools);
-        if (!inputs.TryGetValue(scenario.Target, out var input))
+        CapturedToolScenario? input = null;
+        if (!inputs.TryGetValue(scenario.Target, out input))
             throw new ArgumentException("The read workload target must name an explicitly configured ToolTesting.CustomScenarios entry.");
         if (input.ResultAssertion == null)
             throw new ArgumentException("The read workload requires an explicit scalar result assertion on its referenced tool scenario; functional admission must establish a read-only operation before any workload calls.");

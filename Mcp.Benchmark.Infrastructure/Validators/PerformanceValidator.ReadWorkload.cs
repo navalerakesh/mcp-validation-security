@@ -48,7 +48,7 @@ public partial class PerformanceValidator
             using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(workload.DeadlineSeconds), _timeProvider);
             using var requests = CancellationTokenSource.CreateLinkedTokenSource(ct, duration.Token);
             using var callerBoundary = ValidationDispatchBoundary.Begin(cancellationToken,
-                _timeProvider.GetUtcNow().AddSeconds(workload.DeadlineSeconds));
+                _timeProvider.GetUtcNow().AddSeconds(workload.DeadlineSeconds), _timeProvider);
             using var boundary = ValidationDispatchBoundary.Begin(requests.Token);
             var token = requests.Token;
             try
