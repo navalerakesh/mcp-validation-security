@@ -20,7 +20,7 @@ public static class OperatorResultAssertions
 
     public static bool IsAssertionClaim(AssuranceClaim claim) =>
         claim.Authority == AssuranceAuthority.ProviderPolicy && claim.Dimension == AssuranceDimension.Operations &&
-        claim.Metadata.GetValueOrDefault("layerId") == LayerId;
+        claim.Metadata.GetValueOrDefault("layerId") is LayerId or SavedAssessmentPlans.LayerId;
 
     public static string? Remediation(ValidationOutcome outcome) => outcome switch
     {

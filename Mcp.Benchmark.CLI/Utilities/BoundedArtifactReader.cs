@@ -113,6 +113,39 @@ internal static class BoundedArtifactReader
                     };
                 }
 
+                if (context.TypeInfo.Type == typeof(SavedAssessmentPlan))
+                {
+                    properties[nameof(SavedAssessmentPlan.Revision)]!["const"] = Mcp.Benchmark.Core.Services.SavedAssessmentPlans.Revision;
+                    properties[nameof(SavedAssessmentPlan.Cases)]!["minItems"] = 1;
+                    properties[nameof(SavedAssessmentPlan.Cases)]!["maxItems"] = 64;
+                    properties[nameof(SavedAssessmentPlan.RecoveryJournalPath)]!["minLength"] = 1;
+                    properties[nameof(SavedAssessmentPlan.RecoveryJournalPath)]!["maxLength"] = 4096;
+                }
+                if (context.TypeInfo.Type == typeof(SavedAssessmentCase))
+                {
+                    properties[nameof(SavedAssessmentCase.Id)]!["pattern"] = "^[A-Za-z0-9_-]{1,64}$";
+                    properties[nameof(SavedAssessmentCase.DependsOn)]!["maxItems"] = 16;
+                    properties[nameof(SavedAssessmentCase.Bindings)]!["maxProperties"] = 16;
+                    properties[nameof(SavedAssessmentCase.ResultSource)]!["enum"] = new JsonArray("result", "text-content-json");
+                }
+                if (context.TypeInfo.Type == typeof(AssessmentOutputBinding))
+                    properties[nameof(AssessmentOutputBinding.Type)]!["enum"] = new JsonArray("string", "integer", "number", "boolean");
+                if (context.TypeInfo.Type == typeof(AssessmentOwnedIdentity))
+                {
+                    properties[nameof(AssessmentOwnedIdentity.ScopeArguments)]!["maxItems"] = 16;
+                    properties[nameof(AssessmentOwnedIdentity.ScopeArguments)]!["description"] =
+                        "Operator-declared literal routing/scope argument names. Every owned read, update and cleanup must preserve their create-case values and bind the same declared output identity.";
+                }
+                if (context.TypeInfo.Type == typeof(AssessmentUrlPathIntegerExtraction))
+                {
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.ExpectedOrigin)]!["maxLength"] = 512;
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.ExpectedOrigin)]!["description"] =
+                        "Exact canonical HTTPS origin supplied by the operator, without userinfo, path, query or fragment. Never derived from returned data or fetched.";
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.PathPrefix)]!["maxLength"] = 512;
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.PathPrefix)]!["description"] =
+                        "Exact operator-approved unescaped path prefix beginning and ending in '/'. The entire remaining suffix must be one canonical positive Int64 decimal.";
+                }
+
                 if (context.TypeInfo.Type == typeof(TestExecutionConfig))
                 {
                     foreach (var name in new[] { nameof(TestExecutionConfig.ContinueOnFailure), nameof(TestExecutionConfig.EnableProgressReporting) })

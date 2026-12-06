@@ -79,6 +79,8 @@ public sealed record CapabilityMethodObservation(
 public class ToolTestResult : TestResultBase
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AssessmentCaseEvidence>? AssessmentCases { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CatalogEnumerationEvidence? CatalogEnumeration { get; set; }
 
     /// <summary>

@@ -63,7 +63,9 @@ internal static class RemediationOrderBuilder
             };
             candidates.Add(new(claim.Summary, claim.Remediation, claim.Subject, ruleId ?? claim.ClaimId, claim.Source.Uri,
                 severity, recordedSeverity, authority, claim.Dimension, gate, claim.ClaimId, outside,
-                PolicyBlocker: blockingIds.Contains(claim.ClaimId)));
+                PolicyBlocker: blockingIds.Contains(claim.ClaimId),
+                OutstandingRecovery: claim.Metadata.GetValueOrDefault("layerId") == SavedAssessmentPlans.LayerId &&
+                    bool.TryParse(claim.Metadata.GetValueOrDefault("outstandingCleanup"), out var outstanding) && outstanding));
         }
         foreach (var finding in result.PerformanceTesting?.Findings ?? [])
         {
@@ -86,6 +88,7 @@ internal static class RemediationOrderBuilder
             var (title, impact) = DescribePriority(group.Key);
             var items = group.OrderByDescending(candidate => candidate.Gate)
                 .ThenByDescending(candidate => candidate.Severity)
+                .ThenByDescending(candidate => candidate.OutstandingRecovery)
                 .ThenBy(candidate => ValidationAuthorityHierarchy.GetSortOrder(candidate.Authority))
                 .ThenBy(candidate => candidate.Issue, StringComparer.Ordinal)
                 .ThenBy(candidate => candidate.Component, StringComparer.Ordinal)
@@ -162,7 +165,7 @@ internal static class RemediationOrderBuilder
         string Issue, string? Remediation, string Component, string? RuleId, string? SpecReference,
         ValidationFindingSeverity? Severity, string? RecordedSeverity, ValidationRuleSource Authority,
         AssuranceDimension Dimension, GateOutcome Gate, string? ClaimId = null,
-        bool OutsideSelectedScope = false, bool SafetyFinding = false, bool PolicyBlocker = false);
+        bool OutsideSelectedScope = false, bool SafetyFinding = false, bool PolicyBlocker = false, bool OutstandingRecovery = false);
 }
 
 internal sealed record RemediationOrderGroup(int Priority, string Title, string Impact, IReadOnlyList<RemediationOrderItem> Items);

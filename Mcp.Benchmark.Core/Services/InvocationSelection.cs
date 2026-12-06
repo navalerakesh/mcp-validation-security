@@ -47,7 +47,13 @@ public sealed class InvocationSelection
         var tools = ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
         var prompts = ToolScenarioInputs.CapturePromptScenarios(categories.PromptTesting);
         var plans = new List<InvocationSelectionPlan>();
-        Add(ValidationConstants.Methods.ToolsCall, tools.Count > 0 ? tools.Keys : categories.ToolTesting.SpecificTools, tools);
+        var assessment = SavedAssessmentPlans.Capture(categories.ToolTesting);
+        if (assessment.Count > 0)
+            plans.Add(new(ValidationConstants.Methods.ToolsCall,
+                assessment.Select(item => item.ToolName).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                true, CanonicalJsonDigest.ComputeObject(assessment)));
+        else
+            Add(ValidationConstants.Methods.ToolsCall, tools.Count > 0 ? tools.Keys : categories.ToolTesting.SpecificTools, tools);
         Add(ValidationConstants.Methods.PromptsGet, prompts.Count > 0 ? prompts.Keys : categories.PromptTesting.SpecificPrompts, prompts);
         Add(ValidationConstants.Methods.ResourcesRead, categories.ResourceTesting.SpecificResources, null);
         Add(ValidationConstants.Methods.ResourcesSubscribe, categories.ResourceTesting.SpecificResources, null);

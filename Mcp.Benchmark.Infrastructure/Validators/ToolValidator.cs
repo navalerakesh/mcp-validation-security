@@ -19,7 +19,7 @@ using Mcp.Benchmark.Infrastructure.Utilities;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
 
-public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
+public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 {
     private readonly IMcpHttpClient _httpClient;
     private readonly ISchemaValidator _schemaValidator;
@@ -51,7 +51,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     public async Task<ToolTestResult> ValidateToolDiscoveryAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
-        var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
+        var assessment = SavedAssessmentPlans.Capture(config);
+        var selection = InvocationSelection.Capture(assessment.Count > 0 ? assessment.Select(item => item.ToolName).Distinct(StringComparer.Ordinal)
+            : explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Discovery", async (result, ct) =>
         {
             var capabilitySnapshot = config.CapabilitySnapshot;
@@ -372,6 +374,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 toolsList.Select(tool => tool.Name), paginationFetch.IsComplete);
             if (!selectionResolved)
                 result.Issues.Add("Tool invocation selection requires a complete catalog with one entry for every selected identity; no tool was invoked.");
+
+            if (assessment.Count > 0)
+                return await ExecuteAssessmentPlanAsync(serverConfig, config, toolsList, result, selectionResolved, ct, cancellationToken);
 
             // Validate each tool and apply static content safety analysis
             foreach (var tool in toolsList)
@@ -1056,6 +1061,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
     public async Task<ToolTestResult> ValidateToolExecutionAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
+        if (config.AssessmentPlan != null)
+            return await ValidateToolDiscoveryAsync(serverConfig, config, cancellationToken);
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
         var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Execution", async (result, ct) =>

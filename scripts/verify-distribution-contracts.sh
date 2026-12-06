@@ -104,6 +104,10 @@ grep -Fq 'scripts/tests/release-admission.test.mjs' .github/workflows/ci.yml || 
   echo "Build qualification must execute the release admission contract tests." >&2
   exit 1
 }
+grep -Fq 'scripts/tests/verify-distribution-manifest.test.mjs' .github/workflows/ci.yml || {
+  echo "Build qualification must execute distribution subject acceptance and rejection controls." >&2
+  exit 1
+}
 assert_release_admission_guard() {
   local job_name="$1"
   local job_block="$2"
@@ -119,6 +123,20 @@ package_attest_job=$(sed -n '/^  package-attest:/,/^  nuget-publish:/p' .github/
 nuget_publish_job=$(sed -n '/^  nuget-publish:/,/^  npm-publish:/p' .github/workflows/ci.yml)
 npm_publish_job=$(sed -n '/^  npm-publish:/,/^  docker-publish:/p' .github/workflows/ci.yml)
 docker_publish_job=$(sed -n '/^  docker-publish:/,$p' .github/workflows/ci.yml)
+
+for requirement in 'documentVersion: "1.0.0"' 'releaseArtifact:' 'registryArtifact:' \
+  'name: Verify Distribution Subject Records' 'name: Verify Distribution Signatures Before Publication'; do
+  grep -Fq "$requirement" <<< "$publish_job" || {
+    echo "Release publication is missing the distribution subject contract: $requirement." >&2
+    exit 1
+  }
+done
+for job in "$nuget_publish_job" "$publish_job"; do
+  grep -Fq 'name: nuget-repository-signed-evidence' <<< "$job" || {
+    echo "NuGet publication and release verification must share the verified repository-signed archive." >&2
+    exit 1
+  }
+done
 
 assert_release_admission_guard "Release reservation" "$release_reservation_job"
 assert_release_admission_guard "GitHub Release publication" "$publish_job"

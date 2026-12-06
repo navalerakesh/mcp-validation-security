@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFile, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import { promisify } from "node:util";
-import { access, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,22 @@ function runtimeEnvironment(): Record<string, string> {
 function record(value: unknown): Record<string, unknown> {
   assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
   return value as Record<string, unknown>;
+}
+
+async function createPrivateAssessmentDirectory(path: string): Promise<void> {
+  if (process.platform === "win32") {
+    await promisify(execFile)("pwsh.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-File",
+      resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/private-assessment-directory.ps1"),
+      "-Operation", "CreateDirectory", "-Path", path], { timeout: 15_000 });
+  } else await mkdir(path, { mode: 0o700 });
+}
+
+async function assertPrivateAssessmentJournal(path: string): Promise<void> {
+  if (process.platform === "win32") {
+    await promisify(execFile)("pwsh.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-File",
+      resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/private-assessment-directory.ps1"),
+      "-Operation", "AssertFile", "-Path", path], { timeout: 15_000 });
+  } else assert.equal((await stat(path)).mode & 0o777, 0o600);
 }
 
 async function assertSafeMethodAudit(path: string): Promise<unknown[]> {
@@ -189,6 +206,361 @@ function ownedAssertionConfiguration(expected: string | number) {
         testTimeoutHandling: false, testGracefulDegradation: false },
     } },
   };
+}
+
+function savedAssessmentConfiguration(journal: string) {
+  const binding = { caseId: "create", pointer: "/url", type: "integer",
+    urlPathInteger: { expectedOrigin: "https://example.test", pathPrefix: "/approved-owner/approved-repository/issues/" } };
+  const authority = { owner: "approved-owner", repo: "approved-repository" };
+  const selected = (id: string, operation: string, method: string, extra: Record<string, unknown> = {}) => ({
+    id, operation, toolName: operation === "Read" || operation === "VerifyCleanup" ? "issue_read" : "issue_write",
+    arguments: { method, ...authority }, dependsOn: ["create"], ownedBy: "create", bindings: { issue_number: binding },
+    identityArgument: "issue_number",
+    resultSource: "text-content-json", ...extra,
+  });
+  const base = ownedAssertionConfiguration(1);
+  return {
+    ...base, execution: { ...base.execution, mode: "elevated", confirmElevatedRisk: true },
+    validation: { categories: { ...base.validation.categories,
+      protocol: { testJsonRpcCompliance: false, testMessageFormat: false, testNotifications: false },
+      prompts: { testPromptExecution: false },
+      resources: { testResourceReading: false, testSubscriptions: false },
+      tools: { testParameterValidation: false, assessmentPlan: {
+        revision: "1.0.0", recoveryJournalPath: journal, cases: [
+          { id: "create", operation: "Create", toolName: "issue_write", arguments: { method: "create", ...authority, value: "owned-private-argument-canary" },
+            runOwnerArgument: "title", resultSource: "text-content-json",
+            ownedIdentity: { output: binding, scopeArguments: ["owner", "repo"] } },
+          selected("verify-created", "Read", "get", { verifyRunOwnerPointer: "/title",
+            assertion: { pointer: "/value", expected: "owned-private-argument-canary" } }),
+          selected("update", "Update", "update", { dependsOn: ["create", "verify-created"], arguments: { method: "update", ...authority, value: "owned-private-updated-canary" } }),
+          selected("verify-updated", "Read", "get", { dependsOn: ["create", "update"], assertion: { pointer: "/value", expected: "owned-private-updated-canary" } }),
+          selected("cleanup", "Cleanup", "cleanup"),
+          selected("verify-cleanup", "VerifyCleanup", "get", { dependsOn: ["create", "cleanup"], assertion: { pointer: "/state", expected: "closed" } }),
+        ],
+      } },
+    } },
+  };
+}
+
+test("Actual CLI rejects private endpoint components before contact or journal creation", { timeout: 30_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli);
+  const parent = resolve(packageRoot, "../.artifacts/assessment-integration");
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const root = await mkdtemp(join(parent, "endpoint-"));
+  let contacts = 0;
+  const target = createServer((_request, response) => { contacts++; response.writeHead(503); response.end(); });
+  await new Promise<void>(resolveListen => target.listen(0, "127.0.0.1", resolveListen));
+  try {
+    const address = target.address();
+    assert.ok(address && typeof address === "object");
+    const credential = randomBytes(32).toString("hex");
+    const privateDirectory = join(root, "private");
+    await createPrivateAssessmentDirectory(privateDirectory);
+    const journal = join(privateDirectory, "run.jsonl"), output = join(root, "reports");
+    const configuration = savedAssessmentConfiguration(journal);
+    Object.assign(configuration.execution, { allowPrivateAddresses: true, timeoutSeconds: 1 });
+    Object.assign(configuration, {
+      server: { transport: "http", endpoint: `http://127.0.0.1:${address.port}/mcp?api_key=${credential}`, authentication: null },
+      testExecution: { retryAttempts: 0 },
+    });
+    const configFile = join(privateDirectory, "config.json");
+    await writeFile(configFile, JSON.stringify(configuration), { mode: 0o600 });
+    let code = 0, consoleOutput = "";
+    try {
+      const response = await promisify(execFile)(cli, ["validate", "--config", configFile,
+        "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", output],
+      { cwd: root, timeout: 15_000, maxBuffer: 1024 * 1024 });
+      consoleOutput = response.stdout + response.stderr;
+    } catch (error) {
+      code = Number(record(error).code);
+      consoleOutput = String(record(error).stdout ?? "") + String(record(error).stderr ?? "");
+    }
+    assert.equal(code, 64);
+    assert.match(consoleOutput, /Saved assessment.*endpoint/);
+    assert.equal(contacts, 0, "Private endpoint data must be rejected before any bootstrap or target call.");
+    assert.ok(!consoleOutput.includes(credential));
+    await assert.rejects(access(journal), { code: "ENOENT" });
+    await assert.rejects(access(output), { code: "ENOENT" });
+  } finally {
+    await new Promise<void>((resolveClose, reject) => target.close(error => error ? reject(error) : resolveClose()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Actual CLI rejects unsafe private journal storage before contact", { timeout: 60_000 }, async () => {
+  const cli = process.env.MCPVAL_INTEGRATION_CLI;
+  assert.ok(cli);
+  const parent = resolve(packageRoot, "../.artifacts/assessment-integration");
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const root = await mkdtemp(join(parent, "storage-"));
+  try {
+    const privateDirectory = join(root, "private"), unsafeDirectory = join(root, "unsafe");
+    await createPrivateAssessmentDirectory(privateDirectory);
+    await mkdir(unsafeDirectory);
+    if (process.platform !== "win32") await chmod(unsafeDirectory, 0o755);
+    const existing = join(privateDirectory, "existing.jsonl");
+    await writeFile(existing, "original recovery material");
+    const fixture = resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-assessment.cjs");
+    const audit = join(root, "audit.jsonl"), state = join(root, "state.json");
+    const server = [process.execPath, fixture, state, audit, "complete"].map(value => JSON.stringify(value)).join(" ");
+    for (const [journal, output] of [
+      [join(root, "missing", "run.jsonl"), join(root, "reports")],
+      [join(unsafeDirectory, "run.jsonl"), join(root, "reports")],
+      [join(privateDirectory, "public.jsonl"), privateDirectory],
+      [existing, join(root, "reports")],
+    ]) {
+      const configurationFile = join(privateDirectory, "config.json");
+      await writeFile(configurationFile, JSON.stringify(savedAssessmentConfiguration(journal)));
+      await assert.rejects(promisify(execFile)(cli, ["validate", "--server", server, "--config", configurationFile,
+        "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", output],
+      { cwd: root, timeout: 15_000, maxBuffer: 1024 * 1024 }), error => record(error).code === 64);
+      await assert.rejects(access(audit), { code: "ENOENT" });
+      await assert.rejects(access(state), { code: "ENOENT" });
+      if (journal !== existing) await assert.rejects(access(journal), { code: "ENOENT" });
+      assert.equal(await readFile(existing, "utf8"), "original recovery material");
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+for (const variant of ["complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const) {
+  test(`Actual CLI saved assessment durable boundary: ${variant}`, { timeout: 60_000 }, async () => {
+    const cli = process.env.MCPVAL_INTEGRATION_CLI;
+    assert.ok(cli, "A freshly built actual CLI is required.");
+    const parent = resolve(packageRoot, "../.artifacts/assessment-integration");
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    const root = await mkdtemp(join(parent, "owned-"));
+    try {
+      const privateDirectory = join(root, "private");
+      await createPrivateAssessmentDirectory(privateDirectory);
+      const journal = join(privateDirectory, "recovery.jsonl");
+      const audit = join(root, "audit.jsonl"), state = join(root, "state.json"), output = join(root, "reports");
+      const configurationFile = join(privateDirectory, "configuration.json");
+      const configuration = savedAssessmentConfiguration(journal);
+      const credential = variant.startsWith("secret-") ? randomBytes(32).toString("hex") : null;
+      const credentialFile = join(privateDirectory, "fixture-credential-input");
+      const childEnvironment = { ...process.env };
+      if (credential) {
+        childEnvironment.MCPVAL_ASSESSMENT_TEST_TOKEN = credential;
+        childEnvironment.MCPVAL_BEARER_TOKEN = "";
+        await writeFile(credentialFile, credential, { mode: 0o600 });
+        Object.assign(configuration, { server: { authentication: {
+          type: "bearer", tokenRef: { provider: "environment", name: "MCPVAL_ASSESSMENT_TEST_TOKEN" },
+        } } });
+      }
+      if (variant === "secret-binding") {
+        const identity = { caseId: "create", pointer: "/id", type: "string" };
+        const cases = configuration.validation.categories.tools.assessmentPlan.cases.map(record);
+        record(cases[0].ownedIdentity).output = identity;
+        for (const item of cases) if (item.bindings) item.bindings = { issue_number: identity };
+      }
+      if (variant === "identity-switch") {
+        const cleanup = configuration.validation.categories.tools.assessmentPlan.cases[4] as Record<string, unknown>;
+        const switched = structuredClone(record(record(cleanup.bindings).issue_number));
+        switched.pointer = "/parentUrl";
+        cleanup.bindings = { issue_number: switched };
+      }
+      if (variant === "application-error" || variant === "rpc-error") {
+        const check = configuration.validation.categories.tools.assessmentPlan.cases[3] as Record<string, unknown>;
+        check.expectedOutcome = "ApplicationError";
+        delete check.assertion;
+      }
+      if (variant === "application-error")
+        Object.assign(configuration.validation.categories.tools.assessmentPlan.cases[4], { dependsOn: ["create", "verify-updated"] });
+      if (variant === "budget") configuration.execution.maxRequests = 5;
+      if (variant === "timeout") configuration.execution.timeoutSeconds = 1;
+      await writeFile(configurationFile, JSON.stringify(configuration), { mode: 0o600 });
+      const fixture = resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-assessment.cjs");
+      const server = [process.execPath, fixture, state, audit, variant, ...(credential ? [credentialFile] : [])].map(value => JSON.stringify(value)).join(" ");
+      const args = ["validate", "--server", server, "--config", configurationFile,
+        "--protocol-era", "modern", "--mcpspec", "2026-07-28", "--output", output];
+      if (variant === "identity-switch") {
+        await assert.rejects(promisify(execFile)(cli, args, { cwd: root, timeout: 15_000, maxBuffer: 1024 * 1024 }),
+          error => record(error).code === 64);
+        await assert.rejects(access(audit), { code: "ENOENT" });
+        return;
+      }
+      if (variant === "complete") {
+        for (const dependency of ["create", "verify-created", "unknown"]) {
+          const invalid = structuredClone(configuration);
+          Object.assign(invalid.validation.categories.tools.assessmentPlan.cases[0], { dependsOn: [dependency] });
+          await writeFile(configurationFile, JSON.stringify(invalid), { mode: 0o600 });
+          await assert.rejects(promisify(execFile)(cli, args, { cwd: root, timeout: 15_000, maxBuffer: 1024 * 1024 }),
+            error => record(error).code === 64);
+          await assert.rejects(access(audit), { code: "ENOENT" });
+        }
+        await writeFile(configurationFile, JSON.stringify(configuration), { mode: 0o600 });
+      }
+      let stdout = "";
+      const cancelled = ["before-dispatch", "in-flight", "uncertain", "before-cleanup"].includes(variant);
+      const nativeCancellation = cancelled && process.platform === "win32";
+      const cancelFile = join(root, "console-cancel"), consoleOutput = join(root, "console-output");
+      const launchFile = join(root, "console-launch.json");
+      if (nativeCancellation) await writeFile(launchFile, JSON.stringify({
+        executable: cli, arguments: args, workingDirectory: root, cancelFile, outputFile: consoleOutput,
+      }));
+      const child = nativeCancellation
+        ? spawn("pwsh.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-File",
+          resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/windows-assessment-console.ps1"),
+          "-LaunchFile", launchFile], { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] })
+        : spawn(cli, args, { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] });
+      child.stdout.on("data", value => { stdout += String(value); });
+      child.stderr.on("data", value => { stdout += String(value); });
+      const ended = new Promise<number | null>((resolveExit, reject) => {
+        child.once("error", reject); child.once("exit", resolveExit);
+      });
+      let callsAtCancellation: string[] = [];
+      async function auditEntries() {
+        try { return (await readFile(audit, "utf8")).trim().split("\n").filter(Boolean).map(line => record(JSON.parse(line))); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+      }
+      if (cancelled) {
+        await waitFor(async () => (await auditEntries()).some(entry => variant === "before-dispatch"
+          ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")));
+        callsAtCancellation = (await auditEntries()).map(entry => JSON.stringify(entry));
+        if (nativeCancellation) await writeFile(cancelFile, "native Ctrl+C requested");
+        else assert.equal(child.kill("SIGINT"), true);
+        await waitFor(async () => (await readFile(journal, "utf8")).includes('"kind":"cancelled"'));
+        if (variant === "in-flight" || variant === "before-cleanup") {
+          await writeFile(audit + ".release", "release owned in-flight response");
+        }
+      }
+      const exit = await ended;
+      if (nativeCancellation) stdout += await readFile(consoleOutput, "utf8");
+      const auditAfter = await auditEntries();
+      const calls = auditAfter.filter(entry => entry.call).map(entry => entry.call);
+      if (cancelled) {
+        assert.notEqual(exit, 0, stdout);
+        assert.deepEqual(auditAfter.map(entry => JSON.stringify(entry)), callsAtCancellation,
+          "Explicit cancellation must dispatch zero new calls, including verification and cleanup.");
+      } else if (variant === "complete" || variant === "application-error" || variant === "secret-unrelated") assert.equal(exit, 0, stdout);
+      else assert.notEqual(exit, 0, stdout);
+      const bundles = await readdir(output);
+      assert.equal(bundles.length, 1, stdout);
+      const bundle = join(output, bundles[0]), files = await readdir(bundle);
+      const resultFile = files.find(file => file.endsWith("-result.json"));
+      assert.ok(resultFile);
+      const raw = await readFile(join(bundle, resultFile), "utf8"), result = record(JSON.parse(raw));
+      const cases = record(record(result.measurements).toolValidation).assessmentCases;
+      assert.ok(Array.isArray(cases) && cases.length === 6);
+      const evidence = cases.map(record);
+      const coverage = record(result.evidence).coverage;
+      assert.ok(Array.isArray(coverage));
+      if (variant !== "before-dispatch")
+        assert.equal(coverage.filter(item => record(item).layerId === "saved-assessment").length, 6);
+      const privateBytes = await readFile(journal, "utf8");
+      if (credential) assert.ok(!privateBytes.includes(credential) && !stdout.includes(credential),
+        "Runtime-resolved credentials must not enter private recovery material or logs.");
+      const records = privateBytes.trim().split("\n").map(line => record(JSON.parse(line)));
+      await assertPrivateAssessmentJournal(journal);
+      assert.ok(records.some(item => item.kind === "run-terminal"));
+      if (["complete", "failed-verification", "application-error", "rpc-error", "secret-unrelated"].includes(variant)) {
+        assert.deepEqual(calls, ["create", "read-1", "update", "read-2", "cleanup", "read-3"]);
+        assert.ok(auditAfter.filter(entry => entry.call && entry.call !== "create").every(entry =>
+          entry.issue_number === 731947283601 && entry.owner === "approved-owner" && entry.repo === "approved-repository"),
+          "Only the guarded URL number may bind; database ID and returned authority must never route calls.");
+        assert.equal(record(JSON.parse(await readFile(state, "utf8"))).state, "closed");
+        assert.equal(evidence[0].outstandingCleanup, false);
+        assert.equal(evidence[3].outcome, variant === "failed-verification" ? "failed" :
+          variant === "rpc-error" ? "inconclusive" : "succeeded");
+        if (variant === "complete") {
+          const tools = record(record(result.measurements).toolValidation);
+          assert.equal(tools.status, "passed");
+          assert.equal(tools.toolsDiscovered, 2);
+          assert.equal(tools.toolsTestPassed, 2);
+          assert.equal(tools.toolsTestFailed, 0);
+          assert.ok(Array.isArray(tools.toolResults) && tools.toolResults.length === 2 &&
+            tools.toolResults.every(tool => record(tool).executionSuccessful === true && record(tool).status === "passed"));
+        }
+      } else if (variant === "update-rpc-error") {
+        assert.deepEqual(calls, ["create", "read-1", "update"], "An uncertain write must quarantine automatic cleanup despite a prior ownership read.");
+        assert.equal(record(JSON.parse(await readFile(state, "utf8"))).value, "owned-private-updated-canary");
+        assert.equal(evidence[2].effect, "uncertain");
+        assert.equal(evidence[4].effect, "not-dispatched");
+        assert.equal(evidence[0].outstandingCleanup, true);
+        assert.equal(evidence[0].outcome, "inconclusive");
+      } else if (variant === "budget") {
+        assert.ok(auditAfter.filter(entry => entry.method).length <= 5, "Cleanup must share the original request budget.");
+        assert.ok(!calls.includes("cleanup"));
+        assert.equal(evidence[4].effect, "not-dispatched");
+        assert.equal(evidence[0].outstandingCleanup, true);
+      } else if (variant === "wrong-run-owner") {
+        assert.deepEqual(calls, ["create", "read-1"], "A guarded URL is not mutation authority without matching run-owner read-back.");
+        assert.equal(evidence[1].outcome, "failed");
+        assert.equal(evidence[0].outstandingCleanup, true);
+      } else if (variant === "catalog-with-binding-failure") {
+        assert.deepEqual(calls, ["create"]);
+        assert.equal(auditAfter.filter(item => item.method === "tools/call").length, 1);
+        assert.equal(evidence[0].outstandingCleanup, true);
+        assert.equal(evidence[0].outcome, "inconclusive");
+        const tools = record(record(result.measurements).toolValidation);
+        assert.equal(tools.toolsDiscovered, 3);
+        assert.ok(Array.isArray(tools.toolResults));
+        assert.equal(tools.toolResults.length, 3);
+        const entries = tools.toolResults.map(record);
+        const write = entries.find(tool => tool.toolName === "issue_write");
+        assert.ok(write);
+        assert.equal(write.executionSuccessful, true, "A later unexecuted case must not erase the completed create.");
+        assert.equal(write.metadataValid, true);
+        assert.equal(write.status, "inconclusive", "The overall required work is still incomplete.");
+        assert.deepEqual(write.recordedCalls, { dispatched: 1, completedSuccessfully: 1,
+          completedWithApplicationError: 0, timingSampleCount: 1, otherOrUnconfirmed: 0 });
+        const unselected = entries.find(tool => tool.toolName === "unselected_read");
+        assert.ok(unselected);
+        assert.equal(unselected.status, "skipped");
+        assert.equal(unselected.metadataInspected, true);
+        assert.equal(unselected.executionSuccessful, false);
+        assert.match(JSON.stringify(unselected.issues), /outside the selected identities/);
+        const report = files.find(file => file.endsWith("-report.html"));
+        assert.ok(report);
+        assert.match(await readFile(join(bundle, report), "utf8"), /Saved-plan tool calls: 1 dispatched; 1 completed successfully/);
+      } else if (variant === "invalid-binding" || variant.startsWith("url-") || variant === "secret-binding" || variant === "malformed-text" || variant === "timeout") {
+        assert.deepEqual(calls, ["create"]);
+        assert.equal(evidence[0].outstandingCleanup, true);
+        if (variant === "invalid-binding" || variant.startsWith("url-")) {
+          assert.equal(evidence[0].outcome, "inconclusive");
+          assert.equal(evidence[0].bindingFailure, variant === "invalid-binding" ? "unexpectedTypeOrSize" :
+            variant === "url-wrong-origin" || variant === "url-wrong-prefix" ? "urlNotAdmitted" : "invalidUrlInteger");
+          assert.match(String(evidence[0].summary), /required output binding/);
+        }
+        if (variant === "timeout") {
+          assert.equal(evidence[0].effect, "uncertain");
+          assert.equal(evidence[0].outcome, "inconclusive");
+          assert.notEqual(record(result.run).terminationOutcome, "cancelled");
+        }
+      } else {
+        assert.equal(record(result.run).terminationOutcome, "cancelled", stdout);
+        assert.equal(evidence[0].outstandingCleanup, variant !== "before-dispatch");
+        assert.equal(evidence[0].effect, variant === "before-dispatch" ? "not-dispatched" :
+          variant === "uncertain" ? "uncertain" : "target-reported-completed");
+      }
+      for (const file of files) {
+        const publicText = await readFile(join(bundle, file), "utf8");
+        if (credential) assert.ok(!publicText.includes(credential), "No validator artifact may contain a runtime credential.");
+        assert.ok(!publicText.includes("991827364512345") && !publicText.includes("731947283601") && !publicText.includes(String(records[0].runOwner)) &&
+          !publicText.includes("owned-private-argument-canary") && !publicText.includes("owned-private-updated-canary"),
+          "Private returned identity and run marker must not appear in shareable artifacts.");
+      }
+      if (variant !== "before-dispatch") {
+        const reportName = files.find(file => file.endsWith("-report.html"));
+        assert.ok(reportName);
+        const human = await readFile(join(bundle, reportName), "utf8");
+        assert.match(human, /outstanding cleanup/i);
+        assert.match(human, /Recovery requires separate approval/i);
+      }
+      const restartAudit = await readFile(audit, "utf8");
+      if (variant === "uncertain") {
+        const recoveredReport = join(root, "offline-recovery.html");
+        await promisify(execFile)(cli, ["report", "--input", join(bundle, resultFile), "--format", "html", "--output", recoveredReport],
+          { cwd: root, timeout: 15_000, maxBuffer: 1024 * 1024 });
+        assert.match(await readFile(recoveredReport, "utf8"), /effect is uncertain/i);
+        assert.equal(await readFile(audit, "utf8"), restartAudit, "Offline reporting is never recovery execution authority.");
+      }
+      await assert.rejects(promisify(execFile)(cli, args, { cwd: root, env: childEnvironment, timeout: 15_000, maxBuffer: 1024 * 1024 }));
+      assert.equal(await readFile(audit, "utf8"), restartAudit, "Restart must not replay or clean up from an existing journal.");
+      assert.equal(await readFile(journal, "utf8"), privateBytes, "Restart must preserve original durable recovery material.");
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
 }
 
 test("Actual CLI saved operator assertion detects change, missing evidence and comparable recovery", { timeout: 120_000 }, async () => {

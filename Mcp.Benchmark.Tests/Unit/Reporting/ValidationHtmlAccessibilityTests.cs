@@ -390,7 +390,8 @@ public sealed class ValidationHtmlAccessibilityTests
                 string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
         }).Should().BeTrue();
         document.QuerySelectorAll("script").Should().ContainSingle();
-        document.QuerySelectorAll("[tabindex^='-']").Should().BeEmpty();
+        document.QuerySelectorAll("[tabindex^='-']").Should().ContainSingle().Which.Id
+            .Should().Be("assessment-decision", "the skip destination needs focus without adding a sequential tab stop");
         document.QuerySelectorAll(".producer-signature__divider")
             .Should().OnlyContain(element => element.GetAttribute("aria-hidden") == "true");
         html.Should().Contain("@media print");

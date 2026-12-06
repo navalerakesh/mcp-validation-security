@@ -370,6 +370,7 @@ Score reflects observed behavior. Evidence coverage and confidence describe how 
 ## 8. Measurement Matrix
 
 These category measurements are supporting evidence. They do not replace the independent assurance assessments above.
+Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: IssuesFound. Baseline security evidence: 1 covered of 1 applicable declarations; 0 not applicable. Deterministic control claims: 1. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.
 
 | Category | Status | Score | Issues |
 | :--- | :---: | :---: | :---: |
@@ -387,7 +388,8 @@ For public or remote SaaS endpoints, partial failures under synthetic pressure a
 
 ## 10. Security Assessment
 
-**Security Score:** 69.0%
+**Security diagnostic score:** 69.0/100
+Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: IssuesFound. Baseline security evidence: 1 covered of 1 applicable declarations; 0 not applicable. Deterministic control claims: 1. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.
 
 ### Authentication Analysis
 | Scenario | Method | Expected | Actual | HTTP | Analysis | Status |

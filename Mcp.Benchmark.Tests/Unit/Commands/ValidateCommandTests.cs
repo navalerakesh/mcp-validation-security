@@ -23,6 +23,77 @@ public sealed class ValidateCommandTests : IDisposable
     private readonly List<string> _tempFiles = new();
     private readonly int _originalExitCode = Environment.ExitCode;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedAssessment_ShouldRequireGovernedJournalPreparationBeforeTargetResolution(bool available)
+    {
+        var root = Path.GetFullPath(Path.Combine(".artifacts", "governed-journal-" + Guid.NewGuid().ToString("N")));
+        Mcp.Benchmark.Tests.Unit.Services.SavedAssessmentPlanTests.CreatePrivateDirectory(root);
+        _sessionRoots.Add(root);
+        var journal = Path.Combine(root, "run.jsonl");
+        var configuration = new McpValidatorConfiguration
+        {
+            Assurance = new() { Profile = "inventory" },
+            Execution = new() { Mode = ExecutionMode.Elevated, ConfirmElevatedRisk = true }
+        };
+        var categories = configuration.Validation.Categories;
+        categories.ToolTesting = Mcp.Benchmark.Tests.Unit.Services.SavedAssessmentPlanTests.OwnedConfiguration();
+        categories.ToolTesting.AssessmentPlan!.RecoveryJournalPath = journal;
+        categories.ProtocolCompliance.TestJsonRpcCompliance = false;
+        categories.SecurityTesting.TestInputValidation = false;
+        categories.ErrorHandling.TestMalformedJson = false;
+        categories.PerformanceTesting.TestConcurrentRequests = false;
+        categories.PerformanceTesting.TestResponseTimes = false;
+        categories.PerformanceTesting.TestThroughput = false;
+        categories.ResourceTesting.TestResourceReading = false;
+        categories.ResourceTesting.TestSubscriptions = false;
+        categories.PromptTesting.TestPromptExecution = false;
+        var configPath = Path.Combine(root, "config.json");
+        await File.WriteAllTextAsync(configPath, JsonSerializer.Serialize(configuration));
+        var realGovernance = new ExecutionGovernanceService();
+        var governance = new Mock<IExecutionGovernanceService>();
+        governance.Setup(service => service.BuildValidationPlan(It.IsAny<CliSessionContext>(),
+                It.IsAny<McpValidatorConfiguration>(), It.IsAny<string?>()))
+            .Returns((CliSessionContext session, McpValidatorConfiguration config, string? output) =>
+                realGovernance.BuildValidationPlan(session, config, output));
+        governance.Setup(service => service.PrepareAssessmentJournal(It.IsAny<ToolTestingConfig>(), It.IsAny<McpServerConfig>()))
+            .Returns((ToolTestingConfig tools, McpServerConfig server) =>
+                available ? realGovernance.PrepareAssessmentJournal(tools, server) : null);
+        governance.Setup(service => service.ValidateTargetResolutionAsync(It.IsAny<ExecutionPlan>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                File.Exists(journal).Should().BeTrue("private storage must already be prepared before target resolution");
+                using var stream = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                reader.ReadToEnd().Should().Contain("\"kind\":\"plan\"");
+                return Task.FromResult<IReadOnlyList<string>>(["Owned fixture stop after preparation."]);
+            });
+        var transport = new Mock<IMcpHttpClient>(MockBehavior.Strict);
+        var validator = new Mock<IMcpValidatorService>(MockBehavior.Strict);
+        var output = new Mock<IConsoleOutputService>();
+        var command = new ValidateCommand(validator.Object, output.Object, Mock.Of<IClientProfileEvaluator>(),
+            Mock.Of<IReportGenerator>(), Mock.Of<IValidationReportRenderer>(), Mock.Of<IGitHubActionsReporter>(),
+            NullLogger<ValidateCommand>.Instance, Mock.Of<INextStepAdvisor>(), governance.Object,
+            new NoOpModelEvaluationExecutor(), Mock.Of<ISessionArtifactStore>(), transport.Object, CreateSessionContext());
+
+        await command.ExecuteAsync("https://1.1.1.1/mcp", null, null, new FileInfo(configPath), false, assuranceProfile: "inventory");
+
+        Environment.ExitCode.Should().Be(AssuranceExitCodeMapper.UsageError);
+        governance.Verify(service => service.PrepareAssessmentJournal(It.IsAny<ToolTestingConfig>(), It.IsAny<McpServerConfig>()), Times.Once,
+            string.Join("; ", output.Invocations.Where(call => call.Method.Name == "WriteError").Select(call => call.Arguments[0])));
+        governance.Verify(service => service.ValidateTargetResolutionAsync(It.IsAny<ExecutionPlan>(), It.IsAny<CancellationToken>()),
+            available ? Times.Once() : Times.Never());
+        File.Exists(journal).Should().Be(available);
+        if (available)
+        {
+            using var exclusive = File.Open(journal, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        else output.Verify(service => service.WriteError(It.Is<string>(message => message.Contains("prepared private recovery storage"))), Times.Once);
+        transport.VerifyNoOtherCalls();
+        validator.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task ConfiguredInvocationDeadline_ShouldIncludeStartupWithoutRestartingAtValidation()
     {

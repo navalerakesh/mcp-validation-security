@@ -110,11 +110,15 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(globalTimeout), _timeProvider);
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         cancellationToken = runCancellation.Token;
+        using var dispatchBoundary = ValidationDispatchBoundary.Begin(cancellationToken, DateTimeOffset.UtcNow.AddMinutes(globalTimeout));
         using var catalogBudget = ValidationCatalogBudget.BeginRun(request.OperationPolicy.MaxCatalogPayloadCharacters);
         using var invocationScope = ValidationInvocationScope.BeginRun(configuration.Validation.Categories);
         var admissionErrors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, request.ConformanceEvidenceJson != null);
         if (admissionErrors.Count > 0)
             throw new ValidationSessionException(string.Join(" ", admissionErrors), ValidationStatus.Failed);
+        using var assessmentJournalOwner = SavedAssessmentJournal.Begin(configuration.Validation.Categories.ToolTesting, configuration.Server, reusePrepared: true);
+        var assessmentJournal = assessmentJournalOwner ?? SavedAssessmentJournal.Current;
+        using var assessmentCancellation = cancellationToken.Register(() => assessmentJournal?.RecordCancellation());
         OfficialConformanceImportResult? importedConformance = null;
         if (request.ConformanceEvidenceJson != null)
         {
@@ -190,6 +194,29 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
         {
             try
             {
+                if (assessmentJournal != null)
+                {
+                    result.ToolValidation ??= new() { Status = result.OverallStatus == ValidationStatus.Cancelled ? TestStatus.Cancelled : TestStatus.Inconclusive };
+                    result.ToolValidation.AssessmentCases = assessmentJournal.Evidence;
+                    SavedAssessmentPlans.FinalizeResiduals(assessmentJournal.Evidence);
+                    if (cancellationToken.IsCancellationRequested)
+                        foreach (var item in assessmentJournal.Evidence.Where(item => item.Effect == "not-dispatched"))
+                        {
+                            item.Outcome = ValidationOutcome.Cancelled;
+                            item.Summary = "Cancelled before dispatch; no new target calls or cleanup were admitted.";
+                        }
+                    if (!assessmentJournal.PersistenceFailed)
+                    {
+                        try { assessmentJournal.Append(new { kind = "run-terminal", cancelled = cancellationToken.IsCancellationRequested, cases = assessmentJournal.Evidence }); }
+                        catch (IOException) { /* The journal latches the failure; retained public evidence must still be projected. */ }
+                    }
+                    if (assessmentJournal.PersistenceFailed)
+                    {
+                        result.OverallStatus = ValidationStatus.Error;
+                        result.Run.TerminationOutcome = ValidationOutcome.Error;
+                        result.CriticalErrors.Add("Private recovery persistence failed; prior write-ahead effects remain uncertain and recovery requires separate approval.");
+                    }
+                }
                 if (!categoryEvidenceProjected && configuration.Validation?.Categories is { } terminalCategories)
                 {
                     PopulateProtocolDetails(result);
@@ -354,8 +381,12 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
                 assertionTools.CustomScenarios.Any(scenario => scenario.ResultAssertion != null)
                 ? new OperatorResultAssertionScenarioPack(assertionTools) : null;
             if (assertionPack != null) AddAppliedPacks(result.Evidence.AppliedPacks, [assertionPack.Descriptor]);
+            var assessmentPack = configuration.Validation?.Categories?.ToolTesting is { AssessmentPlan: not null } assessmentTools
+                ? new SavedAssessmentScenarioPack(assessmentTools) : null;
+            if (assessmentPack != null) AddAppliedPacks(result.Evidence.AppliedPacks, [assessmentPack.Descriptor]);
             var resolvedScenarioPacks = _scenarioPackRegistry.Resolve(applicabilityContext)
                 .Concat(identityBaselinePack == null ? [] : new IValidationScenarioPack[] { identityBaselinePack })
+                .Concat(assessmentPack == null ? [] : new IValidationScenarioPack[] { assessmentPack })
                 .Concat(assertionPack == null ? [] : new IValidationScenarioPack[] { assertionPack }).ToArray();
             scenarioPlans = resolvedScenarioPacks.Select(pack => new ScenarioPackExecutionPlan(pack.Descriptor)).ToArray();
             var planningFailed = false;
@@ -995,6 +1026,14 @@ public class McpValidatorService : IMcpValidatorService, ICorrelatedMcpValidator
             }
             foreach (var pending in plan.Pending)
             {
+                if (pending.Descriptor.LayerKey == SavedAssessmentPlans.LayerId)
+                {
+                    var observed = SavedAssessmentScenarioPack.Project(pending.Descriptor, result, cancelled);
+                    result.Assessments.Scenarios.Add(observed.Scenario);
+                    AddCoverageDeclarations(result.Evidence.Coverage, observed.Coverage);
+                    AddObservations(result.Evidence.Observations, observed.Observations);
+                    continue;
+                }
                 var gap = CreatePendingScenarioCoverage(pending.Descriptor.LayerKey, pending.Descriptor.Key.Value, cancelled,
                     "Scenario execution ended before this planned scenario produced complete evidence.", pending.Descriptor.Lane ?? plan.Descriptor.Lane);
                 if (plan.Descriptor.ExtensionId == null) AddCoverageDeclarations(result.Evidence.Coverage, [gap]);

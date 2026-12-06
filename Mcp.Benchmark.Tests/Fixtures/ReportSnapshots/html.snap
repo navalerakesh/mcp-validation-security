@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zxRTELgz5pjLgZfhRxuWVvEvU+JXMytSFUaaS1aKV+Y='; style-src 'sha256-ZZr9k7dPo2rRLlCzW6Vo7djNDx5px2Ke8TsgRkcAfqw='; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zxRTELgz5pjLgZfhRxuWVvEvU+JXMytSFUaaS1aKV+Y='; style-src 'sha256-Wh8FD8pa62PMcLCjl8UtfCpEJta8w540zT/UuRLMRyM='; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
     <title>MCPVal - snapshot.example.test - Full assessment</title>
     <link rel="icon" href="data:,">
     <style>:root {
@@ -273,8 +273,9 @@ button:disabled { color: var(--muted); cursor: default; }
     .decision-panel .decision-facts { border-left: 1px solid #66778a; border-top: 0; padding: 0 0 0 1rem; font-size: 9pt; }
     .decision-panel .decision-context { grid-template-columns: repeat(5, minmax(0, 1fr)); font-size: 8.5pt; margin-top: .75rem; padding-top: .75rem; gap: .75rem; }
     .decision-panel .section-kicker { color: inherit; }
-    .supporting-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; break-inside: avoid; }
-    .support-card { padding: 1rem; border-color: #66778a; }
+    .supporting-cards { grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: .75rem; break-inside: auto; }
+    .next-action-card { grid-row: 1; }
+    .support-card { padding: 1rem; border-color: #66778a; break-inside: avoid; }
     .support-card:only-child { grid-column: 1 / -1; }
     .support-card h2 { font-size: 11pt; margin-bottom: .5rem; }
     .next-action-summary { font-size: 11pt; }
@@ -336,7 +337,7 @@ button:disabled { color: var(--muted); cursor: default; }
       <nav class="assessment-contents" aria-label="Contents"><ul>
         <li><a href="#assessment-decision">Decision</a></li><li><a href="#evidence-and-actions">Coverage</a></li><li><a href="#priority-actions">Actions</a></li>
         <li><a href="#technical-evidence">Evidence</a></li><li><a href="#method-and-provenance">Provenance</a></li><li><a href="#report-glossary">Terms</a></li><li><a href="#recorded-claims">Claims appendix</a></li></ul></nav>
-      <section class="decision-panel" id="assessment-decision" aria-labelledby="assessment-decision-title">
+      <section class="decision-panel" id="assessment-decision" tabindex="-1" aria-labelledby="assessment-decision-title">
         <div class="decision-grid"><div class="decision-narrative"><p class="section-kicker">Assessment decision</p>
         <h2 id="assessment-decision-title">Provider certificate requirements not met</h2>
         <p class="decision-reason">Server reflected untrusted prompt content without sanitization.</p>
@@ -1015,10 +1016,11 @@ button:disabled { color: var(--muted); cursor: default; }
 
       <section class="assessment-section">
         <details class="report-section" open><summary class="section-summary"><span class="disclosure-chevron" aria-hidden="true"></span><h2 class="disclosure-label" id="section-0c853e69b9b1767fb254307711183e8db1fc9dd2bfea42b5e579602ef35cb206">Security Assessment Details</h2><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary>
-        <p>Security score 69.0% with 1 recorded vulnerability finding(s).</p>
-<details class="assessment-reference domain-disclosure"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Authentication observations and security records<span class="disclosure-outcomes">Security Score: 69.0% &#183; Vulnerabilities: 1</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="assessment-section__content">
+        <p>Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: IssuesFound. Baseline security evidence: 1 covered of 1 applicable declarations; 0 not applicable. Deterministic control claims: 1. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.</p>
+<details class="assessment-reference domain-disclosure"><summary><span class="disclosure-chevron" aria-hidden="true"></span><span class="disclosure-label">Authentication observations and security records<span class="disclosure-outcomes">Security Assurance: IssuesFound &#183; Diagnostic Score: 69.0/100</span></span><span class="disclosure-state" aria-hidden="true"><span class="when-closed">Expand</span><span class="when-open">Collapse</span></span></summary><div class="assessment-section__content">
         <dl class="assessment-facts">
-          <div><dt class="section-abstract__label">Security Score</dt><dd>69.0%</dd></div>
+          <div><dt class="section-abstract__label">Security Assurance</dt><dd>IssuesFound</dd></div>
+          <div><dt class="section-abstract__label">Diagnostic Score</dt><dd>69.0/100</dd></div>
           <div><dt class="section-abstract__label">Vulnerabilities</dt><dd>1</dd></div>
           <div><dt class="section-abstract__label">Authentication Scenarios</dt><dd>1</dd></div>
           <div><dt class="section-abstract__label">Attack Sims</dt><dd>1</dd></div>

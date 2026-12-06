@@ -277,10 +277,16 @@ public class IndividualToolResult
     /// </summary>
     public bool MetadataValid { get; set; } = false;
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? MetadataInspected { get; set; }
+
     /// <summary>
     /// Gets or sets whether tool execution was successful.
     /// </summary>
     public bool ExecutionSuccessful { get; set; } = false;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ToolCallObservationCounts? RecordedCalls { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ValidationCoverageDeclaration? ResultAssertion { get; set; }
@@ -368,6 +374,15 @@ public class IndividualToolResult
     /// Gets or sets consent, human-control, audit, and data-boundary evidence for this tool.
     /// </summary>
     public List<AiSafetyControlEvidence> AiSafetyControlEvidence { get; set; } = new();
+}
+
+public sealed class ToolCallObservationCounts
+{
+    public int Dispatched { get; set; }
+    public int CompletedSuccessfully { get; set; }
+    public int CompletedWithApplicationError { get; set; }
+    public int TimingSampleCount { get; set; }
+    public int OtherOrUnconfirmed => Dispatched - CompletedSuccessfully - CompletedWithApplicationError;
 }
 
 public sealed class McpAppToolMetadata

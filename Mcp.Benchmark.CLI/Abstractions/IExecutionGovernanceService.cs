@@ -8,6 +8,10 @@ public interface IExecutionGovernanceService
 {
     ExecutionPlan BuildValidationPlan(CliSessionContext sessionContext, McpValidatorConfiguration configuration, string? outputDirectory);
 
+    IDisposable? PrepareAssessmentJournal(ToolTestingConfig configuration, McpServerConfig server) =>
+        configuration.AssessmentPlan == null ? null :
+            throw new NotSupportedException("Saved assessment journal preparation is not supported by this host.");
+
     ExecutionPlan BuildCommandPlan(
         CliSessionContext sessionContext,
         string commandName,

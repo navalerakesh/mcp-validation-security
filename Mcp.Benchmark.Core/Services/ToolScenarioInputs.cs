@@ -21,6 +21,9 @@ public static class ToolScenarioInputs
 
     public static IReadOnlyDictionary<string, JsonElement> CapturePositiveScenarios(ToolTestingConfig configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration.AssessmentPlan != null)
+            throw Invalid("Argument-only capture cannot discard a saved assessment plan.");
         var scenarios = CaptureScenarios(configuration);
         if (scenarios.Values.Any(scenario => scenario.ClientInputRounds.Count > 0 || scenario.ResultAssertion != null))
             throw Invalid("Argument-only capture cannot discard an explicit client input or result assertion plan; capture the complete scenario instead.");

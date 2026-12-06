@@ -8,6 +8,26 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ### Fixed
 
+- Preserve completed saved-workflow call observations independently of blocked
+  later cases, and retain metadata/disposition records for nonselected catalog
+  tools. Report actual call populations and timing availability separately from
+  required-case satisfaction and outstanding cleanup.
+- Explain saved-case output binding failures at the producing case without
+  disclosing private values. Keep created objects requiring recovery ahead of
+  equally severe dependent blockers, with readable case IDs and stable claim IDs.
+- Avoid repeating the verdict mutation gate on main pushes after protected PR
+  qualification; retain mutation on PRs and manual runs, including failure evidence.
+- Correct the candidate saved-assessment guide's write admission and ownership
+  requirements, with an executable six-case fixture recipe and a failed-assertion
+  control that retains cleanup.
+- Make the HTML skip link transfer keyboard focus to the assessment decision,
+  including without JavaScript; subsequent tab navigation continues inside the
+  decision rather than restarting at the document navigation.
+- Correct native-assessment and saved-assertion guidance to identify support
+  shipped in 3.3.0 rather than describing it as unreleased.
+- Place the recorded security-assurance outcome and evidence population beside
+  diagnostic scores in HTML and Markdown. A high detail score no longer styles
+  incomplete security assurance as successful.
 - Retain dated protocol lifecycle guidance as non-applicable notes rather than
   incomplete target conformance obligations. Real violations and missing evidence
   remain blocking; a lifecycle notice earns no pass credit.

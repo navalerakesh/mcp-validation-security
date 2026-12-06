@@ -3,11 +3,39 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 
 namespace Mcp.Benchmark.Infrastructure.Services.Reporting;
 
 internal static class ReportContextFormatter
 {
+    internal static string FormatTargetEndpoint(McpServerConfig server) =>
+        string.Equals(server.Transport, "stdio", StringComparison.OrdinalIgnoreCase)
+            ? "STDIO command withheld from shareable report"
+            : server.Endpoint ?? "Endpoint unavailable";
+
+    internal static string FormatToolStatus(IndividualToolResult tool) =>
+        tool.Status == TestStatus.Skipped && tool.MetadataInspected == true && tool.RecordedCalls == null
+            ? "Metadata inspected; not selected for execution"
+            : tool.Status.ToString();
+
+    internal static string FormatToolTime(IndividualToolResult tool) =>
+        tool.RecordedCalls is { } calls
+            ? calls.Dispatched == 0 ? "Not executed"
+                : calls.TimingSampleCount == 0 ? "Not recorded"
+                : FormattableString.Invariant($"{tool.ExecutionTimeMs:F2} ms total ({calls.TimingSampleCount}/{calls.Dispatched} calls timed)")
+            : tool.MetadataInspected.HasValue ? "Not executed"
+            : FormattableString.Invariant($"{tool.ExecutionTimeMs:F2} ms");
+
+    internal static string DescribeSecurityMeasurement(ValidationResult result)
+    {
+        var coverage = ValidationEvidenceSummarizer.Summarize(
+            ValidationEvidenceLaneClassifier.BaselineOnly(result.Evidence.Coverage)
+                .Where(item => item.LayerId.Contains("security", StringComparison.OrdinalIgnoreCase)));
+        var security = result.Assurance.Assessments.SecurityAssurance;
+        return FormattableString.Invariant($"Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: {security.Status}. Baseline security evidence: {coverage.Covered} covered of {coverage.ApplicableDeclarations} applicable declarations; {coverage.NotApplicable} not applicable. Deterministic control claims: {security.DeterministicControlClaims}. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.");
+    }
+
     internal static string? DescribeSafeInventoryAssurance(ValidationResult result) =>
         result.Assurance.Profile.ProfileId == Mcp.Benchmark.Core.Constants.AssuranceProfileCatalog.Inventory.ProfileId &&
         result.Run.ExecutionMode == ExecutionMode.Safe &&

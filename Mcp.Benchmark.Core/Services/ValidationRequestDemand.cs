@@ -28,9 +28,10 @@ public static class ValidationRequestDemand
         if (toolsAdmitted && categories.ToolTesting.TestToolDiscovery && (categories.ToolTesting.TestToolExecution || categories.ToolTesting.TestParameterValidation))
         {
             var tools = ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
-            var attempts = tools.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
+            var assessment = SavedAssessmentPlans.Capture(categories.ToolTesting);
+            var attempts = assessment.Count + tools.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
             stages.Add(new("explicit-tools", attempts, attempts, "Explicit-only selection, excluding transport retries; other catalog tools remain unexecuted."));
-            if (tools.Count == 0)
+            if (tools.Count == 0 && assessment.Count == 0)
                 stages.Add(new("discovered-tools", 0, null, "Only selected catalog identities may be invoked; parameter tests can dispatch calls."));
         }
         else if (categories.ToolTesting.CustomScenarios.Count > 0)

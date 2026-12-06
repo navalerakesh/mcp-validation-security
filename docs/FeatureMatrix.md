@@ -60,7 +60,7 @@ Tool input/output schemas and returned `structuredContent` are evaluated with JS
 | --- | --- |
 | Protocol | JSON-RPC structure, initialization, capability negotiation, error handling, and response-shape validation |
 | Tools | Bounded `tools/list` pagination and exact observed counts; annotations; bounded local-reference/composition guidance; schema-validated synthetic candidates under execution policy |
-| Operator result assertion (unreleased) | One private pointer/scalar expectation on an admitted read-only tool's completed result; balanced/strict policy gates wrong or incomplete results from the first run, with distinct typed evidence and comparable baseline recovery. No added invocation permission, business load or workflow orchestration. |
+| Operator result assertion (since 3.3.0) | One private pointer/scalar expectation on an admitted read-only tool's completed result; balanced/strict policy gates wrong or incomplete results from the first run, with distinct typed evidence and comparable baseline recovery. No added invocation permission, business load or workflow orchestration. |
 | Prompts | `prompts/list` and `prompts/get` structure, metadata quality, argument guidance, and prompt-safety checks |
 | Resources | `resources/list`, `resources/read`, `resources/templates/list`, URI clarity, MIME guidance, and template ergonomics |
 | Official conformance | Original pinned companion/import plus explicit `--collect-conformance` adapted collection with separate code provenance, run/target binding, credential intentions, aggregate budgets and retained partial debt. Applicability and qualified runtime/path limits remain explicit; ordinary validation does not launch a runner. |
@@ -83,7 +83,7 @@ Incomplete safe-mode evidence produces explicit incomplete claims and a partial/
 
 Assurance profile and execution mode are independent. Comprehensive is the default assurance profile and requires explicit active admission and prerequisite evidence; select `--assurance inventory` to use the default Safe mode for a first assessment.
 
-The unreleased `native` profile is the versioned `mcpval.native-selected-scope`
+Available since 3.3.0, the `native` profile is the versioned `mcpval.native-selected-scope`
 1.0.0 contract. It requires explicit Standard/Elevated admission and mandatory
 protocol/catalog evidence, plus configured native checks and recorded baseline
 scenario scope. Disabled optional scope is listed without pass credit.

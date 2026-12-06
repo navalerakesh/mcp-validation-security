@@ -127,11 +127,42 @@
         "toolValidation": {
           "allOf": [{ "$ref": "#/$defs/catalogMeasurement" }],
           "properties": {
+            "assessmentCases": {
+              "type": ["array", "null"], "maxItems": 64,
+              "items": {
+                "type": "object", "required": ["caseId", "scope", "outcome", "effect", "outstandingCleanup", "summary"],
+                "properties": {
+                  "caseId": { "type": "string", "maxLength": 64 },
+                  "scope": { "type": "string" },
+                  "outcome": { "$ref": "#/$defs/validationOutcome" },
+                  "effect": { "enum": ["not-dispatched", "read-dispatched", "uncertain", "target-reported-completed"] },
+                  "outstandingCleanup": { "type": "boolean" },
+                  "bindingFailure": {
+                    "enum": ["missingValue", "unexpectedTypeOrSize", "urlNotAdmitted", "invalidUrlInteger", "privateValueUnavailable", 0, 1, 2, 3, 4]
+                  },
+                  "summary": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            },
             "toolResults": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
+                  "metadataInspected": { "type": ["boolean", "null"] },
+                  "recordedCalls": {
+                    "type": ["object", "null"],
+                    "required": ["dispatched", "completedSuccessfully", "completedWithApplicationError", "timingSampleCount", "otherOrUnconfirmed"],
+                    "properties": {
+                      "dispatched": { "type": "integer", "minimum": 0, "maximum": 64 },
+                      "completedSuccessfully": { "type": "integer", "minimum": 0, "maximum": 64 },
+                      "completedWithApplicationError": { "type": "integer", "minimum": 0, "maximum": 64 },
+                      "timingSampleCount": { "type": "integer", "minimum": 0, "maximum": 64 },
+                      "otherOrUnconfirmed": { "type": "integer", "minimum": 0, "maximum": 64 }
+                    },
+                    "additionalProperties": false
+                  },
                   "resultAssertion": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coverage" }] }
                 }
               }

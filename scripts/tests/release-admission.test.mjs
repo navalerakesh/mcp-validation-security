@@ -37,6 +37,20 @@ test("manual runs default to qualification without publication", () => {
   assert.deepEqual(workflow.on.pull_request.branches, ["main"]);
 });
 
+test("mutation qualifies PRs and manual runs without repeating on main pushes", () => {
+  const build = workflow.jobs["build-and-test"];
+  const mutation = build.steps.filter(step => step.run === "scripts/validate-mutation.sh");
+  assert.equal(mutation.length, 1, "Keep one authoritative mutation gate");
+  assert.equal(mutation[0].id, "mutation");
+  assert.equal(mutation[0].if,
+    "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'");
+  assert.ok(!mutation[0]["continue-on-error"], "Mutation failures must fail the required Build & Test job");
+  assert.ok(!build["continue-on-error"]);
+  const upload = build.steps.find(step => step.with?.name === "mutation-evidence");
+  assert.equal(upload.if, "${{ always() && steps.mutation.outcome != 'skipped' }}",
+    "Keep failure evidence without requesting nonexistent evidence when mutation is skipped");
+});
+
 for (const [event, ref, publish, version, expected, invalidBefore] of [
   ["push", "refs/heads/main", "", "3.3.0", true],
   ["push", "refs/heads/main", "true", "3.2.0", false],

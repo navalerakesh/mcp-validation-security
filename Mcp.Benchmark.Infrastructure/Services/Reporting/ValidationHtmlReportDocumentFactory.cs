@@ -76,6 +76,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
         var name = result.InitializationHandshake is { IsSuccessful: true, Payload: { } payload }
             ? payload.ServerInfo?.Name : null;
         if (!string.IsNullOrWhiteSpace(name)) return name;
+        if (string.Equals(result.ServerConfig.Transport, "stdio", StringComparison.OrdinalIgnoreCase))
+            return "Local MCP server";
         return Uri.TryCreate(result.ServerConfig.Endpoint, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
             ? uri.Host : result.ServerConfig.Endpoint ?? "Target identity unavailable";
     }
@@ -97,9 +99,18 @@ internal sealed class ValidationHtmlReportDocumentFactory
             observations.Add($"tools/call coverage: {invocationCoverage[0].Status}; observed outcome: {invocationCoverage[0].ObservedOutcome?.ToString() ?? "unavailable"}.");
         else if (invocationCoverage.Length > 1)
             observations.Add($"{invocationCoverage.Length} tools/call declarations; individual outcomes remain in domain evidence.");
-        if (result.ToolValidation?.ToolResults.Count(tool => tool.ExecutionSuccessful &&
+        var recordedCalls = result.ToolValidation?.ToolResults
+            .Where(tool => tool.RecordedCalls != null).Select(tool => tool.RecordedCalls!).ToArray() ?? [];
+        if (recordedCalls.Length > 0)
+            observations.Add(FormattableString.Invariant(
+                $"Saved-plan tool calls: {recordedCalls.Sum(item => item.Dispatched)} dispatched; {recordedCalls.Sum(item => item.CompletedSuccessfully)} completed successfully; {recordedCalls.Sum(item => item.CompletedWithApplicationError)} completed with application errors; {recordedCalls.Sum(item => item.OtherOrUnconfirmed)} other or unconfirmed. Required-case outcomes and cleanup are assessed separately."));
+        else if (result.ToolValidation?.ToolResults.Count(tool => tool.ExecutionSuccessful &&
             tool.WwwAuthenticateHeader == null && tool.AuthMetadata == null && tool.Status != TestStatus.AuthRequired) is > 0 and var executed)
             observations.Add($"Successful tool-execution result records: {executed}. See domain evidence for other outcomes.");
+        if (result.ToolValidation?.AssessmentCases is { Count: > 0 } cases &&
+            cases.Any(item => item.Effect is "target-reported-completed" or "uncertain" || item.OutstandingCleanup))
+            observations.Add(FormattableString.Invariant(
+                $"Saved-case write effects: {cases.Count(item => item.Effect == "target-reported-completed")} target-reported completions; {cases.Count(item => item.Effect == "uncertain")} uncertain; {cases.Count(item => item.OutstandingCleanup)} outstanding cleanup obligations. These are not independent effect verification; recovery requires separate approval."));
         if (result.ToolValidation?.ToolResults.Count(tool => tool.Findings.Any(finding =>
             finding.RuleId == ValidationFindingRuleIds.ToolPositiveOperationFailed &&
             finding.ObservedOutcome == ValidationOutcome.Failed)) is > 0 and var applicationErrors)
@@ -270,6 +281,8 @@ internal sealed class ValidationHtmlReportDocumentFactory
     {
         if (result.Assurance.Assessments.NativeAssessment is { } native)
             return $"{NativeAssessment.ScopeLimitation} {native.MissingScopes.Count} missing scope(s); {native.ExcludedScopes.Count} explicitly excluded scope(s), without pass credit.";
+        if (result.ToolValidation?.AssessmentCases is { Count: > 0 } cases)
+            return FormattableString.Invariant($"Saved assessment: {cases.Count} recorded case outcomes; {cases.Count(item => item.OutstandingCleanup)} outstanding cleanup obligations. Other assurance lanes remain separate. See Coverage for additional missing observations; this report does not authorize recovery.");
         var baseline = result.Evidence.Coverage.Where(ValidationEvidenceLaneClassifier.IsBaseline).ToArray();
         if (baseline.Length == 0)
             return result.Evidence.Coverage.Count == 0

@@ -24,7 +24,7 @@ namespace Mcp.Benchmark.Tests.Unit;
 /// Unit tests for the McpValidatorService orchestrator.
 /// Tests validation workflow coordination, result aggregation, and error handling.
 /// </summary>
-public class McpValidatorServiceUnitTests
+public partial class McpValidatorServiceUnitTests
 {
     [Theory]
     [InlineData("matching", false)]

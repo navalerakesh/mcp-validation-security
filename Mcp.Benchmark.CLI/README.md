@@ -31,7 +31,7 @@ Transport support is intentionally command-specific: `validate` and `health-chec
 
 `validate --assurance comprehensive|inventory|ci|provider|native` selects the evidence-first assurance contract. The default is `comprehensive`, policy revision `2026-12-01.2`: execution requires explicit standard or elevated admission, pinned target-bound official conformance evidence, and the signed identity baseline described below. Missing prerequisites are rejected before target contact; missing required assessment evidence cannot earn a successful exit. Safe execution remains the default mode, so use `--assurance inventory` explicitly for discovery/static assessment. A dry run is planning only, not assessment acceptance. The owned same-target positive, failure and missing-prerequisite path is covered by the [local reference receipt](../docs/Resources/Acceptance/comprehensive-reference-local-receipt.json); this does not establish universal server or independent enterprise assurance.
 
-The unreleased `native` profile uses its own `1.0.0` selected-scope contract.
+Available since 3.3.0, the `native` profile uses its own `1.0.0` selected-scope contract.
 It requires Standard/Elevated admission but no official or identity-baseline
 input, and preserves full conformance/security/operations as separate outcomes.
 See [native scope, exclusions and exits](../docs/AssessmentIntegration.md#native-selected-scope-diagnostics).
@@ -90,7 +90,7 @@ The current comprehensive policy revision is `2026-12-01.2`. Its mandatory ident
 | Inspect all recorded detail | `--report-detail full` or offline `report` | Renders existing evidence; does not execute missing checks |
 | First assessment of a public target | `--assurance inventory --mode safe` | Discovery and static analysis; no active conformance, tool execution or load assurance |
 | Active checks on an owned test target | `--assurance ci --mode standard` | Admitted active checks and measurements; failures and unavailable evidence remain visible |
-| Attainable native selected-scope gate | `--assurance native --mode standard` | Unreleased non-certifying contract; mandatory native evidence and configured scope must be complete, without promoting independent assurance |
+| Attainable native selected-scope gate | `--assurance native --mode standard` | Available since 3.3.0; non-certifying contract; mandatory native evidence and configured scope must be complete, without promoting independent assurance |
 | Comprehensive assurance | `--assurance comprehensive --mode standard` plus the prerequisites below | Evaluates the selected required evidence; starting the run does not guarantee acceptance |
 
 Public endpoint availability, a PAT, or permission to call a read-only tool does not establish authorization for malformed requests, writes or load. Before active testing, agree on permitted methods/arguments, target data, credentials, request/concurrency limits and cleanup. Do not run an unrestricted active scan against Microsoft Learn, GitHub MCP or a production wrapper merely to eliminate skipped rows.
@@ -177,11 +177,11 @@ Arguments are not execution permission: Safe mode remains non-executing. Standar
 
 Non-null `ExpectedResult`, `ExpectError: true`, unavailable/null `Parameters`, duplicate names, and combining custom inputs with `SpecificTools` are rejected. Custom performance scenarios remain unsupported. Positive success requires a completed, schema-valid, non-error response; protocol-valid errors do not satisfy a positive scenario. Unplanned client input requests remain incomplete.
 
-**Unreleased:** an explicit read-only tool scenario can add one `ResultAssertion`
+**Available since 3.3.0:** an explicit read-only tool scenario can add one `ResultAssertion`
 with a bounded JSON Pointer and typed expected scalar. This is separate from the
 unsupported legacy `ExpectedResult` pattern. It reuses the admitted positive
 call and records operator-policy evidence without changing protocol execution
-success. See the [saved assertion and CI baseline recipe](../docs/AssessmentIntegration.md#unreleased-one-saved-operator-result-assertion)
+success. See the [saved assertion and CI baseline recipe](../docs/AssessmentIntegration.md#one-saved-operator-result-assertion)
 for equality, privacy, incomplete outcomes and comparable recovery.
 
 > **Execution compatibility change:** A nonempty tool or prompt `CustomScenarios` list now selects only those exact operations and inputs. Other discovered operations remain in the catalog but are not invoked. Existing configurations that relied on generated invocations of other tools must explicitly opt into their intended scope rather than relying on that fallback.

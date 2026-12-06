@@ -10,6 +10,28 @@ public static class ComprehensiveAssessmentRequirements
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
+        if (configuration.Validation?.Categories is { ToolTesting.AssessmentPlan: not null } savedCategories)
+        {
+            if (configuration.Server.HasRedactedEndpointComponents())
+                errors.Add("Saved assessment does not admit private endpoint components (userinfo, query or fragment). Use approved credential references/headers or a separately admitted ordinary route; the target URL is not rewritten.");
+            try
+            {
+                var cases = SavedAssessmentPlans.Capture(savedCategories.ToolTesting);
+                if (!savedCategories.ToolTesting.TestToolDiscovery || !savedCategories.ToolTesting.TestToolExecution)
+                    errors.Add("Saved assessment requires explicit tool discovery and execution admission.");
+                if (!planningOnly && (configuration.Execution?.Mode is null or ExecutionMode.Safe ||
+                    cases.Any(item => item.Operation is AssessmentOperation.Create or AssessmentOperation.Update or AssessmentOperation.Cleanup) &&
+                    (configuration.Execution?.Mode != ExecutionMode.Elevated || configuration.Execution.ConfirmElevatedRisk != true)))
+                    errors.Add("Saved assessment writes require elevated mode and explicit risk confirmation; read cases require standard admission.");
+                AddInvocationProbeConflicts(savedCategories, errors);
+                if (savedCategories.PerformanceTesting.HasCatalogWork)
+                    errors.Add("Saved assessment does not admit a concurrent or subsequent load workload.");
+                if (savedCategories.PromptTesting.TestPromptExecution || savedCategories.ResourceTesting.TestResourceReading ||
+                    savedCategories.ResourceTesting.TestSubscriptions)
+                    errors.Add("Saved tool assessment requires prompt execution, resource reading and subscriptions to be explicitly disabled.");
+            }
+            catch (ArgumentException) { errors.Add("Saved assessment plan could not be admitted."); }
+        }
         errors.AddRange(configuration.Validation?.Categories?.PerformanceTesting?.GetUnsupportedWorkloadErrors() ?? []);
         var profile = AssuranceProfileCatalog.Resolve(configuration.Assurance?.Profile).ProfileId;
         if ((!planningOnly || describeExecutionRequirements) &&
@@ -75,7 +97,7 @@ public static class ComprehensiveAssessmentRequirements
     private static void AddInvocationProbeConflicts(ValidationScenarios categories, List<string> errors)
     {
         var hasToolSelection = categories.ToolTesting is { } tools &&
-            (tools.CustomScenarios is { Count: > 0 } || tools.SpecificTools is { Count: > 0 });
+            (tools.AssessmentPlan != null || tools.CustomScenarios is { Count: > 0 } || tools.SpecificTools is { Count: > 0 });
         var hasPromptSelection = categories.PromptTesting is { } prompts &&
             (prompts.CustomScenarios is { Count: > 0 } || prompts.SpecificPrompts is { Count: > 0 });
         var hasResourceSelection = categories.ResourceTesting?.SpecificResources is { Count: > 0 };
@@ -87,7 +109,7 @@ public static class ComprehensiveAssessmentRequirements
             conflicts.Add("protocol message-format/notification probes (including malformed envelopes)");
         if (categories.ErrorHandling?.TestMalformedJson == true)
             conflicts.Add("errorHandling.testMalformedJson");
-        if (categories.ToolTesting?.CustomScenarios is { Count: > 0 } &&
+        if ((categories.ToolTesting?.CustomScenarios is { Count: > 0 } || categories.ToolTesting?.AssessmentPlan != null) &&
             categories.SecurityTesting?.TestInputValidation == true)
             conflicts.Add("security.testInputValidation (including tool-input variations)");
         if (conflicts.Count == 0) return;

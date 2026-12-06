@@ -11,6 +11,53 @@ namespace Mcp.Benchmark.Infrastructure.Http;
 /// </summary>
 internal static class McpAuthenticationHelper
 {
+    internal static Func<System.Text.Json.JsonElement, bool> CreateAssessmentBindingGuard(McpServerConfig server)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var contextAvailable = Capture();
+        return value =>
+        {
+            if (!contextAvailable || !Capture()) return false;
+            var text = value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString()! : value.GetRawText();
+            return !known.Any(secret => text.Contains(secret, StringComparison.Ordinal));
+        };
+
+        bool Capture()
+        {
+            if (server.HasRedactedEndpointComponents()) return false;
+            var authentication = server.Authentication;
+            var token = ResolveToken(authentication);
+            var configuredCredential = !string.IsNullOrWhiteSpace(token) || !string.IsNullOrEmpty(authentication?.Password);
+            Add(token);
+            Add(authentication?.Password);
+            var redacted = server.CloneWithoutSecrets();
+            foreach (var header in server.Headers)
+                if (redacted.Headers.GetValueOrDefault(header.Key) != header.Value)
+                { Add(header.Value); configuredCredential |= !string.IsNullOrEmpty(header.Value); }
+            foreach (var variable in server.Environment)
+                if (redacted.Environment.GetValueOrDefault(variable.Key) != variable.Value) Add(variable.Value);
+            if (authentication != null)
+                foreach (var header in authentication.CustomHeaders)
+                    if (redacted.Authentication?.CustomHeaders.GetValueOrDefault(header.Key) != header.Value)
+                    { Add(header.Value); configuredCredential |= !string.IsNullOrEmpty(header.Value); }
+            if (authentication?.TokenRef != null && string.IsNullOrWhiteSpace(token)) return false;
+            return authentication == null ||
+                !(authentication.Required || authentication.AllowInteractive ||
+                  !string.IsNullOrWhiteSpace(authentication.Type) && !authentication.Type.Equals("none", StringComparison.OrdinalIgnoreCase)) ||
+                configuredCredential;
+        }
+
+        void Add(string? value)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            known.Add(value);
+            var normalized = NormalizeBearerToken(value);
+            if (normalized.Length > 0) known.Add(normalized);
+            if (AuthenticationHeaderValue.TryParse(value, out var header) && !string.IsNullOrEmpty(header.Parameter))
+                known.Add(header.Parameter);
+        }
+    }
+
     public static bool IsRuntimeProtocolHeader(string name) =>
         string.Equals(name, McpSpecConstants.ProtocolVersionHeader, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(name, McpSpecConstants.MethodHeader, StringComparison.OrdinalIgnoreCase) ||

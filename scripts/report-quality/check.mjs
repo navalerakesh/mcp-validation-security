@@ -97,6 +97,10 @@ try {
             await page.keyboard.press('Tab');
             assert.equal(await page.locator(':focus').textContent(), 'Skip to assessment', `${file}: first keyboard destination`);
             await page.keyboard.press('Enter');
+            assert.equal(await page.locator(':focus').getAttribute('id'), 'assessment-decision', `${file}: skip link transfers focus`);
+            await page.keyboard.press('Tab');
+            assert(await page.locator(':focus').evaluate(element => element.closest('#assessment-decision') !== null),
+                `${file}: navigation continues inside decision`);
             const domain = page.locator('#technical-evidence details[id^="domain-"]').first();
             const hasDomain = await domain.count() > 0;
             if (hasDomain) {
@@ -292,6 +296,10 @@ try {
             assert(await plain.locator('#claim-filters').isHidden());
             assert(await plain.locator('#assessment-decision').isVisible());
             assert(await plain.locator('.theme-control').isHidden());
+            await plain.keyboard.press('Tab');
+            assert.equal(await plain.locator(':focus').textContent(), 'Skip to assessment', `${file}: no-JS first keyboard destination`);
+            await plain.keyboard.press('Enter');
+            assert.equal(await plain.locator(':focus').getAttribute('id'), 'assessment-decision', `${file}: no-JS skip link transfers focus`);
             await plain.emulateMedia({ colorScheme: 'dark' });
             assert.equal(await plain.evaluate(() => getComputedStyle(document.body).backgroundColor), darkCanvas, `${file}: no-JS system theme`);
             await plain.locator('details summary').first().focus();

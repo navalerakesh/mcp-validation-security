@@ -10,7 +10,7 @@ defect, and a successful selected operation is not comprehensive assurance.
 | Goal | Existing path | What still needs independent evidence |
 | --- | --- | --- |
 | Inspect a target | Explicit Safe inventory | Active behavior, authorization and business outcomes |
-| Gate selected native checks without an official certificate | Unreleased `native` 1.0.0 with explicit Standard/Elevated admission | Full official conformance, independent security/identity evidence and application postconditions |
+| Gate selected native checks without an official certificate | `native` contract 1.0.0, available since 3.3.0, with explicit Standard/Elevated admission | Full official conformance, independent security/identity evidence and application postconditions |
 | Exercise approved arguments | Standard-mode explicit tool/prompt scenarios | Business postconditions and cleanup |
 | Evaluate pinned official behavior | [Collection or import](OfficialConformanceAndExtensions.md#supported-execution-and-import-paths) | Fixture availability, admitted request paths and complete required coverage |
 | Verify actor/scope/object enforcement | Signed controlled identity evidence | Independently observed effective identity and authorization decisions |
@@ -54,7 +54,7 @@ comprehensive satisfaction.
 
 ## Native selected-scope diagnostics
 
-**Unreleased:** first check `config-schema --commands` for the `native`
+**Available since 3.3.0:** first check `config-schema --commands` for the `native`
 assurance-profile capability. A matching CLI package major alone does not
 establish support.
 
@@ -138,11 +138,11 @@ For example, a response containing the wrong business value may still be valid
 MCP and schema-valid output. Positive completion alone does not assert equality
 to an expected business value. Keep this distinction in automation and reports.
 
-### Unreleased: one saved operator result assertion
+### One saved operator result assertion
 
 An explicit tool scenario can additionally declare one private `resultAssertion`:
 Use a qualifying CLI build whose `config-schema` includes this declaration;
-the currently published 3.2.0 package does not implement it.
+support is available since 3.3.0. The older 3.2.0 package does not implement it.
 
 ```json
 {
@@ -215,7 +215,7 @@ example and receipts under `MCPVAL_ASSERTION_EVIDENCE_DIRECTORY`.
 
 #### Runnable owned check
 
-Use an installed candidate that exposes `ResultAssertion` in `mcpval config-schema`.
+Use an installed 3.3.0 or later CLI that exposes `ResultAssertion` in `mcpval config-schema`.
 The following POSIX-shell example runs only the repository-owned read-only fixture;
 Node is needed for this fixture, not for native CLI validation in general.
 Run from the repository root, and keep the private directory for repeated runs:

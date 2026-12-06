@@ -43,7 +43,7 @@ mcpval validate \
 Host-specific compatibility interpretation is included by default. Add `--client-profile` only when you want to narrow the report to a smaller documented host subset.
 
 For an explicitly authorized active diagnostic run without official-conformance
-or certificate inputs, the unreleased native contract adds
+or certificate inputs, the native contract available since 3.3.0 adds
 `--assurance native --mode standard`. Check `mcpval config-schema --commands`
 first. Read [native scope and limits](docs/AssessmentIntegration.md#native-selected-scope-diagnostics);
 native satisfaction is not full MCP conformance or security certification.
@@ -133,9 +133,14 @@ Generated reports use full detail by default. HTML starts with the target, selec
 For regression-only CI gating:
 
 This mode gates changes, not continuing satisfaction of every saved check. For
-the unreleased operator result assertion, use the
+the operator result assertion available since 3.3.0, use the
 [balanced-policy saved-check recipe](docs/AssessmentIntegration.md#runnable-owned-check)
 on every run, adding a baseline for comparison.
+
+For the **post-3.3.0 candidate**, the [saved assessment walkthrough](docs/SavedAssessmentWorkflow.md)
+provides a complete owned create/read/update/cleanup example, private configuration,
+admission requirements and a deliberate failure/recovery exercise. It is not
+available in published 3.3.0 and does not imply comprehensive assurance.
 
 ```bash
 mcpval validate \

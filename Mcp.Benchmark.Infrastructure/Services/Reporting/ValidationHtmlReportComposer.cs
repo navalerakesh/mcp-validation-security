@@ -212,13 +212,13 @@ internal sealed class ValidationHtmlReportComposer
         var sb = new StringBuilder();
         sb.AppendLine("      <header class=\"assessment-masthead\"><div class=\"masthead-brand\"><span class=\"wordmark\">MCPVal</span><span class=\"report-kind\">Server assessment</span></div>");
         sb.AppendLine($"        <h1 class=\"target-identity\">{Encode(document.TargetName)}</h1>");
-        sb.AppendLine($"        <p class=\"target-endpoint\">{Encode(document.Result.ServerConfig.Endpoint ?? "Endpoint unavailable")}</p>");
+        sb.AppendLine($"        <p class=\"target-endpoint\">{Encode(ReportContextFormatter.FormatTargetEndpoint(document.Result.ServerConfig))}</p>");
         sb.AppendLine($"        <p class=\"report-metadata\">{Encode(document.GeneratedAtLabel)} · Profile: {Encode(document.Result.Assurance.Profile.ProfileId)} · {Encode(document.DetailLabel)} detail</p>");
         sb.AppendLine("        <label class=\"theme-control\" hidden>Report theme <select id=\"report-theme\"><option value=\"system\">System</option><option value=\"light\">Light</option><option value=\"dark\">Dark</option></select></label></header>");
         sb.AppendLine("      <nav class=\"assessment-contents\" aria-label=\"Contents\"><ul>");
         sb.AppendLine("        <li><a href=\"#assessment-decision\">Decision</a></li><li><a href=\"#evidence-and-actions\">Coverage</a></li><li><a href=\"#priority-actions\">Actions</a></li>");
         sb.AppendLine("        <li><a href=\"#technical-evidence\">Evidence</a></li><li><a href=\"#method-and-provenance\">Provenance</a></li><li><a href=\"#report-glossary\">Terms</a></li><li><a href=\"#recorded-claims\">Claims appendix</a></li></ul></nav>");
-        sb.AppendLine("      <section class=\"decision-panel\" id=\"assessment-decision\" aria-labelledby=\"assessment-decision-title\">");
+        sb.AppendLine("      <section class=\"decision-panel\" id=\"assessment-decision\" tabindex=\"-1\" aria-labelledby=\"assessment-decision-title\">");
         sb.AppendLine("        <div class=\"decision-grid\"><div class=\"decision-narrative\"><p class=\"section-kicker\">Assessment decision</p>");
         sb.AppendLine($"        <h2 id=\"assessment-decision-title\">{Encode(document.DecisionTitle)}</h2>");
         sb.AppendLine($"        <p class=\"decision-reason\">{Encode(document.DecisionReason)}</p>");
@@ -1168,12 +1168,20 @@ internal sealed class ValidationHtmlReportComposer
         }
 
         var security = result.SecurityTesting;
-        var toneCss = ValidationHtmlReportTheme.ToCssTone(MapScoreTone(security.SecurityScore));
+        var assurance = result.Assurance.Assessments.SecurityAssurance.Status;
+        var assuranceTone = assurance switch
+        {
+            SecurityAssuranceStatus.Verified => HtmlReportTone.Success,
+            SecurityAssuranceStatus.IssuesFound => HtmlReportTone.Danger,
+            _ => HtmlReportTone.Warning
+        };
+        var toneCss = ValidationHtmlReportTheme.ToCssTone(assuranceTone);
         var authScenarioCount = security.AuthenticationTestResult?.TestScenarios?.Count ?? 0;
         var abstractItems = new (string Label, string Value, HtmlReportTone Tone)[]
         {
-            ("Security Score", $"{security.SecurityScore:F1}%", MapScoreTone(security.SecurityScore)),
-            ("Vulnerabilities", security.Vulnerabilities.Count.ToString(CultureInfo.InvariantCulture), security.Vulnerabilities.Count > 0 ? HtmlReportTone.Danger : HtmlReportTone.Success),
+            ("Security Assurance", assurance.ToString(), assuranceTone),
+            ("Diagnostic Score", $"{security.SecurityScore:F1}/100", HtmlReportTone.Neutral),
+            ("Vulnerabilities", security.Vulnerabilities.Count.ToString(CultureInfo.InvariantCulture), security.Vulnerabilities.Count > 0 ? HtmlReportTone.Danger : HtmlReportTone.Neutral),
             ("Authentication Scenarios", authScenarioCount.ToString(CultureInfo.InvariantCulture), authScenarioCount > 0 ? HtmlReportTone.Info : HtmlReportTone.Neutral),
             ("Attack Sims", (security.AttackSimulations?.Count ?? 0).ToString(CultureInfo.InvariantCulture), HtmlReportTone.Info)
         };
@@ -1181,9 +1189,9 @@ internal sealed class ValidationHtmlReportComposer
         sb.AppendLine(RenderSectionCardOpen(
             "Security Evidence",
             "Security Assessment Details",
-            $"Security score {security.SecurityScore:F1}% with {security.Vulnerabilities.Count} recorded vulnerability finding(s).",
+            ReportContextFormatter.DescribeSecurityMeasurement(result),
             abstractItems,
-            MapScoreTone(security.SecurityScore),
+            assuranceTone,
             disclosureLabel: "Authentication observations and security records"));
 
         if (security.AuthenticationTestResult?.TestScenarios?.Any() == true)
@@ -1439,7 +1447,7 @@ internal sealed class ValidationHtmlReportComposer
         foreach (var tool in tools.ToolResults)
         {
             var annotations = BuildAnnotationSummary(tool);
-            sb.AppendLine($"                <tr><td><code>{Encode(tool.ToolName)}</code></td><td>{RenderToneChip(tool.Status.ToString(), MapTestTone(tool.Status))}</td><td>{tool.ExecutionTimeMs:F2} ms</td><td>{Encode(annotations)}</td></tr>");
+            sb.AppendLine($"                <tr><td><code>{Encode(tool.ToolName)}</code></td><td>{RenderToneChip(ReportContextFormatter.FormatToolStatus(tool), MapTestTone(tool.Status))}</td><td>{Encode(ReportContextFormatter.FormatToolTime(tool))}</td><td>{Encode(annotations)}</td></tr>");
         }
         sb.AppendLine("              </tbody></table>");
         sb.AppendLine("          </div>");
