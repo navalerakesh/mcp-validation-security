@@ -391,8 +391,13 @@ public class ValidateCommand
                 ?? throw new InvalidOperationException("Validation execution plan is missing the configured total-run deadline.");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(deadlineMinutes), _timeProvider);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            using var dispatchBoundary = ValidationDispatchBoundary.Begin(cancellationToken, DateTimeOffset.UtcNow.AddMinutes(deadlineMinutes));
             if (collectionConfig != null) collectionExecutionPlan = executionPlan;
             using var invocationScope = ValidationInvocationScope.BeginRun(configuration.Validation.Categories);
+            using var preparedAssessmentJournal = configuration.Validation.Categories.ToolTesting.AssessmentPlan == null
+                ? null
+                : _executionGovernanceService.PrepareAssessmentJournal(configuration.Validation.Categories.ToolTesting, configuration.Server)
+                    ?? throw new CliUsageException("Saved assessment requires prepared private recovery storage before target contact.");
             var targetResolutionErrors = await _executionGovernanceService.ValidateTargetResolutionAsync(executionPlan, cts.Token);
             if (targetResolutionErrors.Count > 0)
             {

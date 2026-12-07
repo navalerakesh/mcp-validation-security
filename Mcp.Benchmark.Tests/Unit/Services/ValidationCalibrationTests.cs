@@ -7,6 +7,131 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public class ValidationCalibrationTests
 {
+    [Theory]
+    [InlineData(McpServerProfile.Public, 9, 9)]
+    [InlineData(McpServerProfile.Public, 10, 2)]
+    [InlineData(McpServerProfile.Public, 11, 3)]
+    [InlineData(McpServerProfile.Authenticated, 11, 11)]
+    public void InitialCalibrationOnlyReducesLargePublicProbesAndRoundsUp(
+        McpServerProfile profile, int requested, int expected)
+    {
+        ValidationCalibration.GetInitialPerformanceProbeConcurrency(new() { Profile = profile }, requested)
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, 0, 1)]
+    public void AnyObservedFailurePreventsIncreasingPublicProbePressure(int failed, int limited, int transient)
+    {
+        ValidationCalibration.ShouldEscalatePerformanceProbe(new() { Profile = McpServerProfile.Public },
+            2, 10, failed, limited, transient).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(McpServerProfile.Public, 3, 10, 20)]
+    [InlineData(McpServerProfile.Public, 6, 10, 30)]
+    [InlineData(McpServerProfile.Public, 10, 10, 50)]
+    [InlineData(McpServerProfile.Authenticated, 6, 10, 50)]
+    public void ProbePopulationUsesTheAdmittedRoundRatherThanFullTargetPressure(
+        McpServerProfile profile, int current, int target, int requests)
+    {
+        ValidationCalibration.GetPerformanceProbeRequestCount(new() { Profile = profile }, current, target)
+            .Should().Be(requests);
+    }
+
+    [Theory]
+    [InlineData("initialize", false)]
+    [InlineData("tools/list", false)]
+    [InlineData("resources/list", false)]
+    [InlineData("prompts/list", false)]
+    [InlineData("tools/call", true)]
+    [InlineData("", false)]
+    [InlineData(" ", false)]
+    [InlineData(null, false)]
+    public void StrictAuthenticationAttributionDistinguishesDiscoveryFromActiveOperations(string? method, bool sensitive)
+    {
+        ValidationCalibration.IsSensitiveMethod(method).Should().Be(sensitive);
+        var scenario = new AuthenticationScenario
+        {
+            Method = method!, TestType = "Invalid Token",
+            AssessmentDisposition = AuthenticationAssessmentDisposition.Insecure
+        };
+        ValidationCalibration.IsBlockingAuthenticationFailure(scenario, McpServerProfile.Enterprise).Should().Be(sensitive);
+        ValidationCalibration.GetAuthenticationVulnerabilitySeverity(scenario, McpServerProfile.Enterprise)
+            .Should().Be(sensitive ? VulnerabilitySeverity.Critical : VulnerabilitySeverity.High);
+        scenario.TestType = "vALid tOKen";
+        ValidationCalibration.IsBlockingAuthenticationFailure(scenario, McpServerProfile.Enterprise).Should().BeFalse();
+        scenario.AssessmentDisposition = AuthenticationAssessmentDisposition.Inconclusive;
+        ValidationCalibration.GetAuthenticationVulnerabilitySeverity(scenario, McpServerProfile.Enterprise)
+            .Should().Be(VulnerabilitySeverity.Low);
+    }
+
+    [Theory]
+    [InlineData(17, 20, 500, true)]
+    [InlineData(16, 20, 500, false)]
+    [InlineData(17, 20, 501, false)]
+    [InlineData(0, 0, 0, false)]
+    public void AdvisoryCalibrationRequiresTheInclusiveObservedPopulationAndLatencyBounds(
+        int successful, int total, double latency, bool advisory)
+    {
+        var result = new PerformanceTestResult
+        {
+            Status = TestStatus.Failed,
+            LoadTesting = new()
+            {
+                TotalRequests = total, SuccessfulRequests = successful,
+                FailedRequests = total - successful, AverageResponseTimeMs = latency
+            }
+        };
+        ValidationCalibration.ShouldTreatPerformanceAsAdvisory(new() { Profile = McpServerProfile.Public }, result)
+            .Should().Be(advisory);
+    }
+
+    [Theory]
+    [InlineData(0, 10, 20, 5, 0)]
+    [InlineData(1, 10, 0, 5, 0)]
+    [InlineData(1, 4, 20, 4, 8)]
+    [InlineData(1, 3, 20, 4, 9.3)]
+    [InlineData(5, 4, 20, 4, 20)]
+    [InlineData(1, 0, 20, 4, 20)]
+    public void ExposurePenaltyUsesBoundedCoverageAndRetainsItsMinimum(
+        int affected, int total, double maximum, double minimum, double expected)
+    {
+        ValidationCalibration.CalculateRelativeExposurePenalty(affected, total, maximum, minimum).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("authentication")]
+    [InlineData("attack")]
+    [InlineData("finding")]
+    [InlineData("vulnerability")]
+    public void OneBlockingSecurityObservationCannotBeHiddenByUnrelatedNonblockingEvidence(string kind)
+    {
+        var result = new ValidationResult { ServerProfile = McpServerProfile.Enterprise, SecurityTesting = new() };
+        var security = result.SecurityTesting;
+        security.AuthenticationTestResult = new() { TestScenarios = [new() { AssessmentDisposition = AuthenticationAssessmentDisposition.Inconclusive }] };
+        security.AttackSimulations.Add(new() { AttackSuccessful = false, DefenseSuccessful = false });
+        security.Findings.Add(new() { GateOverride = GateOutcome.Note });
+        security.Vulnerabilities.Add(new() { Severity = VulnerabilitySeverity.High });
+        ValidationCalibration.HasBlockingSecurityFailure(result).Should().BeFalse();
+        switch (kind)
+        {
+            case "authentication":
+                security.AuthenticationTestResult.TestScenarios.Add(new()
+                {
+                    Method = "tools/call", TestType = "Invalid Token",
+                    AssessmentDisposition = AuthenticationAssessmentDisposition.Insecure
+                });
+                break;
+            case "attack": security.AttackSimulations.Add(new() { AttackSuccessful = true, DefenseSuccessful = false }); break;
+            case "finding": security.Findings.Add(new() { GateOverride = GateOutcome.Reject }); break;
+            case "vulnerability": security.Vulnerabilities.Add(new() { Severity = VulnerabilitySeverity.Critical }); break;
+        }
+        ValidationCalibration.HasBlockingSecurityFailure(result).Should().BeTrue();
+    }
+
     [Fact]
     public void GetFunctionalProbeConcurrency_WithAuthenticatedProfile_ShouldSerializeFunctionalProbes()
     {
@@ -133,6 +258,11 @@ public class ValidationCalibrationTests
         finding.Metadata.Should().Contain("beforeSeverity", "Medium");
         finding.Metadata.Should().Contain("afterSeverity", "Info");
         finding.Metadata.Should().Contain("changedDeterministicVerdict", "false");
+        finding.Summary.Should().NotBeNullOrWhiteSpace();
+        finding.Recommendation.Should().NotBeNullOrWhiteSpace();
+        finding.Category.Should().Be("Performance");
+        finding.Component.Should().Be("load-testing");
+        performanceResult.PerformanceBottlenecks.Should().ContainSingle().Which.Should().Be(performanceResult.Message);
     }
 
     [Fact]

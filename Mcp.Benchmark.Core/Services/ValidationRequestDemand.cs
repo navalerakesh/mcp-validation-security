@@ -28,9 +28,10 @@ public static class ValidationRequestDemand
         if (toolsAdmitted && categories.ToolTesting.TestToolDiscovery && (categories.ToolTesting.TestToolExecution || categories.ToolTesting.TestParameterValidation))
         {
             var tools = ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
-            var attempts = tools.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
+            var assessment = SavedAssessmentPlans.Capture(categories.ToolTesting);
+            var attempts = assessment.Count + tools.Values.Sum(scenario => 1 + scenario.ClientInputRounds.Count);
             stages.Add(new("explicit-tools", attempts, attempts, "Explicit-only selection, excluding transport retries; other catalog tools remain unexecuted."));
-            if (tools.Count == 0)
+            if (tools.Count == 0 && assessment.Count == 0)
                 stages.Add(new("discovered-tools", 0, null, "Only selected catalog identities may be invoked; parameter tests can dispatch calls."));
         }
         else if (categories.ToolTesting.CustomScenarios.Count > 0)
@@ -54,6 +55,16 @@ public static class ValidationRequestDemand
             stages.Add(new("security", 0, null, "Authentication and admitted negative controls vary with target capabilities."));
         if (categories.PerformanceTesting.HasCatalogWork)
             stages.Add(new("performance", 0, null, "Duration/concurrency are workload settings, not a known request total."));
+        if (categories.PerformanceTesting.HasReadWorkload &&
+            ReadOperationWorkloads.Capture(categories.PerformanceTesting, categories.ToolTesting) is { } workload)
+        {
+            var requests = workload.Requests + workload.WarmupRequests;
+            stages.Add(toolsAdmitted
+                ? new("read-workload", requests + 1, null,
+                    $"Read workload: {workload.Requests} measured calls, {workload.WarmupRequests} serial warm-ups, {workload.Concurrency} measured workers, " +
+                    $"{workload.DeadlineSeconds}s deadline, average response limit {workload.ResponseTimeThresholdMs}ms. Includes one catalog request; additional pages share the outbound budget.")
+                : new("read-workload-blocked", 0, 0, "The selected execution policy does not admit read-tool calls."));
+        }
         stages.Add(new("retries-and-auxiliary", 0, null, "Retries, recovery, extension reads and auth discovery share the actual outbound limit."));
         stages.Add(new("signed-observer-import", 0, 0, "Import itself is offline; external collection costs are not estimated here."));
         return new(stages.AsReadOnly(), enforcedLimit);

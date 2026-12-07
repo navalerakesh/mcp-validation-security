@@ -3,7 +3,7 @@
   "documentSchemaVersion": "3.9.0",
   "producer": {
     "name": "MCP Validator",
-    "version": "3.3.0",
+    "version": "3.3.1",
     "packageId": "McpVal",
     "repositoryUrl": "https://github.com/navalerakesh/mcp-validation-security",
     "packageUrl": "https://www.nuget.org/packages/McpVal#versions-body-tab"
@@ -1722,7 +1722,7 @@
         "authority": 2,
         "source": {
           "uri": null,
-          "revision": "2026-12-02.2",
+          "revision": "2026-12-05.1",
           "sha256": null
         },
         "applicability": 0,

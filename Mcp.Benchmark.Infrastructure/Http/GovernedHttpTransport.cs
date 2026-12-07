@@ -249,9 +249,14 @@ internal sealed class GovernedRequestPolicyHandler(RunNetworkPolicyContext polic
             throw new OperationAdmissionException("Execution policy did not admit this operation; request was not sent.");
         await ValidateInvocationEnvelopeAsync(request, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        policyContext.AdmitRequest();
-        GovernedRequestObservabilityHandler.RecordDispatch(request);
-        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var response = await ValidationDispatchBoundary.Dispatch(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            policyContext.AdmitRequest();
+            ValidationDispatchBoundary.NotifyDispatch();
+            GovernedRequestObservabilityHandler.RecordDispatch(request);
+            return base.SendAsync(request, cancellationToken);
+        }).ConfigureAwait(false);
         var maxResponseBytes = policy.MaxResponseBytes;
         if (response.Content.Headers.ContentLength is { } declaredLength && declaredLength > maxResponseBytes)
         {

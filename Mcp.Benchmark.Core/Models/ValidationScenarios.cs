@@ -131,6 +131,9 @@ public class ToolTestingConfig
     /// </summary>
     public List<ToolTestScenario> CustomScenarios { get; set; } = new();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedAssessmentPlan? AssessmentPlan { get; set; }
+
     /// <summary>
     /// Gets or sets the pre-captured capability snapshot so validators can reuse SDK metadata.
     /// </summary>

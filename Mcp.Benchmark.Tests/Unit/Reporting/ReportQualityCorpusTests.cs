@@ -11,6 +11,126 @@ namespace Mcp.Benchmark.Tests.Unit.Reporting;
 public class ReportQualityCorpusTests
 {
     [Fact]
+    public void ExplicitReadWorkloadCause_ShouldLeadItsGenericPerformanceAggregate()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        const string reason = "Read-operation workload average latency 30ms exceeds the 1ms operator limit; warm-up is excluded.";
+        var workload = new ReadWorkloadEvidence { Name = "owned-read", ToolName = "get_counter", RequestedMeasurements = 3 };
+        result.PerformanceTesting = new() { Status = TestStatus.Failed, Message = reason, ReadWorkload = workload };
+        result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+            "performance", "load-testing", ValidationOutcome.Failed));
+        result.Evidence.Coverage.Add(new()
+        {
+            LayerId = Mcp.Benchmark.Core.Services.ReadOperationWorkloads.LayerId,
+            Scope = Mcp.Benchmark.Core.Services.ReadOperationWorkloads.Scope(workload.Name, workload.ToolName),
+            Status = ValidationCoverageStatus.Covered, ObservedOutcome = ValidationOutcome.Failed,
+            Reason = reason, Confidence = EvidenceConfidenceLevel.High, Lane = EvaluationLane.Baseline
+        });
+        result.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        result.PolicyOutcome = Mcp.Benchmark.Core.Services.ValidationPolicyEvaluator.Evaluate(result, "balanced");
+        result.PolicyOutcome.Passed.Should().BeFalse();
+        var action = RemediationOrderBuilder.Build(result).First().Items.First();
+        action.Component.Should().Be("owned-read");
+        action.Remediation.Should().Contain("Keep the original expectation and budget");
+        new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, true)
+            .DecisionReason.Should().Be(reason);
+    }
+
+    [Fact]
+    public void ReadWorkload_ShouldRetainItsPopulationAndNeverFormatMissingLatencyAsZero()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.PerformanceTesting = new()
+        {
+            Status = TestStatus.Inconclusive, Score = 100,
+            LoadTesting = new() { TotalRequests = 3, SuccessfulRequests = 3, TimingSampleCount = 0, ObservationDurationMs = 100 },
+            ReadWorkload = new()
+            {
+                Name = "<script>workload-canary</script>", ToolName = "get_counter", Concurrency = 2,
+                RequestedMeasurements = 3, RequestedWarmups = 1, DeadlineSeconds = 10, ResponseTimeThresholdMs = 50,
+                Termination = "latency-samples-incomplete", Warmup = new() { TotalRequests = 1, SuccessfulRequests = 1 }
+            }
+        };
+        var before = JsonSerializer.Serialize(result);
+        var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, true);
+        html.Should().Contain("Read-operation workload").And.Contain("Not recorded")
+            .And.Contain("Warm-up: 1/1").And.Contain("not arrival-rate capacity")
+            .And.NotContain("<script>workload-canary</script>");
+        new MarkdownReportGenerator().GenerateReport(result).Should()
+            .Contain("| **Average Latency** | Not recorded | Inconclusive |")
+            .And.Contain("| **Error Rate** | 0.00% | Inconclusive |");
+        JsonSerializer.Serialize(result).Should().Be(before);
+    }
+
+    [Fact]
+    public void ResidualOwnedWrite_ShouldLeadItsBlockedDependentsWithReadableCaseIdentity()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.ToolValidation = new ToolTestResult
+        {
+            AssessmentCases =
+            [
+                new()
+                {
+                    CaseId = "create", Scope = Mcp.Benchmark.Core.Services.SavedAssessmentPlans.Scope("create"),
+                    Outcome = ValidationOutcome.Inconclusive, Effect = "target-reported-completed",
+                    OutstandingCleanup = true, BindingFailure = AssessmentBindingFailure.MissingValue,
+                    Summary = "Completed write lacks a required output binding; review private identity and obtain recovery approval."
+                },
+                new()
+                {
+                    CaseId = "verify-created", Scope = Mcp.Benchmark.Core.Services.SavedAssessmentPlans.Scope("verify-created"),
+                    Outcome = ValidationOutcome.Inconclusive, Summary = "Blocked by an unavailable dependency."
+                }
+            ]
+        };
+        foreach (var item in result.ToolValidation.AssessmentCases)
+            result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+                Mcp.Benchmark.Core.Services.SavedAssessmentPlans.LayerId, item.Scope, item.Outcome, item.Summary));
+        result.Assurance = Mcp.Benchmark.Core.Services.AssuranceAssessmentEngine.Evaluate(result, AssuranceProfileCatalog.Inventory);
+        result.PolicyOutcome = Mcp.Benchmark.Core.Services.ValidationPolicyEvaluator.Evaluate(result, "balanced");
+        result.PolicyOutcome.Passed.Should().BeFalse();
+        var claim = result.Assurance.Claims.Single(item => item.Subject == "create");
+        claim.Metadata["bindingFailure"].Should().Be("MissingValue");
+        var first = RemediationOrderBuilder.Build(result).First().Items.First();
+        first.Component.Should().Be("create");
+        first.ClaimId.Should().Be(claim.ClaimId);
+        first.Remediation.Should().Contain("Separately approve");
+        var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, false);
+        html.Should().Contain("Saved-case write effects: 1 target-reported completions; 0 uncertain; 1 outstanding cleanup obligations")
+            .And.Contain("Saved assessment: 2 recorded case outcomes; 1 outstanding cleanup obligations");
+        result.ServerConfig.Transport = "stdio";
+        result.ServerConfig.Endpoint = "node private-command-canary";
+        result.InitializationHandshake = null;
+        var local = new ValidationHtmlReportDocumentFactory().Create(result, result.ValidationConfig.Reporting, false);
+        local.TargetName.Should().Be("Local MCP server");
+        new ValidationReportRenderer().GenerateHtmlReport(result.CloneWithoutSecrets(), result.ValidationConfig.Reporting, false)
+            .Should().Contain("STDIO command withheld from shareable report").And.NotContain("private-command-canary");
+    }
+
+    [Fact]
+    public void PerfectDiagnosticScore_ShouldExposeIncompleteAssuranceAndItsEvidencePopulation()
+    {
+        var result = ReportQualityTestData.Create("inventory");
+        result.SecurityTesting = new SecurityTestResult { SecurityScore = 100, Status = TestStatus.Inconclusive };
+        result.Evidence.Coverage.RemoveAll(item => item.LayerId.Contains("security", StringComparison.OrdinalIgnoreCase));
+        result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+            "security-boundaries", "observed", ValidationOutcome.Succeeded, "One bounded observation."));
+        result.Evidence.Coverage.Add(Mcp.Benchmark.Core.Services.ValidationCoverageFactory.FromOutcome(
+            "security-boundaries", "missing", ValidationOutcome.Unavailable, "Required observer unavailable."));
+        var before = JsonSerializer.Serialize(result);
+        var html = new ValidationReportRenderer().GenerateHtmlReport(result, result.ValidationConfig.Reporting, true);
+        var text = new HtmlParser().ParseDocument(html).Body!.TextContent;
+        text.Should().Contain("Diagnostic Score").And.Contain("100.0/100")
+            .And.Contain("Recorded security assurance: Incomplete")
+            .And.Contain("1 covered of 2 applicable declarations")
+            .And.Contain("not a percentage of security controls verified");
+        new MarkdownReportGenerator().GenerateReport(result).Should()
+            .Contain("Recorded security assurance: Incomplete").And.Contain("1 covered of 2 applicable declarations");
+        JsonSerializer.Serialize(result).Should().Be(before);
+    }
+
+    [Fact]
     public void SafeInventoryScope_ShouldExplainBroaderAssuranceWithoutHidingBlockedObservations()
     {
         var result = ReportQualityTestData.Create("inventory");

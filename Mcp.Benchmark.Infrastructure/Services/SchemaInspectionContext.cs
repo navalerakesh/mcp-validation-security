@@ -14,12 +14,15 @@ internal sealed class SchemaInspectionContext
     private const int MaximumSchemaDepth = 64;
     private const int MaximumInspectionSteps = 4096;
     private const int MaximumReferenceCharacters = 4096;
+    internal const int MaximumPatternCharacters = 4096;
     private const int MaximumAlternatives = 32;
     private const int MaximumGenerationSchemaCharacters = 64 * 1024;
     private const int MaximumGeneratedCharacters = 64 * 1024;
     private const int MaximumGeneratedValueCharacters = 4096;
     private const string SupportedDialect = "https://json-schema.org/draft/2020-12/schema";
+    private const string Draft7Dialect = "http://json-schema.org/draft-07/schema";
     private readonly JsonElement _root;
+    private readonly bool _usesDraft7;
     private readonly Dictionary<JsonElement, SchemaInspectionStatus> _schemas = new();
     private readonly Dictionary<JsonElement, IReadOnlyList<string>> _staticPropertyPaths = new();
     private readonly Dictionary<JsonElement, List<JsonElement>> _schemaChildren = new();
@@ -33,8 +36,16 @@ internal sealed class SchemaInspectionContext
     internal SchemaInspectionContext(JsonElement root)
     {
         _root = root;
+        _usesDraft7 = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("$schema", out var dialect) &&
+            dialect.ValueKind == JsonValueKind.String && IsDraft7Dialect(dialect.GetString());
         Index(root, 0, isRoot: true, staticPath: []);
     }
+
+    internal static bool IsDraft7Dialect(string? value) =>
+        value == Draft7Dialect || value == Draft7Dialect + "#";
+
+    internal static bool IsDraft202012Dialect(string? value) =>
+        value == SupportedDialect || value == SupportedDialect + "#";
 
     internal ValidationOutcome InspectParameterHeaderSchema() => InspectParameterHeaderSchema(out _);
 
@@ -44,11 +55,16 @@ internal sealed class SchemaInspectionContext
             _root.GetRawText().Length > MaximumGenerationSchemaCharacters) return false;
         foreach (var schema in _schemas.Keys.Where(schema => schema.ValueKind == JsonValueKind.Object))
         {
-            if (schema.TryGetProperty("pattern", out _) || schema.TryGetProperty("patternProperties", out _)) return false;
+            if (schema.TryGetProperty("patternProperties", out _)) return false;
+            if (schema.TryGetProperty("pattern", out var pattern) &&
+                (pattern.ValueKind != JsonValueKind.String || pattern.GetString()!.Length > MaximumPatternCharacters)) return false;
             if (schema.TryGetProperty("$ref", out _) && InspectConjunction(schema, out _) != SchemaInspectionStatus.Complete) return false;
         }
         return InspectEvaluationGraph(_root, new HashSet<JsonElement>(), 0);
     }
+
+    internal bool RequiresBoundedEvaluation => _usesDraft7 || _schemas.Keys.Any(schema =>
+        schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("pattern", out _));
 
     private bool InspectEvaluationGraph(JsonElement schema, HashSet<JsonElement> path, int depth)
     {
@@ -430,7 +446,8 @@ internal sealed class SchemaInspectionContext
         if (staticPath != null) _staticPropertyPaths[schema] = staticPath;
         _schemas[schema] = SchemaInspectionStatus.Complete;
         if (schema.TryGetProperty("$id", out var identifier) && (!isRoot || identifier.ValueKind != JsonValueKind.String) ||
-            schema.TryGetProperty("$dynamicRef", out _) || schema.TryGetProperty("$recursiveRef", out _))
+            schema.TryGetProperty("$dynamicRef", out _) || schema.TryGetProperty("$recursiveRef", out _) ||
+            _usesDraft7 && (schema.TryGetProperty("dependencies", out _) || schema.TryGetProperty("additionalItems", out _)))
         {
             _schemas[schema] = SchemaInspectionStatus.Unsupported;
             _headerInspectionIncomplete = true;
@@ -440,7 +457,8 @@ internal sealed class SchemaInspectionContext
             schema.TryGetProperty("dependentRequired", out _) || schema.TryGetProperty("if", out _) || schema.TryGetProperty("not", out _))
             _schemas[schema] = SchemaInspectionStatus.Unsupported;
         if (schema.TryGetProperty("$schema", out var dialect) &&
-            (dialect.ValueKind != JsonValueKind.String || !dialect.ValueEquals(SupportedDialect) && !dialect.ValueEquals(SupportedDialect + "#")))
+            (dialect.ValueKind != JsonValueKind.String ||
+             !(_usesDraft7 ? IsDraft7Dialect(dialect.GetString()) : IsDraft202012Dialect(dialect.GetString()))))
         {
             _schemas[schema] = SchemaInspectionStatus.Unsupported;
             _headerInspectionIncomplete = true;

@@ -79,6 +79,8 @@ public sealed record CapabilityMethodObservation(
 public class ToolTestResult : TestResultBase
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AssessmentCaseEvidence>? AssessmentCases { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CatalogEnumerationEvidence? CatalogEnumeration { get; set; }
 
     /// <summary>
@@ -439,6 +441,9 @@ public class SecurityTestResult : TestResultBase
 /// </summary>
 public class PerformanceTestResult : TestResultBase
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReadWorkloadEvidence? ReadWorkload { get; set; }
+
     public PerformanceMeasurementDisposition MeasurementDisposition { get; set; } = PerformanceMeasurementDisposition.NotEvaluated;
     /// <summary>
     /// Gets or sets load testing results.

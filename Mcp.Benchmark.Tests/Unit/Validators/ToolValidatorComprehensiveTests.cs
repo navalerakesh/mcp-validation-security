@@ -24,6 +24,127 @@ namespace Mcp.Benchmark.Tests.Unit.Validators;
 /// </summary>
 public class ToolValidatorComprehensiveTests
 {
+    [Theory]
+    [InlineData(200)]
+    [InlineData(500)]
+    [InlineData(401)]
+    public async Task UncertainOwnedWriteQuarantinesCleanupAfterPriorOwnershipVerification(int status)
+    {
+        var config = Mcp.Benchmark.Tests.Unit.Services.SavedAssessmentPlanTests.OwnedConfiguration();
+        config.AssessmentPlan!.Cases.Insert(2, new()
+        {
+            Id = "update", Operation = AssessmentOperation.Update, ToolName = "write", OwnedBy = "create",
+            IdentityArgument = "id", DependsOn = ["create", "verify-owner"],
+            Bindings = new() { ["id"] = Mcp.Benchmark.Tests.Unit.Services.SavedAssessmentPlanTests.IdentityBinding() }
+        });
+        using var storage = new MemoryStream();
+        using var journal = new SavedAssessmentJournal(storage, new string('a', 64), SavedAssessmentPlans.Capture(config));
+        using var boundary = ValidationDispatchBoundary.Begin(CancellationToken.None);
+        SetupToolsList(_httpClient, """
+            [{"name":"write","description":"Owned fixture write","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}},
+             {"name":"read","description":"Owned fixture read","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"destructiveHint":false}}]
+            """, authenticated: false);
+        var calls = 0;
+        var mutated = false;
+        string? owner = null;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+                It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, object? parameters, AuthenticationConfig? _, CancellationToken _) =>
+                ValidationDispatchBoundary.Dispatch(() =>
+                {
+                    ValidationDispatchBoundary.NotifyDispatch();
+                    calls++;
+                    var request = System.Text.Json.JsonSerializer.SerializeToElement(parameters);
+                    if (calls == 1) owner = request.GetProperty("arguments").GetProperty("owner").GetString();
+                    if (calls == 3)
+                    {
+                        mutated = true;
+                        return Task.FromResult(new JsonRpcResponse { IsSuccess = status == 200, StatusCode = status,
+                            RawJson = """{"jsonrpc":"2.0","id":"call","error":{"code":-32603,"message":"Owned post-write failure"}}""" });
+                    }
+                    return Task.FromResult(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                        RawJson = System.Text.Json.JsonSerializer.Serialize(new
+                        { jsonrpc = "2.0", id = "call", result = new { content = Array.Empty<object>(), id = "owned-id", owner } }) });
+                }));
+        var result = await _validator.ValidateToolDiscoveryAsync(new McpServerConfig
+            { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2025-11-25", Transport = "http" }, config);
+        mutated.Should().BeTrue();
+        calls.Should().Be(3);
+        var evidence = result.AssessmentCases!;
+        evidence.Single(item => item.CaseId == "update").Effect.Should().Be("uncertain");
+        evidence.Single(item => item.CaseId == "cleanup").Effect.Should().Be("not-dispatched");
+        evidence.Single(item => item.CaseId == "create").OutstandingCleanup.Should().BeTrue();
+        if (status == 401) result.Status.Should().Be(TestStatus.AuthRequired);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedAssessmentJournalFailureAfterOwnershipReadPermanentlyBlocksCleanup(bool failFlush)
+    {
+        var config = Mcp.Benchmark.Tests.Unit.Services.SavedAssessmentPlanTests.OwnedConfiguration();
+        using var storage = new FaultingAssessmentStream(failFlush);
+        using var journal = new SavedAssessmentJournal(storage, new string('a', 64), SavedAssessmentPlans.Capture(config));
+        using var boundary = ValidationDispatchBoundary.Begin(CancellationToken.None);
+        SetupToolsList(_httpClient, """
+            [{"name":"write","description":"Owned fixture write","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}},
+             {"name":"read","description":"Owned fixture read","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"destructiveHint":false}}]
+            """, authenticated: false);
+        var calls = new List<string>();
+        string? createdOwner = null;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+                It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, object? parameters, AuthenticationConfig? _, CancellationToken _) =>
+                ValidationDispatchBoundary.Dispatch(() =>
+                {
+                    ValidationDispatchBoundary.NotifyDispatch();
+                    var request = System.Text.Json.JsonSerializer.SerializeToElement(parameters);
+                    var name = request.GetProperty("name").GetString()!;
+                    calls.Add(name);
+                    if (calls.Count == 1) createdOwner = request.GetProperty("arguments").GetProperty("owner").GetString();
+                    else request.GetProperty("arguments").GetProperty("id").GetString().Should().Be("owned-id");
+                    var completed = new { content = Array.Empty<object>(), id = "owned-id", owner = createdOwner, closed = calls.Count > 2 };
+                    return Task.FromResult(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                        RawJson = System.Text.Json.JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "call", result = completed }) });
+                }));
+        var result = await _validator.ValidateToolDiscoveryAsync(new McpServerConfig
+            { Endpoint = "https://example.invalid/mcp", ProtocolVersion = "2025-11-25", Transport = "http" }, config);
+        storage.Fired.Should().BeTrue("the injected failure must occur after a real successful run-owner read");
+        journal.PersistenceFailed.Should().BeTrue();
+        calls.Should().Equal("write", "read");
+        result.AssessmentCases!.Single(item => item.CaseId == "create").OutstandingCleanup.Should().BeTrue();
+        FluentActions.Invoking(() => journal.Append(new { kind = "dispatch", caseId = "cleanup" })).Should().Throw<IOException>();
+    }
+
+    private sealed class FaultingAssessmentStream(bool failFlush) : MemoryStream
+    {
+        public bool Fired { get; private set; }
+        private bool _armed;
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (!Fired && System.Text.Encoding.UTF8.GetString(buffer).Contains("\"ownershipVerified\":true", StringComparison.Ordinal))
+            {
+                if (failFlush) _armed = true;
+                else
+                {
+                    Fired = true;
+                    base.Write(buffer[..(buffer.Length / 2)]);
+                    throw new IOException("Owned injected partial append failure.");
+                }
+            }
+            base.Write(buffer);
+        }
+        public override void Flush()
+        {
+            if (_armed && !Fired)
+            {
+                Fired = true;
+                throw new IOException("Owned injected durable flush failure.");
+            }
+            base.Flush();
+        }
+    }
+
     public static IEnumerable<object[]> LegacyPositiveCallCases() =>
         from executionOnly in new[] { false, true }
         from explicitInput in new[] { false, true }
@@ -740,6 +861,37 @@ public class ToolValidatorComprehensiveTests
         result.ToolResults[0].ExecutionSuccessful.Should().BeFalse();
         _httpClient.Verify(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
             It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/mcp", true)]
+    [InlineData("https://example.test/mcp with-space", false)]
+    [InlineData("file:///private", false)]
+    [InlineData("https://example.test/a\u00a0b", false)]
+    public async Task ExplicitWrapperStyleInputsUseBoundedPatternValidationWithoutSyntheticFallback(string endpoint, bool admitted)
+    {
+        SetupToolsList(_httpClient, """
+            [{"name":"health_check","description":"Inspects an approved endpoint.","annotations":{"readOnlyHint":true},
+              "inputSchema":{"type":"object","properties":{"server":{"type":"string","pattern":"^(https?:\\/\\/|wss?:\\/\\/)\\S+$"}},"required":["server"]}}]
+            """, authenticated: true);
+        object? captured = null;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), "tools/call", It.IsAny<object?>(),
+                It.IsAny<AuthenticationConfig?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, object?, AuthenticationConfig?, CancellationToken>((_, _, input, _, _) => captured = input)
+            .ReturnsAsync(new JsonRpcResponse { IsSuccess = true, StatusCode = 200,
+                RawJson = """{"jsonrpc":"2.0","id":"call","result":{"content":[]}}""" });
+        var result = await _validator.ValidateToolExecutionAsync(
+            new McpServerConfig { Endpoint = "https://example.invalid/mcp" },
+            new ToolTestingConfig { CustomScenarios = [new() { ToolName = "health_check", Parameters = new() { ["server"] = endpoint } }] });
+        result.ToolResults.Single().ExecutionSuccessful.Should().Be(admitted);
+        if (admitted)
+            System.Text.Json.JsonSerializer.SerializeToElement(captured).GetProperty("arguments").GetProperty("server")
+                .GetString().Should().Be(endpoint);
+        else
+        {
+            captured.Should().BeNull();
+            result.ToolResults.Single().Issues.Should().Contain(issue => issue.Contains("explicit operator arguments"));
+        }
     }
 
     [Fact]

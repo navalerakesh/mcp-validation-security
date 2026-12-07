@@ -1,6 +1,18 @@
 # Release Verification
 
-The required **Build & Test** job waits for Windows native supervision and SDK/CLI integration qualification before starting its expensive build/mutation work. A failed Windows prerequisite explicitly fails Build & Test rather than leaving a skipped check that could be mistaken for merge readiness.
+The stable required **Build & Test** check aggregates the qualification jobs.
+The core build waits for Windows supervision; PR mutation waits until ordinary
+tests, CodeQL, packaging and every standalone/clean-install smoke matrix pass.
+A smoke failure therefore prevents mutation from starting. The final required
+check rejects unexpected skipped, cancelled or failed prerequisites rather than
+mistaking a skipped mutation job for merge readiness.
+
+PR package artifacts are unpublished candidates scoped to their workflow run.
+A mutation failure neither reserves a tag nor consumes the candidate version;
+fixes can reuse that unpublished version. Publication requires main-branch
+release admission and successful final qualification. Publication jobs explicitly
+check their direct prerequisites so main's intentional mutation skip does not
+propagate into a skipped release, while failures and cancellations still block it.
 
 Every published artifact must identify the same exact version from `Directory.Build.props` and originate from the same tested commit.
 
@@ -17,7 +29,12 @@ and version rollback fail explicitly rather than guessing release intent.
 Reviewers must approve the version and release notes before merging such a PR.
 
 An explicitly authorized manual run on `main` with `publish: true` remains
-available for retries. Both routes require Windows supervision, mutation,
+available for retries. Mutation runs in the required **Build & Test** PR check;
+branch protection requires that check against an up-to-date branch before merge.
+Pushes to `main` and manual runs, including publication retries, do not repeat
+mutation. They rely on the protected PR qualification, not fresh mutation
+evidence; bypassing the protected PR path is not qualified by this policy.
+Both publication routes still require Windows supervision,
 report quality, package matrices and clean installs before immutable tag
 reservation. Protected `NuGet`, `Npm` and `Ghcr` environment approvals and
 byte-aware retry checks remain required. Other branches cannot publish.
@@ -30,8 +47,8 @@ defense in depth, not the mechanism for opting out of publication.
 
 The candidate is not a published release. Keep published and candidate installs
 separate, pin their exact bytes/source revisions, and do not infer publication
-from `--version` alone. The prepared candidate now prints `3.3.0`; older local
-rehearsals printed `3.2.0`. Do not upload rehearsal bytes under the existing
+from `--version` alone. The approved candidate version is `3.3.1`; older local
+rehearsals printed `3.2.0` or `3.3.0`. Do not upload rehearsal bytes under the existing
 immutable registry version.
 
 ### Install and switch explicitly
@@ -56,7 +73,7 @@ cat > ./candidate/NuGet.Config <<EOF
 </packageSources></configuration>
 EOF
 NUGET_PACKAGES="$PWD/candidate/cache" dotnet tool install McpVal \
-  --tool-path ./candidate/tool --version 3.3.0 \
+  --tool-path ./candidate/tool --version 3.3.1 \
   --configfile ./candidate/NuGet.Config
 npm install --prefix ./candidate/wrapper --ignore-scripts "$WRAPPER_TGZ"
 export MCPVAL_CLI_PATH="$PWD/candidate/tool/mcpval"
@@ -71,8 +88,8 @@ hashes against the candidate receipt before installing. After publication is
 independently verified, install the same version from the public registries:
 
 ```bash
-dotnet tool update --global McpVal --version 3.3.0
-npm install --global mcpval-localmcp@3.3.0
+dotnet tool update --global McpVal --version 3.3.1
+npm install --global mcpval-localmcp@3.3.1
 ```
 
 Configure the MCP host to launch the installed candidate wrapper, with
@@ -139,7 +156,13 @@ its selected outcome and exact required assertion claims.
 
 ### Version recommendation and channel reconciliation
 
-**Approved target: 3.3.0, pending final release qualification and publication.**
+**Approved target: 3.3.1, pending final release qualification and publication.**
+This version was explicitly selected for the reviewed fixes and opt-in
+assessment/workload additions. Published 3.3.0 remains immutable.
+Exact-candidate tests and hosted checks, not the historical comparison below,
+govern this release decision.
+
+**Historical 3.3.0 versus 3.2.0 compatibility evidence:**
 Release size alone does not require a major version. The installed comparison
 against published 3.2.0 preserves all five commands and 101 parser-facing option
 contracts, including aliases, arity, defaults and secrecy. All 191 existing
@@ -287,33 +310,151 @@ gh attestation verify mcpval-linux-x64 --repo navalerakesh/mcp-validation-securi
 
 NuGet and npm packages, channel-specific checksum files, SPDX SBOMs, Sigstore bundles, signatures, and certificates are durable GitHub Release assets. GitHub attestations bind each package archive to the workflow commit. npm publication additionally uses registry provenance.
 
-After downloading the channel artifact bundle:
+### Artifact subjects are not interchangeable
+
+New distribution manifests add explicit artifact subjects while retaining
+`documentVersion: "1.0.0"` and the existing channel digest meanings:
+
+| Record | Artifact bytes |
+| --- | --- |
+| `channels.nuget.sha256` and `channels.nuget.registryArtifact.sha256` | NuGet.org repository-signed archive from the recorded registry URL |
+| `channels.nuget.releaseArtifact.sha256` | Pre-publication GitHub Release archive; matches its entry in `mcpval.nuget.SHA256SUMS.txt` and `SHA256SUMS.txt` |
+| `channels.npm.sha256` and `channels.npm.releaseArtifact.sha256` | Identical registry and GitHub Release tarball; matches both applicable checksum files |
+
+Each release subject names its file, source URL, representation and checksum
+file. NuGet.org repository signing changes the archive bytes; its digest is not
+the pre-publication digest. The existing NuGet publication owner verifies the
+repository signature and compares extracted payloads, excluding only
+`.signature.p7s`, before emitting the registry digest. The release job retains
+that exact verified archive separately from release assets. It checks artifact
+records before signing and checks package signatures/provenance before creating
+the GitHub Release. It does not replace the pre-publication archive or its checksum.
+
+**Historical clarification (3.3.0, source `807f7c71c896f1605a1f8cfeaad383043eb5325f`):**
+the NuGet.org archive SHA-256 is
+`edd1b133953b4edb8eaa5c09a64a0d9e3113e42ffd158c18167a0d4d56a4694b`,
+matching `channels.nuget.sha256`. The GitHub Release archive SHA-256 is
+`4378a609b72a96f9f606cdd3f892c07711f048b40f2fad0a4398f066df812805`,
+matching the channel checksum. Non-signature ZIP entries agree; the registry
+archive additionally contains `.signature.p7s`. These are distinct artifact
+subjects, not evidence of tampering or an incorrect registry digest.
+This documentation corrects the previously ambiguous comparison; no historical
+manifest, checksum, signature, tag or package is changed.
+
+On 2026-12-05, per-subject verification of these immutable 3.3.0 artifacts passed:
+Cosign 2.6.3 verified the manifest and GitHub NuGet/npm archive bundles against
+the exact `ci.yml@refs/heads/main` identity and GitHub Actions OIDC issuer;
+`gh attestation verify` bound both package archives and the repository-signed
+NuGet archive to source `807f7c71c896f1605a1f8cfeaad383043eb5325f`;
+`dotnet nuget verify --all` verified the NuGet repository signature. A mismatched
+workflow-identity control was rejected. This does not establish a SLSA level,
+container verification, or assessment correctness, and it does not add the new
+subject fields to the historical manifest.
+
+The new verifier requires explicit subjects and fails closed for historical
+manifests without them rather than manufacturing missing evidence. Existing
+manifest readers retain the same version and channel fields; the new fields are
+additive. Reading a historical manifest is separate from admitting it through
+the stricter verification gate. Historical releases require separately reviewed
+verification of their original per-subject evidence, not automatic admission
+through the new verifier.
+
+The new registry-evidence handoff applies to runs started with this workflow
+revision. Re-running failed jobs preserves the original run's workflow revision
+and successful jobs; it does not retrofit the evidence-upload step into an older
+run. If a publication job has no retained `nuget-repository-signed-evidence`
+artifact (including expired evidence), its download fails before release
+publication. Do not bypass that failure or substitute rebuilt bytes. Start a
+new, explicitly authorized run with the updated workflow and a new version when
+the source revision changes. Existing immutable-version/source checks and
+byte-aware retry verification still apply; this is not a backfill mechanism for
+pre-change runs or historical manifests.
+
+### Verify before installation
+
+Use the verifier from an independently trusted source checkout. Supply the
+expected version and full source commit from reviewed release intent, not from
+the unverified manifest. Required tools: Node, `gh` 2.89.0 or newer, Cosign and the pinned .NET
+SDK. GitHub attestation verification needs GitHub access; Sigstore verification
+needs its trust/transparency services and NuGet verification needs its certificate
+trust environment. Unavailable or rejected evidence stops verification.
+
+CLI compatibility was checked on 2026-12-05 against installed `gh` 2.89.0 and its
+[pinned flag definitions](https://github.com/cli/cli/blob/b62671151b7c98852b7023dd672f5092d1c9dab0/pkg/cmd/attestation/verify/verify.go):
+`--cert-identity`, `--cert-oidc-issuer`, `--source-digest` and `--source-ref`.
+2.89.0 is the reviewed minimum, not a claim about the first supporting release.
+At the reviewed runner-image revision, [Ubuntu 26.04](https://github.com/actions/runner-images/blob/237b61eac51a84fe74d93db2fa0b93a812d3803d/images/ubuntu/Ubuntu2604-Readme.md)
+ships `gh` 2.105.0 and [Ubuntu 24.04](https://github.com/actions/runner-images/blob/237b61eac51a84fe74d93db2fa0b93a812d3803d/images/ubuntu/Ubuntu2404-Readme.md)
+ships 2.106.0, both above that minimum. The moving `ubuntu-latest` label is not
+a permanent tool-version guarantee; unsupported flags fail verification rather
+than weakening identity or source checks. These compatibility checks do not
+establish successful live cryptographic verification.
+
+For a release with the explicit subject contract:
 
 ```bash
-sha256sum --check mcpval.nuget.SHA256SUMS.txt
-# or: sha256sum --check mcpval.npm.SHA256SUMS.txt
-cosign verify-blob PACKAGE \
-  --bundle PACKAGE.sigstore.json \
-  --certificate-identity-regexp 'github.com/navalerakesh/mcp-validation-security' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify PACKAGE --repo navalerakesh/mcp-validation-security
+set -euo pipefail
+: "${VERSION:?Set the independently reviewed exact version}"
+: "${SOURCE_COMMIT:?Set the independently reviewed full source commit}"
+REPOSITORY=navalerakesh/mcp-validation-security
+mkdir ./release-evidence ./registry-evidence
+gh release download "v$VERSION" --repo "$REPOSITORY" --dir ./release-evidence
+registry_version=$(printf '%s' "$VERSION" | tr '[:upper:]' '[:lower:]')
+curl --fail --silent --show-error \
+  "https://api.nuget.org/v3-flatcontainer/mcpval/$registry_version/mcpval.$registry_version.nupkg" \
+  --output "./registry-evidence/McpVal.$VERSION.nupkg"
+node scripts/verify-distribution-manifest.mjs ./release-evidence \
+  "./registry-evidence/McpVal.$VERSION.nupkg" "$VERSION" "$SOURCE_COMMIT" "$REPOSITORY"
 ```
 
-For npm, also inspect registry provenance:
+The verifier checks bytes against every release checksum, both package channel
+checksums and manifest records. It verifies the manifest and release package
+Sigstore bundles with the **exact** identity
+`https://github.com/OWNER/REPO/.github/workflows/ci.yml@refs/heads/main`
+and issuer `https://token.actions.githubusercontent.com`. GitHub package
+attestations must match that identity/issuer, the expected source commit and
+`refs/heads/main`, including the separate repository-signed NuGet subject.
+`dotnet nuget verify --all` remains the repository-signature verifier.
+No new signing system is introduced.
+
+`--records-only` is an internal pre-signing consistency check, **not installation
+admission**. It explicitly reports signatures unverified. Missing files, missing
+subjects, changed bytes, conflicting digests, duplicate checksum entries, wrong
+source identity and failed/unavailable verification are not successful evidence.
+
+Evidence must be regular files with no symlink components. Hashing uses 64 KiB
+chunks and caches digests only within one verification run; repeated checksum
+references do not reread the archive. Limits are 128 MiB per artifact, 1 GiB
+aggregate unique-file bytes, 64 unique files, 64 entries per checksum file and
+96 entries across checksum files. Manifest/checksum text and each Sigstore
+bundle are capped at 1 MiB. These limits leave headroom above the observed 3.3.0
+release's 21 non-signature assets (363,634,709 bytes total, largest 39,833,616
+bytes), plus its separate registry archive. Exceeding a limit requires reviewed
+changes, not an unbounded verifier override.
+
+Install the verified bytes, not newly resolved registry archives. Use new empty
+tool/cache directories and a local-only NuGet source:
+
+```bash
+test ! -e ./verified-tool && test ! -e ./verified-cache && test ! -e ./verified-wrapper
+printf '<configuration><packageSources><clear /></packageSources></configuration>\n' \
+  > ./verified-nuget.config
+dotnet nuget add source "$PWD/registry-evidence" --name verified \
+  --configfile ./verified-nuget.config
+NUGET_PACKAGES="$PWD/verified-cache" dotnet tool install McpVal \
+  --tool-path ./verified-tool --version "$VERSION" --configfile ./verified-nuget.config
+npm install --prefix ./verified-wrapper --ignore-scripts \
+  "./release-evidence/mcpval-localmcp-$VERSION.tgz"
+```
+
+This verifies the wrapper archive, not all transitively installed dependencies.
+For registry npm installations, the existing registry provenance check remains
+required; install with scripts disabled before auditing and do not execute on
+failure:
 
 ```bash
 npm audit signatures
-npm view mcpval-localmcp@VERSION dist.shasum dist.integrity
-```
-
-Install packages into an empty location before use:
-
-```bash
-dotnet tool install McpVal --tool-path ./verified-tool --version VERSION
-./verified-tool/mcpval --version
-
-npm install mcpval-localmcp@VERSION
-npx mcpval-localmcp
+npm view "mcpval-localmcp@$VERSION" dist.shasum dist.integrity
 ```
 
 ## Container
@@ -347,23 +488,14 @@ The pinned runtime uses the globalization-capable `jammy-chiseled-extra` variant
 
 Stable releases update `latest`, major, and minor Action tags. Prerelease versions publish to the `preview` npm/container channel and do not move stable Action tags.
 
-`DISTRIBUTION-MANIFEST.json` binds the exact version and source commit to the NuGet/npm package hashes, pushed OCI digest, and digest of the complete release-asset checksum file. Verify and recompute it before comparing channel values:
+`DISTRIBUTION-MANIFEST.json` binds the exact version and source commit to
+explicit package subjects, the pushed OCI digest, and the release-asset checksum
+file. Run the package verifier above first, then compare the independently
+verified container digest:
 
 ```bash
-cosign verify-blob DISTRIBUTION-MANIFEST.json \
-  --bundle DISTRIBUTION-MANIFEST.json.sigstore.json \
-  --certificate-identity-regexp 'github.com/navalerakesh/mcp-validation-security' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-
-test "$(sha256sum SHA256SUMS.txt | awk '{print $1}')" = \
-  "$(jq -r '.channels.releaseAssets.checksumsSha256' DISTRIBUTION-MANIFEST.json)"
-test "$(sha256sum McpVal.VERSION.nupkg | awk '{print $1}')" = \
-  "$(jq -r '.channels.nuget.sha256' DISTRIBUTION-MANIFEST.json)"
-test "$(sha256sum mcpval-localmcp-VERSION.tgz | awk '{print $1}')" = \
-  "$(jq -r '.channels.npm.sha256' DISTRIBUTION-MANIFEST.json)"
-test "$(jq -r '.version' DISTRIBUTION-MANIFEST.json)" = "VERSION"
-test "$(jq -r '.sourceRevision' DISTRIBUTION-MANIFEST.json)" = "$(git rev-parse RELEASE_TAG^{commit})"
-test "${digest#*@}" = "$(jq -r '.channels.container.digest' DISTRIBUTION-MANIFEST.json)"
+test "${digest#*@}" = \
+  "$(jq -r '.channels.container.digest' ./release-evidence/DISTRIBUTION-MANIFEST.json)"
 ```
 
 Publication retries are byte-aware: existing npm archives must match the staged SHA-1, and existing NuGet payloads must match after excluding NuGet.org's repository signature. A mismatch aborts rather than overwriting. Container tags are re-pushed only from the staged, checksummed image archive. To roll back, pin a previously verified immutable package version, standalone checksum, or OCI digest; stable mutable aliases are not rollback evidence.

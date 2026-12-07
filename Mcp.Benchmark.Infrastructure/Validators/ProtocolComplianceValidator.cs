@@ -2134,10 +2134,14 @@ public class ProtocolComplianceValidator : BaseValidator<ProtocolComplianceValid
                 Component = feature.Key,
                 Severity = ValidationFindingSeverity.Info,
                 Source = ValidationRuleSource.Spec,
+                SpecReference = $"https://modelcontextprotocol.io/specification/{protocolFeatures.SchemaVersion}/changelog",
+                RequirementRevision = protocolFeatures.SchemaVersion,
+                ObservedOutcome = ValidationOutcome.NotApplicable,
                 GateOverride = GateOutcome.Note,
                 Summary = feature.Value == ProtocolFeatureLifecycle.Deprecated
                     ? $"Protocol feature '{feature.Key}' is deprecated for schema {protocolFeatures.SchemaVersion}."
                     : $"Protocol feature '{feature.Key}' is removed/replaced for schema {protocolFeatures.SchemaVersion}.",
+                Recommendation = "This is revision guidance, not an observed target defect or a passed conformance check. Apply the selected revision's replacement requirements.",
                 Metadata = new Dictionary<string, string>
                 {
                     ["feature"] = feature.Key,

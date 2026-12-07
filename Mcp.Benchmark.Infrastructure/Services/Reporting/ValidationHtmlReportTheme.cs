@@ -270,8 +270,9 @@ button:disabled { color: var(--muted); cursor: default; }
     .decision-panel .decision-facts { border-left: 1px solid #66778a; border-top: 0; padding: 0 0 0 1rem; font-size: 9pt; }
     .decision-panel .decision-context { grid-template-columns: repeat(5, minmax(0, 1fr)); font-size: 8.5pt; margin-top: .75rem; padding-top: .75rem; gap: .75rem; }
     .decision-panel .section-kicker { color: inherit; }
-    .supporting-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; break-inside: avoid; }
-    .support-card { padding: 1rem; border-color: #66778a; }
+    .supporting-cards { grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: .75rem; break-inside: auto; }
+    .next-action-card { grid-row: 1; }
+    .support-card { padding: 1rem; border-color: #66778a; break-inside: avoid; }
     .support-card:only-child { grid-column: 1 / -1; }
     .support-card h2 { font-size: 11pt; margin-bottom: .5rem; }
     .next-action-summary { font-size: 11pt; }

@@ -35,7 +35,7 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine();
         sb.AppendLine("| Metric | Value |");
         sb.AppendLine("| :--- | :--- |");
-        sb.AppendLine($"| **Server Endpoint** | `{EscapeInlineCode(result.ServerConfig.Endpoint)}` |");
+        sb.AppendLine($"| **Server Endpoint** | `{EscapeInlineCode(ReportContextFormatter.FormatTargetEndpoint(result.ServerConfig))}` |");
         sb.AppendLine($"| **Validation Identifier** | `{result.ValidationId}` |");
         sb.AppendLine($"| **Assurance Profile** | `{EscapeInlineCode(result.Assurance.Profile.ProfileId)}` |");
         if (ReportContextFormatter.DescribeSafeInventoryAssurance(result) is { } inventoryScope)
@@ -86,6 +86,11 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine();
 
         AppendAssuranceSection(sb, result.Assurance, ref sectionNumber);
+        if (ReportContextFormatter.DescribeReadWorkloadScope(result.PerformanceTesting) is { } selectedWorkloadScope)
+        {
+            sb.AppendLine(EscapeMarkdownText(selectedWorkloadScope));
+            sb.AppendLine();
+        }
 
         AppendOperationalMetricsSection(sb, result.Run.OperationalMetrics, ref sectionNumber);
 
@@ -106,6 +111,8 @@ public class MarkdownReportGenerator : IReportGenerator
         sb.AppendLine($"## {sectionNumber++}. Measurement Matrix");
         sb.AppendLine();
         sb.AppendLine("These category measurements are supporting evidence. They do not replace the independent assurance assessments above.");
+        if (result.SecurityTesting != null)
+            sb.AppendLine(EscapeMarkdownText(ReportContextFormatter.DescribeSecurityMeasurement(result)));
         sb.AppendLine();
         sb.AppendLine("| Category | Status | Score | Issues |");
         sb.AppendLine("| :--- | :---: | :---: | :---: |");
@@ -120,9 +127,11 @@ public class MarkdownReportGenerator : IReportGenerator
 
         if (includeDetailedSections && result.PerformanceTesting != null)
         {
-            sb.AppendLine($"## {sectionNumber++}. Performance Calibration");
+            sb.AppendLine($"## {sectionNumber++}. {(result.PerformanceTesting.ReadWorkload == null ? "Performance Calibration" : "Read-operation Workload")}");
             sb.AppendLine();
-            sb.AppendLine("Performance is assessed using a synthetic load probe rather than a workload-specific SLA benchmark.");
+            sb.AppendLine(ReportContextFormatter.DescribeReadWorkload(result.PerformanceTesting) is { } workloadDescription
+                ? EscapeMarkdownText(workloadDescription)
+                : "Performance is assessed using a synthetic load probe rather than a workload-specific SLA benchmark.");
             sb.AppendLine("For public or remote SaaS endpoints, partial failures under synthetic pressure are reported as advisory when they look like capacity limits or edge protections rather than protocol instability.");
             sb.AppendLine();
             if (result.PerformanceTesting.Findings.Any())
@@ -141,7 +150,8 @@ public class MarkdownReportGenerator : IReportGenerator
         {
             sb.AppendLine($"## {sectionNumber++}. Security Assessment");
             sb.AppendLine();
-            sb.AppendLine($"**Security Score:** {result.SecurityTesting.SecurityScore:F1}%");
+            sb.AppendLine($"**Security diagnostic score:** {result.SecurityTesting.SecurityScore:F1}/100");
+            sb.AppendLine(EscapeMarkdownText(ReportContextFormatter.DescribeSecurityMeasurement(result)));
             sb.AppendLine();
 
             if (result.SecurityTesting.AuthenticationTestResult?.TestScenarios?.Any() == true)
@@ -279,8 +289,9 @@ public class MarkdownReportGenerator : IReportGenerator
                 {
                     sb.AppendLine($"### Tool: `{tool.ToolName}`");
                     sb.AppendLine();
-                    sb.AppendLine($"**Status:** {GetStatusIcon(tool.Status)} {tool.Status}");
-                    sb.AppendLine($"**Execution Time:** {tool.ExecutionTimeMs:F2}ms");
+                    sb.AppendLine($"**Status:** {GetStatusIcon(tool.Status)} {ReportContextFormatter.FormatToolStatus(tool)}");
+                    sb.AppendLine($"**Execution Time:** {(tool.RecordedCalls != null || tool.MetadataInspected.HasValue
+                        ? ReportContextFormatter.FormatToolTime(tool) : $"{tool.ExecutionTimeMs:F2}ms")}");
 
                     if (!string.IsNullOrWhiteSpace(tool.DisplayTitle) ||
                         tool.ReadOnlyHint.HasValue ||
@@ -575,10 +586,13 @@ public class MarkdownReportGenerator : IReportGenerator
 
                 sb.AppendLine("| Metric | Result | Verdict |");
                 sb.AppendLine("| :--- | :--- | :--- |");
-                sb.AppendLine($"| **Average Latency** | {result.PerformanceTesting.LoadTesting.AverageResponseTimeMs:F2} ms | {GetPerformanceVerdict(result.PerformanceTesting.LoadTesting.AverageResponseTimeMs)} |");
-                sb.AppendLine($"| **95th-Percentile Latency** | {result.PerformanceTesting.LoadTesting.P95ResponseTimeMs:F2} ms | - |");
+                var hasLatencySamples = result.PerformanceTesting.ReadWorkload == null || result.PerformanceTesting.LoadTesting.TimingSampleCount > 0;
+                var latencyVerdict = result.PerformanceTesting.ReadWorkload == null
+                    ? GetPerformanceVerdict(result.PerformanceTesting.LoadTesting.AverageResponseTimeMs) : result.PerformanceTesting.Status.ToString();
+                sb.AppendLine($"| **Average Latency** | {(hasLatencySamples ? $"{result.PerformanceTesting.LoadTesting.AverageResponseTimeMs:F2} ms" : "Not recorded")} | {latencyVerdict} |");
+                sb.AppendLine($"| **95th-Percentile Latency** | {(hasLatencySamples ? $"{result.PerformanceTesting.LoadTesting.P95ResponseTimeMs:F2} ms" : "Not recorded")} | - |");
                 sb.AppendLine($"| **Throughput** | {result.PerformanceTesting.LoadTesting.RequestsPerSecond:F2} requests/second | - |");
-                sb.AppendLine($"| **Error Rate** | {result.PerformanceTesting.LoadTesting.ErrorRate:F2}% | {(result.PerformanceTesting.LoadTesting.ErrorRate > 0 ? "⚠️ Check Logs" : "✅ Clean")} |");
+                sb.AppendLine($"| **Error Rate** | {result.PerformanceTesting.LoadTesting.ErrorRate:F2}% | {(result.PerformanceTesting.ReadWorkload != null ? result.PerformanceTesting.Status.ToString() : result.PerformanceTesting.LoadTesting.ErrorRate > 0 ? "⚠️ Check Logs" : "✅ Clean")} |");
                 sb.AppendLine($"| **Requests** | {result.PerformanceTesting.LoadTesting.SuccessfulRequests}/{result.PerformanceTesting.LoadTesting.TotalRequests} successful | - |");
                 if (result.PerformanceTesting.LoadTesting.ProbeRoundsExecuted > 1)
                 {

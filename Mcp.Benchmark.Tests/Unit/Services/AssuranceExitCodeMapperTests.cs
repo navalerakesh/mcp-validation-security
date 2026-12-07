@@ -22,11 +22,11 @@ public sealed class AssuranceExitCodeMapperTests
 
         if (admitted)
         {
-            errors.Should().BeEmpty();
+            errors.Should().ContainSingle().Which.Should().Contain("Exact operation/input selection");
             ToolScenarioInputs.CapturePromptScenarios(prompts).Should().HaveCount(ToolScenarioInputs.MaximumScenarios);
         }
         else
-            errors.Should().ContainSingle().Which.Should().Contain("PromptTesting.CustomScenarios cannot be executed");
+            errors.Should().ContainSingle(error => error.Contains("PromptTesting.CustomScenarios cannot be executed"));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class AssuranceExitCodeMapperTests
 
         var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true);
 
-        errors.Should().ContainSingle().Which.Should()
+        errors.Should().ContainSingle(error => error.Contains("PromptTesting.CustomScenarios")).Which.Should()
             .Contain("PromptTesting.CustomScenarios cannot be executed").And.NotContain(canary);
         prompts.CustomScenarios.Single().Arguments!["query"].Should().Be(canary);
     }
@@ -76,8 +76,8 @@ public sealed class AssuranceExitCodeMapperTests
         if (variant == "unavailable") scenario.Parameters = null;
         configuration.Validation.Categories.ToolTesting.CustomScenarios.Add(scenario);
         var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true);
-        if (admitted) errors.Should().BeEmpty();
-        else errors.Should().ContainSingle().Which.Should().Contain("ToolTesting.CustomScenarios");
+        if (admitted) errors.Should().ContainSingle().Which.Should().Contain("Exact operation/input selection");
+        else errors.Should().ContainSingle(error => error.Contains("ToolTesting.CustomScenarios"));
     }
 
     [Theory]
@@ -152,9 +152,11 @@ public sealed class AssuranceExitCodeMapperTests
         categories.SecurityTesting.TestBufferOverflow = true;
         categories.SecurityTesting.TestResourceExhaustion = true;
         var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true);
-        errors.Should().HaveCount(5).And.OnlyHaveUniqueItems();
+        errors.Should().HaveCount(7).And.OnlyHaveUniqueItems();
+        errors.Should().Contain(error => error.Contains("Exact operation/input selection"));
         errors.Should().Contain(error => error.Contains("ToolTesting.CustomScenarios") && error.Contains("cannot be executed"));
-        errors.Should().Contain(error => error.Contains("PerformanceTesting.CustomScenarios") && error.Contains("cannot be executed"));
+        errors.Should().Contain(error => error.Contains("PerformanceTesting.CustomScenarios") && error.Contains("bounded name"));
+        errors.Should().Contain(error => error.Contains("LoadTestDurationSeconds") && error.Contains("bound the entire read workload"));
         errors.Should().Contain(error => error.Contains("Target-memory") && error.Contains("operator-owned observer"));
         errors.Should().Contain(error => error.Contains("Buffer-overflow") && error.Contains("isolated stress harness"));
         errors.Should().Contain(error => error.Contains("Resource-exhaustion") && error.Contains("isolated stress harness"));

@@ -87,7 +87,13 @@ public class PerformanceTestingConfig
     private int? _loadTestDurationSeconds;
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasCatalogWork => TestConcurrentRequests || TestResponseTimes || TestThroughput;
+    public bool HasCatalogWork => !HasReadWorkload && (TestConcurrentRequests || TestResponseTimes || TestThroughput);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasReadWorkload => CustomScenarios is { Count: > 0 };
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasWork => HasCatalogWork || HasReadWorkload;
 
     /// <summary>
     /// Gets or sets whether to perform concurrent request testing.
@@ -138,8 +144,8 @@ public class PerformanceTestingConfig
     public int ResponseTimeThresholdMs { get; set; } = 1000;
 
     /// <summary>
-    /// Gets or sets custom performance test scenarios. Nonempty scenarios are
-    /// unsupported by this build and rejected during configuration admission.
+    /// Selects at most one bounded read workload by exact custom tool scenario name.
+    /// Arguments and required result assertions remain owned by ToolTesting.CustomScenarios.
     /// </summary>
     public List<PerformanceTestScenario> CustomScenarios { get; set; } = new();
 
@@ -156,8 +162,7 @@ public class PerformanceTestingConfig
             errors.Add("Target-memory assessment requires an operator-owned observer; this build has no target-memory observer admission contract (PerformanceTesting.TestMemoryUsage).");
         if (ResponseTimeThresholdMs <= 0)
             errors.Add("PerformanceTesting.ResponseTimeThresholdMs must be a positive millisecond limit.");
-        if (CustomScenarios is not { Count: 0 })
-            errors.Add("PerformanceTesting.CustomScenarios cannot be executed by this build; use an empty list for the generic tools/list load probe.");
+        errors.AddRange(Mcp.Benchmark.Core.Services.ReadOperationWorkloads.GetConfigurationErrors(this));
         return errors;
     }
 }
@@ -182,13 +187,15 @@ public class PerformanceTestScenario
     /// </summary>
     public int ConcurrentUsers { get; set; } = 10;
 
+    public int WarmupRequests { get; set; }
+
     /// <summary>
-    /// Gets or sets the target method or operation to test.
+    /// Exact ToolTesting.CustomScenarios tool name whose admitted inputs are reused.
     /// </summary>
     public string Target { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the test parameters to use.
+    /// Reserved. Must remain empty; inputs belong to the referenced tool scenario.
     /// </summary>
     public Dictionary<string, object> Parameters { get; set; } = new();
 }

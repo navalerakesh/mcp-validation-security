@@ -210,14 +210,18 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
             }
 
             ValidationInvocationScope.EnsureAllowed(json);
-            AdmitOutboundMessage(method, cancellationToken);
-            ValidationObservability.RecordRequestStarted(method);
-            requestStopwatch = Stopwatch.StartNew();
-            await serverProcess.StandardInput.WriteLineAsync(json.AsMemory(), cancellationToken);
+            await ValidationDispatchBoundary.Dispatch(() =>
+            {
+                AdmitOutboundMessage(method, cancellationToken);
+                ValidationDispatchBoundary.NotifyDispatch();
+                ValidationObservability.RecordRequestStarted(method);
+                requestStopwatch = Stopwatch.StartNew();
+                return serverProcess.StandardInput.WriteLineAsync(json.AsMemory(), cancellationToken);
+            });
             await serverProcess.StandardInput.FlushAsync();
 
             var responseLine = await ReadResponseLineAsync(serverProcess.StandardOutput, TimeSpan.FromSeconds(30), cancellationToken);
-            requestStopwatch.Stop();
+            requestStopwatch!.Stop();
 
             if (string.IsNullOrEmpty(responseLine))
             {
@@ -439,11 +443,14 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
                 result.ActualOutcome = "STDIO session requires an explicit restart after an incomplete or replaced exchange.";
                 return result;
             }
-            AdmitOutboundMessage("rpc.timeout.probe", cancellationToken, activeProbe: true);
-            ValidationObservability.RecordRequestStarted("timeout-probe");
-            result.Executed = true;
             var sw = Stopwatch.StartNew();
-            await serverProcess.StandardInput.WriteLineAsync(rawRequest.AsMemory(), cancellationToken);
+            await ValidationDispatchBoundary.Dispatch(() =>
+            {
+                AdmitOutboundMessage("rpc.timeout.probe", cancellationToken, activeProbe: true);
+                ValidationObservability.RecordRequestStarted("timeout-probe");
+                result.Executed = true;
+                return serverProcess.StandardInput.WriteLineAsync(rawRequest.AsMemory(), cancellationToken);
+            });
             await serverProcess.StandardInput.FlushAsync();
 
             var timedOutRead = await ReadLineWithTimeoutAsync(serverProcess.StandardOutput, TimeSpan.Zero, cancellationToken);
@@ -693,10 +700,13 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
                     Error = "STDIO session requires an explicit restart after an incomplete or replaced exchange.",
                     ProbeContext = CreateProbeContext(method, requestId, -1, false, "STDIO session is not available for this request.", protocolVersion)
                 };
-            AdmitOutboundMessage(method, cancellationToken, activeProbe: true);
-            ValidationObservability.RecordRequestStarted("raw-json");
-            requestStarted = true;
-            await serverProcess.StandardInput.WriteLineAsync(rawJson.AsMemory(), cancellationToken);
+            await ValidationDispatchBoundary.Dispatch(() =>
+            {
+                AdmitOutboundMessage(method, cancellationToken, activeProbe: true);
+                ValidationObservability.RecordRequestStarted("raw-json");
+                requestStarted = true;
+                return serverProcess.StandardInput.WriteLineAsync(rawJson.AsMemory(), cancellationToken);
+            });
             await serverProcess.StandardInput.FlushAsync();
 
             var responseLine = await ReadLineWithTimeoutAsync(serverProcess.StandardOutput,
@@ -803,10 +813,13 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
             if (_sessionUncertain || !ReferenceEquals(serverProcess, _serverProcess))
                 return CreateUnavailableStdioProbeResponse(request, "STDIO session requires an explicit restart after an incomplete or replaced exchange.");
             var sw = Stopwatch.StartNew();
-            AdmitOutboundMessage(method, cancellationToken, activeProbe: true);
-            ValidationObservability.RecordRequestStarted("message-exchange");
-            requestStarted = true;
-            await serverProcess.StandardInput.WriteLineAsync(request.RawMessage.AsMemory(), cancellationToken);
+            await ValidationDispatchBoundary.Dispatch(() =>
+            {
+                AdmitOutboundMessage(method, cancellationToken, activeProbe: true);
+                ValidationObservability.RecordRequestStarted("message-exchange");
+                requestStarted = true;
+                return serverProcess.StandardInput.WriteLineAsync(request.RawMessage.AsMemory(), cancellationToken);
+            });
             await serverProcess.StandardInput.FlushAsync();
 
             var responseLine = await ReadLineWithTimeoutAsync(serverProcess.StandardOutput, timeout, cancellationToken);
@@ -1136,13 +1149,16 @@ public class StdioMcpClientAdapter : IMcpHttpClient, IDisposable, IAsyncDisposab
             method = McpSpecConstants.InitializedNotification
         }, _jsonOptions);
 
-        AdmitOutboundMessage(McpSpecConstants.InitializedNotification, cancellationToken);
-        ValidationObservability.RecordRequestStarted(McpSpecConstants.InitializedNotification);
         var stopwatch = Stopwatch.StartNew();
         var written = false;
         try
         {
-            await _serverProcess.StandardInput.WriteLineAsync(notificationJson.AsMemory(), cancellationToken);
+            await ValidationDispatchBoundary.Dispatch(() =>
+            {
+                AdmitOutboundMessage(McpSpecConstants.InitializedNotification, cancellationToken);
+                ValidationObservability.RecordRequestStarted(McpSpecConstants.InitializedNotification);
+                return _serverProcess.StandardInput.WriteLineAsync(notificationJson.AsMemory(), cancellationToken);
+            });
             await _serverProcess.StandardInput.FlushAsync();
             written = true;
         }

@@ -351,7 +351,7 @@ This resource interface follows the dated [MCP 2025-11-25 resource contract](htt
 
 ## Security Behavior
 
-The unreleased `native` assurance profile is available only through an
+Available since 3.3.0, the `native` assurance profile is available only through an
 operator-approved exact HTTPS context with explicit Standard/Elevated admission.
 The wrapper checks the CLI's declared native contract capability before consuming
 that context. It never accepts a caller-selected execution mode; reviewed native

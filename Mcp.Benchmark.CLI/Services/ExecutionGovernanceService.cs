@@ -13,6 +13,9 @@ namespace Mcp.Benchmark.CLI.Services;
 
 public sealed class ExecutionGovernanceService : IExecutionGovernanceService
 {
+    public IDisposable? PrepareAssessmentJournal(ToolTestingConfig configuration, McpServerConfig server) =>
+        Mcp.Benchmark.Infrastructure.Services.SavedAssessmentJournalStorage.Prepare(configuration, server);
+
     public async Task<IReadOnlyList<string>> ValidateTargetResolutionAsync(
         ExecutionPlan plan,
         CancellationToken cancellationToken = default)
@@ -67,6 +70,9 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             InvocationSelection.Capture(categories.PromptTesting.SpecificPrompts);
             InvocationSelection.Capture(categories.ResourceTesting.SpecificResources);
             ToolScenarioInputs.CaptureScenarios(categories.ToolTesting);
+            SavedAssessmentPlans.Capture(categories.ToolTesting);
+            if (categories.ToolTesting.AssessmentPlan is { } assessmentPlan)
+                Mcp.Benchmark.Infrastructure.Services.SavedAssessmentJournalStorage.ValidateLocation(assessmentPlan.RecoveryJournalPath, outputDirectory);
             ToolScenarioInputs.CapturePromptScenarios(categories.PromptTesting);
         }
         catch (ArgumentException exception)
@@ -516,7 +522,7 @@ public sealed class ExecutionGovernanceService : IExecutionGovernanceService
             checks.Add("security-testing");
         }
 
-        if (categories.PerformanceTesting.HasCatalogWork)
+        if (categories.PerformanceTesting.HasWork)
         {
             checks.Add("performance-testing");
         }

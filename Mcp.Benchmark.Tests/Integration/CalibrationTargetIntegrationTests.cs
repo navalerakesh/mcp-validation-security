@@ -16,15 +16,18 @@ using WireMock.ResponseBuilders;
 
 namespace Mcp.Benchmark.Tests.Integration;
 
-public sealed class CalibrationTargetIntegrationTests : IClassFixture<McpServerTestFixture>
+public sealed class CalibrationTargetIntegrationTests : IDisposable
 {
     private const string AdmittedFixtureToken = "owned-calibration-credential";
+    private const int ScenarioTimeoutMs = 10000;
     private readonly McpServerTestFixture _fixture;
     private readonly ProtocolComplianceValidator _protocolValidator;
     private readonly SecurityValidator _securityValidator;
 
-    public CalibrationTargetIntegrationTests(McpServerTestFixture fixture)
+    public CalibrationTargetIntegrationTests()
     {
+        var fixture = new McpServerTestFixture();
+        fixture.HttpClient.Timeout = TimeSpan.FromMilliseconds(ScenarioTimeoutMs);
         _fixture = fixture;
         var ruleRegistry = new ProtocolRuleRegistry();
         var applicabilityResolver = new ValidationApplicabilityResolver(new EmbeddedSchemaRegistry());
@@ -46,6 +49,8 @@ public sealed class CalibrationTargetIntegrationTests : IClassFixture<McpServerT
                 loggerFactory.CreateLogger<McpCompliantAuthValidator>(),
                 fixture.McpClient));
     }
+
+    public void Dispose() => _fixture.Dispose();
 
     [Theory]
     [InlineData(false, true)]
@@ -91,6 +96,20 @@ public sealed class CalibrationTargetIntegrationTests : IClassFixture<McpServerT
     }
 
     [Fact]
+    public async Task CalibrationTransport_ShouldHonorTheDeclaredScenarioWindow()
+    {
+        _fixture.ResetMockServer();
+        _fixture.MockServer.Given(Request.Create().WithPath("/mcp"))
+            .RespondWith(JsonRpcSuccess().WithDelay(TimeSpan.FromSeconds(6)));
+        var server = _fixture.CreateTestServerConfig(timeoutMs: ScenarioTimeoutMs);
+        _fixture.McpClient.SetAuthentication(server.Authentication);
+        _fixture.McpClient.ConfigureHttpDiscoveryRetries(0, 0);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(server.TimeoutMs));
+        var response = await _fixture.McpClient.CallAsync(server.Endpoint!, "tools/list", new { }, deadline.Token);
+        response.IsSuccess.Should().BeTrue("the owned response completes inside the declared scenario window: {0}", response.Error);
+    }
+
+    [Fact]
     public async Task RunnableHttpTargets_ShouldMatchCorpusVerdictsAndScoreRanges()
     {
         var observedScores = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -100,7 +119,7 @@ public sealed class CalibrationTargetIntegrationTests : IClassFixture<McpServerT
             ConfigureTarget(targetKind);
             var serverConfig = targetKind == "vulnerable"
                 ? _fixture.CreateAuthenticatedServerConfig(token: AdmittedFixtureToken)
-                : _fixture.CreateTestServerConfig(timeoutMs: 10000);
+                : _fixture.CreateTestServerConfig(timeoutMs: ScenarioTimeoutMs);
             _fixture.McpClient.SetAuthentication(serverConfig.Authentication);
 
             var protocolResult = await _protocolValidator.ValidateJsonRpcComplianceAsync(

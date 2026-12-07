@@ -16,12 +16,12 @@ public sealed class WindowsFactAttribute : FactAttribute
     public WindowsFactAttribute()
     {
         if (!OperatingSystem.IsWindows())
-            Skip = "Requires native Windows job objects; portable compilation is not Windows qualification.";
+            Skip = "Requires native Windows APIs; portable compilation is not Windows qualification.";
     }
 }
 
 [Trait("Category", "WindowsNative")]
-public sealed class WindowsSupervisorNativeTests
+public sealed partial class WindowsSupervisorNativeTests
 {
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
 

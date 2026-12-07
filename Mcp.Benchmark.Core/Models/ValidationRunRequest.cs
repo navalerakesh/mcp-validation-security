@@ -14,7 +14,10 @@ public sealed class ValidationRunRequest
     {
         configuration.TestExecution?.ValidateSupportedSettings(configuration.Server.TimeoutMs, configuration.Execution?.TimeoutSeconds);
         if (configuration.Validation?.Categories?.ToolTesting is { } tools)
+        {
             ToolScenarioInputs.CaptureScenarios(tools);
+            SavedAssessmentPlans.Capture(tools);
+        }
         if (configuration.Validation?.Categories?.PromptTesting is { } prompts)
             ToolScenarioInputs.CapturePromptScenarios(prompts);
         if (configuration.Validation?.Categories is { } categories)

@@ -188,7 +188,7 @@ Server reflected untrusted prompt content without sanitization.
 - Outcome: **Violated**; dimension: Security; requirement: SecurityControl
 - Authority: DeterministicSecurity; recorded confidence: High
 - Applicability: Applicable; No reason recorded.
-- Source revision: `2026-12-02.2`; source: `Not recorded`
+- Source revision: `2026-12-05.1`; source: `Not recorded`
 - Recorded correction: Sanitize and label untrusted content before returning it.
 - Evidence reference: `probe-prompt-get-reflection-200`
 - Evidence reference: `security-vulnerability:v2:c2eef5c3f2472f9da79ffd519c6f400680d576e8b242481ec4fac3a08c67a46f`
@@ -370,6 +370,7 @@ Score reflects observed behavior. Evidence coverage and confidence describe how 
 ## 8. Measurement Matrix
 
 These category measurements are supporting evidence. They do not replace the independent assurance assessments above.
+Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: IssuesFound. Baseline security evidence: 1 covered of 1 applicable declarations; 0 not applicable. Deterministic control claims: 1. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.
 
 | Category | Status | Score | Issues |
 | :--- | :---: | :---: | :---: |
@@ -387,7 +388,8 @@ For public or remote SaaS endpoints, partial failures under synthetic pressure a
 
 ## 10. Security Assessment
 
-**Security Score:** 69.0%
+**Security diagnostic score:** 69.0/100
+Diagnostic score on a 0-100 scale, not a percentage of security controls verified. Recorded security assurance: IssuesFound. Baseline security evidence: 1 covered of 1 applicable declarations; 0 not applicable. Deterministic control claims: 1. These are separate populations; missing evidence is not a pass. See Coverage and the claims ledger for reasons.
 
 ### Authentication Analysis
 | Scenario | Method | Expected | Actual | HTTP | Analysis | Status |

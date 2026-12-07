@@ -16,6 +16,12 @@ public interface ISchemaValidator
     /// <returns>A result indicating success or failure with error details.</returns>
     SchemaValidationResult Validate(JsonNode? instance, JsonNode schema);
 
+    SchemaValidationResult ValidateWithBoundedPatterns(JsonNode? instance, JsonNode schema) => new()
+    {
+        IsValid = false,
+        Errors = ["This schema validator does not support bounded pattern evaluation."]
+    };
+
     /// <summary>
     /// Validates that a JSON node represents a valid JSON Schema.
     /// </summary>

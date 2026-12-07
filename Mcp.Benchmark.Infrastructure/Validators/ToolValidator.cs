@@ -19,7 +19,7 @@ using Mcp.Benchmark.Infrastructure.Utilities;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
 
-public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
+public partial class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 {
     private readonly IMcpHttpClient _httpClient;
     private readonly ISchemaValidator _schemaValidator;
@@ -51,7 +51,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
     public async Task<ToolTestResult> ValidateToolDiscoveryAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
-        var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
+        var assessment = SavedAssessmentPlans.Capture(config);
+        var selection = InvocationSelection.Capture(assessment.Count > 0 ? assessment.Select(item => item.ToolName).Distinct(StringComparer.Ordinal)
+            : explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Discovery", async (result, ct) =>
         {
             var capabilitySnapshot = config.CapabilitySnapshot;
@@ -373,6 +375,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             if (!selectionResolved)
                 result.Issues.Add("Tool invocation selection requires a complete catalog with one entry for every selected identity; no tool was invoked.");
 
+            if (assessment.Count > 0)
+                return await ExecuteAssessmentPlanAsync(serverConfig, config, toolsList, result, selectionResolved, ct, cancellationToken);
+
             // Validate each tool and apply static content safety analysis
             foreach (var tool in toolsList)
             {
@@ -541,7 +546,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             {
                 result.Status = result.MetadataValid ? TestStatus.Inconclusive : TestStatus.Failed;
                 result.ExecutionSuccessful = false;
-                result.Issues.Add("Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.");
+                result.Issues.Add(InputAdmissionDiagnostic(tool.Name, explicitArguments));
                 return result;
             }
             var toolCallStartTime = DateTime.UtcNow;
@@ -987,7 +992,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         return parts.Length == 2 && parts.All(part => part.All(char.IsDigit) && int.TryParse(part, out var size) && size > 0);
     }
 
-    private void ValidateStructuredContentAgainstOutputSchema(JsonElement resultObj, IndividualToolResult result, ToolInfo tool, ToolStructuredOutputShape outputShape)
+    private static void ValidateStructuredContentAgainstOutputSchema(JsonElement resultObj, IndividualToolResult result, ToolInfo tool,
+        ToolStructuredOutputShape outputShape, ISchemaValidator schemaValidator)
     {
         if (outputShape == ToolStructuredOutputShape.NotDefined) return;
         var hasStructuredContent = resultObj.TryGetProperty("structuredContent", out var structuredContent);
@@ -1037,7 +1043,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             return;
         }
 
-        var validationResult = _schemaValidator.Validate(structuredContentNode, outputSchemaNode);
+        var validationResult = schemaValidator.Validate(structuredContentNode, outputSchemaNode);
         if (!validationResult.IsValid)
         {
             var hasProcessingError = SchemaValidationHelpers.HasSchemaProcessingError(validationResult);
@@ -1056,6 +1062,8 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
     public async Task<ToolTestResult> ValidateToolExecutionAsync(McpServerConfig serverConfig, ToolTestingConfig config, CancellationToken cancellationToken = default)
     {
+        if (config.AssessmentPlan != null)
+            return await ValidateToolDiscoveryAsync(serverConfig, config, cancellationToken);
         var explicitArguments = ToolScenarioInputs.CaptureScenarios(config);
         var selection = InvocationSelection.Capture(explicitArguments.Count > 0 ? explicitArguments.Keys : config.SpecificTools);
         var completed = await ExecuteValidationAsync<ToolTestResult>(serverConfig, "Tool Execution", async (result, ct) =>
@@ -1162,7 +1170,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                     {
                         toolResult.Status = TestStatus.Inconclusive;
                         toolResult.ExecutionSuccessful = false;
-                        toolResult.Issues.Add("Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.");
+                        toolResult.Issues.Add(InputAdmissionDiagnostic(tool.Name, explicitArguments));
                         continue;
                     }
                     var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1287,7 +1295,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         });
     }
 
-    private static ToolInfo? ParseToolItem(JsonElement tool, IList<string> issues, Action<bool> reportMalformedItem)
+    internal static ToolInfo? ParseToolItem(JsonElement tool, IList<string> issues, Action<bool> reportMalformedItem)
     {
         JsonElement name = default;
         var invalidRequiredShape = tool.ValueKind != JsonValueKind.Object ||
@@ -1446,6 +1454,16 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
     private bool TryCreateToolCallParams(ToolInfo tool, McpServerConfig server, IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ToolCallParameters? parameters)
+        => TryCreateToolCallParams(tool, server, explicitArguments, _schemaRegistry, _schemaValidator, out parameters);
+
+    private static string InputAdmissionDiagnostic(string toolName, IReadOnlyDictionary<string, CapturedToolScenario> inputs) =>
+        inputs.ContainsKey(toolName)
+            ? "Tool invocation was not attempted: explicit operator arguments were not admitted by input-schema validation. Resolve invalid arguments or unsupported schema evaluation (including pattern character/syntax support, patternProperties, references, dialect or work limits); no synthetic fallback was used."
+            : "Tool invocation was not attempted: a bounded schema-valid synthetic argument set could not be established.";
+
+    internal static bool TryCreateToolCallParams(ToolInfo tool, McpServerConfig server,
+        IReadOnlyDictionary<string, CapturedToolScenario> explicitArguments, ISchemaRegistry schemaRegistry,
+        ISchemaValidator schemaValidator, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ToolCallParameters? parameters)
     {
         parameters = null;
         if (!tool.HasInputSchema) return false;
@@ -1462,7 +1480,11 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             arguments = generated;
         }
         var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText());
-        if (schema is null || !_schemaValidator.Validate(arguments, schema).IsValid) return false;
+        if (schema is null) return false;
+        var validation = inspection.RequiresBoundedEvaluation
+            ? schemaValidator.ValidateWithBoundedPatterns(arguments, schema)
+            : schemaValidator.Validate(arguments, schema);
+        if (!validation.IsValid) return false;
         var capturedArguments = JsonSerializer.SerializeToElement(arguments);
         if (string.Equals(server.Transport, "http", StringComparison.OrdinalIgnoreCase) && ProtocolEraVersions.IsModern(server.ProtocolVersion) &&
             !inspection.TryCreateParameterHeaders(capturedArguments, out _)) return false;
@@ -1470,7 +1492,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         if (supplied is { ClientInputRounds.Count: > 0 })
         {
             if (!ProtocolEraVersions.IsModern(server.ProtocolVersion)) return false;
-            capabilities = SyntheticToolClientInputs.CreateCapabilities(supplied, server.ProtocolVersion!, _schemaRegistry, _schemaValidator);
+            capabilities = SyntheticToolClientInputs.CreateCapabilities(supplied, server.ProtocolVersion!, schemaRegistry, schemaValidator);
         }
         parameters = new ToolCallParameters(tool.Name, capturedArguments, tool.InputSchema) { ClientCapabilities = capabilities };
         return true;
@@ -1490,6 +1512,10 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
 
     private void ValidatePositiveToolResponse(JsonRpcResponse response, ToolInfo tool, IndividualToolResult result,
         ToolStructuredOutputShape outputShape, string? protocolVersion)
+        => AssessPositiveToolResponse(response, tool, result, outputShape, protocolVersion, _schemaRegistry, _schemaValidator);
+
+    internal static void AssessPositiveToolResponse(JsonRpcResponse response, ToolInfo tool, IndividualToolResult result,
+        ToolStructuredOutputShape outputShape, string? protocolVersion, ISchemaRegistry schemaRegistry, ISchemaValidator schemaValidator)
     {
         result.ExecutionSuccessful = false;
         result.Status = TestStatus.Inconclusive;
@@ -1531,7 +1557,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 return;
             }
             var validation = ContentExecutionEvidence.ValidateCompletedResponse(response, protocolVersion,
-                "CallToolResult", _schemaRegistry, _schemaValidator);
+                "CallToolResult", schemaRegistry, schemaValidator);
             if (validation is null) return;
             if (!validation.IsValid)
             {
@@ -1562,7 +1588,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
             }
             if (tool.HasOutputSchema && !new SchemaInspectionContext(tool.OutputSchema).CanEvaluateSuppliedArguments()) return;
             var inspected = new IndividualToolResult { ToolName = tool.Name, MetadataValid = true, Status = TestStatus.Passed };
-            ValidateStructuredContentAgainstOutputSchema(payload, inspected, tool, outputShape);
+            ValidateStructuredContentAgainstOutputSchema(payload, inspected, tool, outputShape, schemaValidator);
             result.Status = inspected.Findings.Any(finding => finding.Severity >= ValidationFindingSeverity.High)
                 ? TestStatus.Failed : inspected.Findings.Count > 0 || !inspected.MetadataValid ? TestStatus.Inconclusive : TestStatus.Passed;
             result.ExecutionSuccessful = result.Status == TestStatus.Passed;
@@ -1592,9 +1618,9 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
                 Source = ValidationRuleSource.Spec,
                 Requirement = ProtocolRuleRequirement.Must,
                 RequirementRevision = SchemaRegistryProtocolVersions.IsAvailableVersion(protocolVersion)
-                    ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(protocolVersion, _schemaRegistry) : null,
+                    ? SchemaRegistryProtocolVersions.NormalizeRequestedVersion(protocolVersion, schemaRegistry) : null,
                 ObservedOutcome = ValidationOutcome.Failed,
-                SpecReference = $"https://modelcontextprotocol.io/specification/{SchemaValidationHelpers.ResolveProtocolVersion(_schemaRegistry, protocolVersion).Value}/schema#calltoolresult",
+                SpecReference = $"https://modelcontextprotocol.io/specification/{SchemaValidationHelpers.ResolveProtocolVersion(schemaRegistry, protocolVersion).Value}/schema#calltoolresult",
                 Summary = "The completed tool response does not satisfy the selected protocol schema.",
                 Recommendation = "Return a valid tools/call response for the negotiated protocol; inspect response content privately."
             }, "The completed tool response failed protocol schema validation; response content is not retained.");
@@ -1621,7 +1647,7 @@ public class ToolValidator : BaseValidator<ToolValidator>, IToolValidator
         return parameterNames;
     }
 
-    private class ToolInfo
+    internal sealed class ToolInfo
     {
         public string Name { get; set; } = string.Empty;
         public string? Title { get; set; }

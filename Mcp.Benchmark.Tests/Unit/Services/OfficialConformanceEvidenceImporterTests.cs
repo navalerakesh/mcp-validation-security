@@ -10,6 +10,103 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class OfficialConformanceEvidenceImporterTests
 {
+    [Theory]
+    [InlineData("empty-id")]
+    [InlineData("long-id")]
+    [InlineData("empty-revision")]
+    [InlineData("long-revision")]
+    [InlineData("execution")]
+    [InlineData("run-id")]
+    [InlineData("code-hash")]
+    [InlineData("lock-hash")]
+    [InlineData("manifest-hash")]
+    [InlineData("missing-intentions")]
+    [InlineData("too-many-intentions")]
+    [InlineData("missing-limits")]
+    [InlineData("missing-observations")]
+    [InlineData("zero-limit")]
+    [InlineData("excessive-limit")]
+    [InlineData("negative-requests")]
+    [InlineData("excessive-requests")]
+    [InlineData("negative-response-bytes")]
+    [InlineData("negative-output-bytes")]
+    [InlineData("null-intention")]
+    [InlineData("empty-scenario")]
+    [InlineData("long-scenario")]
+    [InlineData("duplicate-scenario")]
+    [InlineData("unknown-intention")]
+    [InlineData("unearned-verification")]
+    public void RetainedAdapterEvidenceRevalidatesProvenanceBeforeOfflineReuse(string fault)
+    {
+        var assessment = _importer.Import(CreateAdaptedDocumentNode().ToJsonString()).Assessment;
+        var node = JsonSerializer.SerializeToNode(assessment)!;
+        var adapter = node["Adapter"]!;
+        var intentions = adapter["ScenarioAuth"]!.AsArray();
+        switch (fault)
+        {
+            case "empty-id": adapter["Id"] = ""; break;
+            case "long-id": adapter["Id"] = new string('x', OfficialConformanceContract.MaximumTextLength + 1); break;
+            case "empty-revision": adapter["Revision"] = ""; break;
+            case "long-revision": adapter["Revision"] = new string('x', OfficialConformanceContract.MaximumTextLength + 1); break;
+            case "execution": adapter["Execution"] = "upstream"; break;
+            case "run-id": adapter["ValidationId"] = "run\nforeign"; break;
+            case "code-hash": adapter["CodeSha256"] = "not-a-digest"; break;
+            case "lock-hash": adapter["DependencyLockSha256"] = "not-a-digest"; break;
+            case "manifest-hash": adapter["ManifestSha256"] = "not-a-digest"; break;
+            case "missing-intentions": adapter["ScenarioAuth"] = null; break;
+            case "too-many-intentions":
+                while (intentions.Count <= OfficialConformanceContract.MaximumScenarios)
+                    intentions.Add(JsonSerializer.SerializeToNode(new { ScenarioId = "extra-" + intentions.Count, Intention = "preserve" }));
+                break;
+            case "missing-limits": adapter["Limits"] = null; break;
+            case "missing-observations": adapter["Observed"] = null; break;
+            case "zero-limit": adapter["Limits"]!["MaxRequests"] = 0; break;
+            case "excessive-limit": adapter["Limits"]!["MaxRequests"] = ExecutionPolicyDefaults.MaximumRequests + 1; break;
+            case "negative-requests": adapter["Observed"]!["Requests"] = -1; break;
+            case "excessive-requests": adapter["Observed"]!["Requests"] = adapter["Limits"]!["MaxRequests"]!.GetValue<int>() + 1; break;
+            case "negative-response-bytes": adapter["Observed"]!["ResponseBytes"] = -1; break;
+            case "negative-output-bytes": adapter["Observed"]!["OutputBytes"] = -1; break;
+            case "null-intention": intentions[0] = null; break;
+            case "empty-scenario": intentions[0]!["ScenarioId"] = ""; break;
+            case "long-scenario": intentions[0]!["ScenarioId"] = new string('x', OfficialConformanceContract.MaximumTextLength + 1); break;
+            case "duplicate-scenario": intentions.Add(intentions[0]!.DeepClone()); break;
+            case "unknown-intention": intentions[0]!["Intention"] = "automatic"; break;
+            case "unearned-verification": node["VerificationStatus"] = (int)OfficialConformanceVerificationStatus.Verified; break;
+        }
+        FluentActions.Invoking(() => node.Deserialize<OfficialConformanceAssessment>())
+            .Should().Throw<JsonException>().Which.Message.Should().Contain("conformance adapter");
+    }
+
+    [Theory]
+    [InlineData("credential", 1, 0)]
+    [InlineData("omit", 1, 1)]
+    [InlineData("preserve", ExecutionPolicyDefaults.MaximumRequests, ExecutionPolicyDefaults.MaximumRequests)]
+    public void RetainedUnverifiedAdapterPreservesInclusiveBoundsWithoutEarningTrust(string intention, int limit, int observed)
+    {
+        var node = JsonSerializer.SerializeToNode(_importer.Import(CreateAdaptedDocumentNode().ToJsonString()).Assessment)!;
+        var adapter = node["Adapter"]!;
+        adapter["Id"] = new string('x', OfficialConformanceContract.MaximumTextLength);
+        adapter["Revision"] = new string('x', OfficialConformanceContract.MaximumTextLength);
+        adapter["Limits"]!["MaxRequests"] = limit;
+        adapter["Observed"]!["Requests"] = observed;
+        adapter["Observed"]!["ResponseBytes"] = 0;
+        adapter["Observed"]!["OutputBytes"] = 0;
+        var intentions = adapter["ScenarioAuth"]!.AsArray();
+        intentions.Clear();
+        for (var index = 0; index < OfficialConformanceContract.MaximumScenarios; index++)
+            intentions.Add(JsonSerializer.SerializeToNode(new
+            {
+                ScenarioId = index == 0 ? new string('s', OfficialConformanceContract.MaximumTextLength) : "scenario-" + index,
+                Intention = intention
+            }));
+        var restored = node.Deserialize<OfficialConformanceAssessment>()!;
+        restored.VerificationStatus.Should().Be(OfficialConformanceVerificationStatus.Unverified);
+        restored.CreditedPassed.Should().Be(0);
+        restored.Adapter!.Observed.Requests.Should().Be(observed);
+        restored.Adapter.ScenarioAuth.Should().HaveCount(OfficialConformanceContract.MaximumScenarios)
+            .And.OnlyContain(item => item.Intention == intention);
+    }
+
     [Fact]
     public void AdaptedEvidence_WithUnknownAdapter_ShouldRemainUnverifiedAndRetainProvenance()
     {

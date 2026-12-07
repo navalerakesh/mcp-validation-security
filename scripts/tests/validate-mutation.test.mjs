@@ -59,7 +59,9 @@ process.exit(Number(process.env.MUTATION_FIXTURE_EXIT));
         '**/AssuranceClaimProjector.cs', '**/ComprehensiveAssessmentRequirements.cs',
         '**/ControlledIdentitySecurityBaseline.cs', '**/ControlledIdentityEvidenceVerifier.cs',
         '**/OfficialConformanceContract.cs', '**/OfficialConformanceReconciler.cs', '**/SignedControlledEvidenceReader.cs',
-        '**/ToolScenarioInputs.cs', '**/ValidationPolicyEvaluator.cs', '**/ValidationBaselineEvaluator.cs',
+        '**/ToolScenarioInputs.cs', '**/SavedAssessmentPlans.cs', '**/ReadOperationWorkloads.cs',
+        '**/ValidationCalibration.cs', '**/ValidationDispatchBoundary.cs',
+        '**/ValidationPolicyEvaluator.cs', '**/ValidationBaselineEvaluator.cs',
         '**/ValidationRequestBudget.cs', '**/ValidationCatalogBudget.cs', '**/ValidationRequestDemand.cs',
         '**/ValidationOperationalMetrics.cs', '**/ControlledRelayEvaluator.cs',
       ]);

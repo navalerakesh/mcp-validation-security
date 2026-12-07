@@ -87,6 +87,14 @@ public class McpValidatorConfiguration
         var clone = JsonSerializer.Deserialize<McpValidatorConfiguration>(JsonSerializer.Serialize(redacted))
             ?? throw new InvalidOperationException("Unable to clone validator configuration.");
         clone.TestExecution?.EnvironmentVariables?.Clear();
+        if (clone.Validation?.Categories?.ToolTesting?.AssessmentPlan is { } assessmentPlan)
+        {
+            assessmentPlan.RecoveryJournalPath = string.Empty;
+            assessmentPlan.Cases = assessmentPlan.Cases.Select(item => new SavedAssessmentCase
+            {
+                Id = item.Id, ToolName = item.ToolName, Operation = item.Operation, ExpectedOutcome = item.ExpectedOutcome, Arguments = null
+            }).ToList();
+        }
         foreach (var scenario in clone.Validation?.Categories?.ToolTesting?.CustomScenarios ?? [])
         {
             if (scenario == null) continue;
@@ -343,6 +351,15 @@ public class McpServerConfig
         }
 
         return clone;
+    }
+
+    public bool HasRedactedEndpointComponents()
+    {
+        if (string.Equals(Transport, "stdio", StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(Endpoint, UriKind.Absolute, out var original) ||
+            !Uri.TryCreate(RedactEndpoint(Endpoint), UriKind.Absolute, out var redacted))
+            return false;
+        return original.UserInfo != redacted.UserInfo || original.Query != redacted.Query || original.Fragment != redacted.Fragment;
     }
 
     private static string? RedactEndpoint(string? endpoint)

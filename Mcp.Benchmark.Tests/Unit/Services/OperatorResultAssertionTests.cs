@@ -10,6 +10,30 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class OperatorResultAssertionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AggregateAdmissionIncludesPrivateAssertionBytesAtTheExactLimit(bool exceedsLimit)
+    {
+        var configuration = new ToolTestingConfig();
+        for (var index = 0; index < 16; index++)
+            configuration.CustomScenarios.Add(new()
+            {
+                ToolName = "owned-" + index,
+                Parameters = new() { ["x"] = new string('x', 65524) },
+                ResultAssertion = new()
+                {
+                    Pointer = "/ok",
+                    Expected = JsonSerializer.SerializeToElement(exceedsLimit && index == 15 ? 10 : 0)
+                }
+            });
+        // Each case has 65,532 argument bytes and four assertion bytes: exactly 1 MiB in total.
+        var capture = () => ToolScenarioInputs.CaptureScenarios(configuration);
+        if (exceedsLimit)
+            capture.Should().Throw<ArgumentException>().WithMessage("*result assertions exceed the aggregate byte limit*");
+        else capture().Should().HaveCount(16);
+    }
+
     [Fact]
     public void AssertionAndCanonicalClone_ShouldStripProbeDiagnosticsWhilePreservingIdentityAndOutcome()
     {

@@ -16,6 +16,128 @@ public class JsonSchemaValidatorTests
 {
     private readonly JsonSchemaValidator _validator = new();
 
+    [Theory]
+    [InlineData(false, "https://example.test/mcp", true)]
+    [InlineData(true, "https://example.test/mcp", true)]
+    [InlineData(false, "file:///private", false)]
+    [InlineData(true, "file:///private", false)]
+    [InlineData(false, "https://example.test/a\u00a0b", false)]
+    [InlineData(true, "https://example.test/a\u00a0b", false)]
+    [InlineData(false, "https://example.test/a\ufeffb", false)]
+    public void BoundedPatternsEnforceUrlConstraintsWithoutEchoingThePattern(bool explicitDialect, string value, bool valid)
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"type":"object","properties":{"server":{"type":"string","pattern":"^(https?:\\/\\/|wss?:\\/\\/)\\S+$"}},"required":["server"]}
+            """)!;
+        if (explicitDialect) schema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
+        var instance = System.Text.Json.JsonSerializer.SerializeToNode(new { server = value });
+        var result = _validator.ValidateWithBoundedPatterns(instance, schema);
+        result.IsValid.Should().Be(valid);
+        if (!valid)
+        {
+            result.Errors.Should().NotBeEmpty();
+            string.Join(" ", result.Errors).Should().NotContain("wss").And.NotContain(value);
+        }
+    }
+
+    [Theory]
+    [InlineData("[")]
+    [InlineData("(?<private-canary")]
+    public void BoundedPatternsRejectMalformedSyntaxWithoutExposingIt(string pattern)
+    {
+        var schema = System.Text.Json.JsonSerializer.SerializeToNode(new { type = "string", pattern })!;
+        var result = _validator.ValidateWithBoundedPatterns(System.Text.Json.Nodes.JsonValue.Create("value"), schema);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Pattern syntax is invalid").And.NotContain("private-canary");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BoundedPatternsStopPathologicalMatchingInsteadOfAdmittingArguments(bool explicitDialect)
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","pattern":"^(a+)+$"}""")!;
+        if (explicitDialect) schema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
+        var result = _validator.ValidateWithBoundedPatterns(
+            System.Text.Json.Nodes.JsonValue.Create(new string('a', 60000) + "!"), schema);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("bounded runtime");
+    }
+
+    [Fact]
+    public void BoundedPatternsHaveAnAggregateBudgetAndFreshStatePerEvaluation()
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"array","items":{"type":"string","pattern":"^x$"}}""")!;
+        var oversizedWork = System.Text.Json.JsonSerializer.SerializeToNode(Enumerable.Repeat("x", 5000));
+        var result = _validator.ValidateWithBoundedPatterns(oversizedWork, schema);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("aggregate work budget");
+        _validator.ValidateWithBoundedPatterns(System.Text.Json.Nodes.JsonNode.Parse("""["x"]"""), schema)
+            .IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("http://json-schema.org/draft-07/schema#", true)]
+    [InlineData("https://json-schema.org/draft/2020-12/schema", false)]
+    public void DeclaredDialectControlsReferenceSiblingSemanticsWithoutDroppingConstraints(string dialect, bool valid)
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"type":"object","definitions":{"value":{"type":"string"}},
+             "properties":{"value":{"$ref":"#/definitions/value","pattern":"^only$"}}}
+            """)!;
+        schema["$schema"] = dialect;
+        var instance = System.Text.Json.Nodes.JsonNode.Parse("""{"value":"other"}""");
+        _validator.ValidateWithBoundedPatterns(instance, schema).IsValid.Should().Be(valid);
+    }
+
+    [Fact]
+    public void UnknownDialectDoesNotSilentlyUseTheDefaultDialect()
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""{"$schema":"https://example.test/private-dialect","type":"object"}""")!;
+        var result = _validator.ValidateWithBoundedPatterns(new System.Text.Json.Nodes.JsonObject(), schema);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Unsupported JSON Schema dialect").And.NotContain("private-dialect");
+    }
+
+    [Theory]
+    [InlineData("""{"type":"object","patternProperties":{"^(a+)+$":{"type":"string"}}}""")]
+    [InlineData("""{"type":"object","$ref":"https://example.test/remote-schema"}""")]
+    [InlineData("""{"type":"object","$ref":"#"}""")]
+    public void BoundedEvaluationCannotBypassStructuralAdmission(string json)
+    {
+        var result = _validator.ValidateWithBoundedPatterns(new System.Text.Json.Nodes.JsonObject(),
+            System.Text.Json.Nodes.JsonNode.Parse(json)!);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("not supported within bounded evaluation");
+    }
+
+    [Theory]
+    [InlineData(@"^a\sb$", "a b", true)]
+    [InlineData(@"^a\sb$", "a\u00a0b", false)]
+    [InlineData("^a.b$", "a\rb", false)]
+    [InlineData(@"^(?i)a$", "A", false)]
+    [InlineData(@"^\Aa$", "a", false)]
+    [InlineData(@"^([a])\1$", "aa", false)]
+    [InlineData(@"^[a-z-[b]]$", "a", false)]
+    [InlineData(@"^[]]$", "]", false)]
+    [InlineData(@"^(?!https?://)\S(?:.*\S)?$", "node fixture.cjs", true)]
+    public void UnsupportedRegexSemanticsNeverBroadenTheAdvertisedLanguage(string pattern, string value, bool admitted)
+    {
+        var schema = System.Text.Json.JsonSerializer.SerializeToNode(new { type = "string", pattern })!;
+        _validator.ValidateWithBoundedPatterns(System.Text.Json.Nodes.JsonValue.Create(value), schema)
+            .IsValid.Should().Be(admitted);
+    }
+
+    [Fact]
+    public void UnsupportedPatternEvaluationCannotBecomeSuccessThroughNegation()
+    {
+        var schema = System.Text.Json.Nodes.JsonNode.Parse("""{"not":{"pattern":"^https?://\\S+$"}}""")!;
+        var result = _validator.ValidateWithBoundedPatterns(
+            System.Text.Json.Nodes.JsonValue.Create("https://example.test/a\u00a0b"), schema);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("printable ASCII");
+    }
+
     [Fact]
     public void Validate_WithValidInstance_ShouldPass()
     {

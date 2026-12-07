@@ -2,6 +2,41 @@
 
 MCP Validator renders every report from one canonical `mcpval.assurance-result` JSON document. Renderers do not contact the target, rerun probes, or recompute validation decisions.
 
+The first keyboard link, **Skip to assessment**, transfers focus to the decision
+panel, including when JavaScript is disabled. The panel is not an extra sequential
+tab stop. Browser acceptance checks verify the destination focus and subsequent
+navigation, not merely a changed URL fragment. This is a scoped keyboard check,
+not a claim of native screen-reader or full WCAG conformance.
+
+Security detail scores are labeled **Diagnostic Score**, on a 0-100 scale rather
+than as a percentage of controls verified. The same section states the recorded
+security-assurance outcome, applicable baseline evidence population and
+deterministic-control claim count. These populations are different: a score of
+100 does not establish complete security assurance, and zero recorded
+vulnerabilities does not prove their absence. HTML status styling follows the
+canonical assurance outcome, not the diagnostic score. Markdown uses the same
+scope explanation. Machine consumers must use canonical assurance and policy
+fields rather than treating a legacy measurement score as the gate.
+
+Saved-assessment claims retain their stable evidence identities while displaying
+the recorded case ID as their subject. An unresolved owned write is ordered ahead
+of equally gated and equally severe downstream dependency failures. This ordering
+does not change the verdict or authorize recovery. The optional typed
+`bindingFailure` distinguishes a missing value, wrong scalar type/size,
+unapproved URL identity, invalid URL integer, or unavailable private credential
+context without exposing the returned value.
+
+For saved workflows, catalog tools and named cases are separate populations.
+Every discovered tool retains a disposition; a nonselected tool is not silently
+dropped from the report. `metadataInspected` distinguishes inspection from mere
+discovery. `recordedCalls` counts actual dispatch, successful completed replies,
+completed application errors and other/unconfirmed attempts. Later blocked cases
+do not erase a completed call, and a completed call does not satisfy the remaining
+workflow or cleanup. Human reports label nonselected metadata-only records and
+do not show a fabricated zero-millisecond execution. Saved-plan timing is the
+total of recorded client response durations with its sample count, not a workload
+benchmark or target-capacity claim.
+
 > **Breaking changes:** Report consumers upgrading to 3.0 must handle nullable measurements and per-run artifact paths. See the [upgrade checklist](SchemaCompatibility.md#upgrading-to-30); the package version is not the artifact schema version.
 
 ## Artifact Set

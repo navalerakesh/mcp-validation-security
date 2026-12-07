@@ -1,6 +1,20 @@
 # Schema Compatibility And Migration
 
+Rule catalog revision `2026-12-05.1` records protocol lifecycle guidance as
+explicit non-applicable notes with a dated source. The guidance remains in the
+claim ledger without earning conformance credit or becoming a target violation.
+An explicit `notApplicable` observation is projected as non-applicable only when
+the finding is a note; coverage debt and observed failures retain their existing
+precedence. Historical unspecified findings are not retroactively reclassified. And Migration
+
 MCP Validator public JSON artifacts identify both `documentType` and `documentSchemaVersion`. Consumers must validate both values before reading an artifact.
+
+The 3.3.1 candidate adds optional
+`measurements.performanceTesting.readWorkload.effectiveTransportConcurrency`
+within the existing result contract. It records the admitted client transport
+limit, not measured server overlap; absent historical values remain unknown.
+Discovery JSON additionally retains input/output schemas, annotations and typed
+metadata availability. Neither addition changes canonical assurance rules.
 
 The CLI and npm wrapper release family is `3.x`; this is distinct from individual artifact schema versions. Release `3.0.0` emits assurance-result `3.8.0` and retains the explicit historical `2.x` reader. Upgrade automation for nullable unmeasured values, stricter configuration/evidence admission and per-run artifact directories before adopting the new release. Published `2.0.1` packages and their tag are immutable historical inputs, not identifiers for these later local changes.
 
@@ -157,7 +171,14 @@ Assurance-result `3.8.0` adds nullable `discoveredResourceUris` and `discoveredP
 
 The earlier synthetic-client-input milestone uses rule catalog `2026-11-23.2`. Retained signed identity baseline evidence is reverified against its run, target and recorded assessment clock before saved-result admission or redacted cloning; invalid envelope data is not persisted. Canonical official-check identities must be unique before projection, including legacy names that normalize to the same claim ID. A missing-prerequisite marker is valid only on applicable failure/warning checks. These checks reject malformed or ambiguous evidence rather than rewriting historical input bytes.
 
-Comprehensive acceptance uses exact covered/applicable counts and retains failed or incomplete core/tool coverage obligations; rounded presentation ratios cannot erase evidence debt. Policy `2026-11-23.1` admits one bounded explicit positive argument object per tool through existing `CustomScenarios`. Expected-result patterns, expected errors, unavailable arguments and custom performance scenarios remain rejected. Argument availability never grants execution authority.
+Comprehensive acceptance uses exact covered/applicable counts and retains failed or incomplete core/tool coverage obligations; rounded presentation ratios cannot erase evidence debt. Policy `2026-11-23.1` admits one bounded explicit positive argument object per tool through existing `CustomScenarios`. Expected-result patterns, expected errors and unavailable arguments remain rejected. Published 3.3.0 also rejects custom performance scenarios. The post-3.3.0 candidate supports one named read workload referencing an existing tool scenario and its required scalar assertion, with bounded counts, warm-up and a deadline; it does not admit arbitrary workload parameters. Argument availability never grants execution authority.
+
+Candidate results add optional `performanceTesting.readWorkload` evidence and
+the versioned `scenario-pack/read-workload` obligation. Existing `loadTesting`
+metrics describe the measured population; warm-up metrics are separate.
+Missing/incomplete selected workload evidence cannot disappear into advisory
+catalog coverage. Older saved results without this optional field keep their
+original catalog meaning.
 
 Assurance-result `3.6.0` identifies the explicit-input persistence contract: public configuration clones retain selected tool names but replace argument objects with null and omit expected-result text. Null means unavailable/redacted, not empty arguments, and cannot be used for execution. Private run capture preserves admitted runtime arguments separately. Earlier result versions remain readable; original artifacts are not rewritten. The configuration schema allows the explicit null state, but execution admission rejects it. Ordinary HTTP responses must match the captured request ID before success or session state is accepted; raw malformed probes retain their separate evidence path.
 

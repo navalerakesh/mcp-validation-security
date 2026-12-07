@@ -355,7 +355,8 @@ public static class ValidationPolicyEvaluator
             var kind = claim.Outcome switch
             {
                 AssuranceClaimOutcome.Violated or AssuranceClaimOutcome.Error => PolicySignalKind.GateReject,
-                AssuranceClaimOutcome.Incomplete when OperatorResultAssertions.IsAssertionClaim(claim) =>
+                AssuranceClaimOutcome.Incomplete when OperatorResultAssertions.IsAssertionClaim(claim) ||
+                    ReadOperationWorkloads.IsWorkloadClaim(claim) =>
                     PolicySignalKind.OperatorAssertionIncomplete,
                 AssuranceClaimOutcome.Incomplete => PolicySignalKind.CoverageDebt,
                 AssuranceClaimOutcome.ReviewRequired when !advisory => PolicySignalKind.GateReviewRequired,

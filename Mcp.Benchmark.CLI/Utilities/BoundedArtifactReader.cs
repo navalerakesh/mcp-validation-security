@@ -9,6 +9,7 @@ using System.Reflection;
 using Mcp.Benchmark.CLI.Exceptions;
 using Mcp.Benchmark.Core.Constants;
 using Mcp.Benchmark.Core.Models;
+using Mcp.Benchmark.Core.Services;
 
 namespace Mcp.Benchmark.CLI.Utilities;
 
@@ -90,12 +91,29 @@ internal static class BoundedArtifactReader
                     duration["minimum"] = 1;
                     duration["maximum"] = PerformanceTestingConfig.MaximumLoadTestDurationSeconds;
                     duration["default"] = null;
-                    duration["description"] = "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries.";
-                    properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 0;
+                    duration["description"] = "Catalog: null selects a count-based probe, otherwise a measured interval without calibration retries. Read workload: required whole-workload deadline including discovery and warm-up.";
+                    properties[nameof(PerformanceTestingConfig.CustomScenarios)]!["maxItems"] = 1;
                     properties[nameof(PerformanceTestingConfig.TestMemoryUsage)]!["const"] = false;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["minimum"] = 1;
                     properties[nameof(PerformanceTestingConfig.ResponseTimeThresholdMs)]!["description"] =
-                        "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements.";
+                        "Positive average response-latency limit in milliseconds for the selected catalog or read workload; equality passes. Incomplete samples cannot satisfy the limit.";
+                }
+
+                if (context.TypeInfo.Type == typeof(PerformanceTestScenario))
+                {
+                    properties[nameof(PerformanceTestScenario.Name)]!["minLength"] = 1;
+                    properties[nameof(PerformanceTestScenario.Name)]!["maxLength"] = ReadOperationWorkloads.MaximumNameCharacters;
+                    properties[nameof(PerformanceTestScenario.Target)]!["minLength"] = 1;
+                    properties[nameof(PerformanceTestScenario.Target)]!["maxLength"] = ToolScenarioInputs.MaximumToolNameCharacters;
+                    properties[nameof(PerformanceTestScenario.Target)]!["description"] = "Exact name of a ToolTesting.CustomScenarios entry; its literal arguments and required scalar assertion are reused.";
+                    foreach (var name in new[] { nameof(PerformanceTestScenario.RequestCount), nameof(PerformanceTestScenario.WarmupRequests) })
+                    {
+                        properties[name]!["minimum"] = name == nameof(PerformanceTestScenario.RequestCount) ? 1 : 0;
+                        properties[name]!["maximum"] = ExecutionPolicyDefaults.MaximumRequests;
+                    }
+                    properties[nameof(PerformanceTestScenario.ConcurrentUsers)]!["minimum"] = 1;
+                    properties[nameof(PerformanceTestScenario.ConcurrentUsers)]!["maximum"] = ExecutionPolicyDefaults.MaximumConcurrency;
+                    properties[nameof(PerformanceTestScenario.Parameters)]!["maxProperties"] = 0;
                 }
 
                 if (context.TypeInfo.Type == typeof(ToolResultAssertionConfig))
@@ -111,6 +129,39 @@ internal static class BoundedArtifactReader
                         ["description"] = "Required private scalar. JSON numeric equality is exact without rounding; strings are ordinal. Encoded scalar is limited to 4096 UTF-8 bytes.",
                         ["maxLength"] = Mcp.Benchmark.Core.Services.OperatorResultAssertions.MaximumExpectedBytes - 2
                     };
+                }
+
+                if (context.TypeInfo.Type == typeof(SavedAssessmentPlan))
+                {
+                    properties[nameof(SavedAssessmentPlan.Revision)]!["const"] = Mcp.Benchmark.Core.Services.SavedAssessmentPlans.Revision;
+                    properties[nameof(SavedAssessmentPlan.Cases)]!["minItems"] = 1;
+                    properties[nameof(SavedAssessmentPlan.Cases)]!["maxItems"] = 64;
+                    properties[nameof(SavedAssessmentPlan.RecoveryJournalPath)]!["minLength"] = 1;
+                    properties[nameof(SavedAssessmentPlan.RecoveryJournalPath)]!["maxLength"] = 4096;
+                }
+                if (context.TypeInfo.Type == typeof(SavedAssessmentCase))
+                {
+                    properties[nameof(SavedAssessmentCase.Id)]!["pattern"] = "^[A-Za-z0-9_-]{1,64}$";
+                    properties[nameof(SavedAssessmentCase.DependsOn)]!["maxItems"] = 16;
+                    properties[nameof(SavedAssessmentCase.Bindings)]!["maxProperties"] = 16;
+                    properties[nameof(SavedAssessmentCase.ResultSource)]!["enum"] = new JsonArray("result", "text-content-json");
+                }
+                if (context.TypeInfo.Type == typeof(AssessmentOutputBinding))
+                    properties[nameof(AssessmentOutputBinding.Type)]!["enum"] = new JsonArray("string", "integer", "number", "boolean");
+                if (context.TypeInfo.Type == typeof(AssessmentOwnedIdentity))
+                {
+                    properties[nameof(AssessmentOwnedIdentity.ScopeArguments)]!["maxItems"] = 16;
+                    properties[nameof(AssessmentOwnedIdentity.ScopeArguments)]!["description"] =
+                        "Operator-declared literal routing/scope argument names. Every owned read, update and cleanup must preserve their create-case values and bind the same declared output identity.";
+                }
+                if (context.TypeInfo.Type == typeof(AssessmentUrlPathIntegerExtraction))
+                {
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.ExpectedOrigin)]!["maxLength"] = 512;
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.ExpectedOrigin)]!["description"] =
+                        "Exact canonical HTTPS origin supplied by the operator, without userinfo, path, query or fragment. Never derived from returned data or fetched.";
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.PathPrefix)]!["maxLength"] = 512;
+                    properties[nameof(AssessmentUrlPathIntegerExtraction.PathPrefix)]!["description"] =
+                        "Exact operator-approved unescaped path prefix beginning and ending in '/'. The entire remaining suffix must be one canonical positive Int64 decimal.";
                 }
 
                 if (context.TypeInfo.Type == typeof(TestExecutionConfig))
@@ -173,6 +224,8 @@ internal static class BoundedArtifactReader
             {
                 configuration.TestExecution.ValidateSupportedSettings(configuration.Server.TimeoutMs, configuration.Execution?.TimeoutSeconds);
                 configuration.Validation.Categories.PerformanceTesting.ValidateSupportedWorkload();
+                ReadOperationWorkloads.Capture(configuration.Validation.Categories.PerformanceTesting,
+                    configuration.Validation.Categories.ToolTesting);
             }
             catch (NotSupportedException exception) { throw new CliUsageException(exception.Message); }
             VisitEffectiveConfigurationSettings(configuration, (location, setting) =>

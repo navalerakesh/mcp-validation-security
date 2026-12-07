@@ -659,6 +659,394 @@
                       }
                     }
                   }
+                },
+                "AssessmentPlan": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "string",
+                      "const": "1.0.0"
+                    },
+                    "RecoveryJournalPath": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "Cases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "Id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                          },
+                          "ToolName": {
+                            "type": "string"
+                          },
+                          "Arguments": {
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "DependsOn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "maxItems": 16
+                          },
+                          "Bindings": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "CaseId": {
+                                  "type": "string"
+                                },
+                                "Pointer": {
+                                  "type": "string"
+                                },
+                                "Type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "integer",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                },
+                                "UrlPathInteger": {
+                                  "type": [
+                                    "object",
+                                    "null"
+                                  ],
+                                  "properties": {
+                                    "ExpectedOrigin": {
+                                      "type": "string",
+                                      "maxLength": 512,
+                                      "description": "Exact canonical HTTPS origin supplied by the operator, without userinfo, path, query or fragment. Never derived from returned data or fetched."
+                                    },
+                                    "PathPrefix": {
+                                      "type": "string",
+                                      "maxLength": 512,
+                                      "description": "Exact operator-approved unescaped path prefix beginning and ending in \u0027/\u0027. The entire remaining suffix must be one canonical positive Int64 decimal."
+                                    }
+                                  },
+                                  "required": [
+                                    "ExpectedOrigin",
+                                    "PathPrefix"
+                                  ],
+                                  "additionalProperties": false,
+                                  "patternProperties": {
+                                    "^[eE][xX][pP][eE][cC][tT][eE][dD][oO][rR][iI][gG][iI][nN]$(?![\\s\\S])": {
+                                      "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/UrlPathInteger/properties/ExpectedOrigin"
+                                    },
+                                    "^[pP][aA][tT][hH][pP][rR][eE][fF][iI][xX]$(?![\\s\\S])": {
+                                      "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/UrlPathInteger/properties/PathPrefix"
+                                    }
+                                  }
+                                }
+                              },
+                              "required": [
+                                "CaseId",
+                                "Pointer",
+                                "Type"
+                              ],
+                              "additionalProperties": false,
+                              "patternProperties": {
+                                "^[cC][aA][sS][eE][iI][dD]$(?![\\s\\S])": {
+                                  "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/CaseId"
+                                },
+                                "^[pP][oO][iI][nN][tT][eE][rR]$(?![\\s\\S])": {
+                                  "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/Pointer"
+                                },
+                                "^[tT][yY][pP][eE]$(?![\\s\\S])": {
+                                  "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/Type"
+                                },
+                                "^[uU][rR][lL][pP][aA][tT][hH][iI][nN][tT][eE][gG][eE][rR]$(?![\\s\\S])": {
+                                  "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/UrlPathInteger"
+                                }
+                              }
+                            },
+                            "maxProperties": 16
+                          },
+                          "Operation": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[rR][eE][aA][dD]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[cC][rR][eE][aA][tT][eE]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[uU][pP][dD][aA][tT][eE]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[cC][lL][eE][aA][nN][uU][pP]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[vV][eE][rR][iI][fF][yY][cC][lL][eE][aA][nN][uU][pP]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "const": 0
+                              },
+                              {
+                                "const": 1
+                              },
+                              {
+                                "const": 2
+                              },
+                              {
+                                "const": 3
+                              },
+                              {
+                                "const": 4
+                              }
+                            ]
+                          },
+                          "ExpectedOutcome": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[sS][uU][cC][cC][eE][sS][sS]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*[aA][pP][pP][lL][iI][cC][aA][tT][iI][oO][nN][eE][rR][rR][oO][rR]\\s*$(?![\\s\\S])"
+                              },
+                              {
+                                "const": 0
+                              },
+                              {
+                                "const": 1
+                              }
+                            ]
+                          },
+                          "Assertion": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "Pointer": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 512,
+                                "pattern": "^(?:/(?:[^~/]|~[01])*){1,16}$",
+                                "description": "Nonempty RFC 6901 JSON Pointer relative to the completed RPC result object; text form only, at most 16 segments. The pointer remains private."
+                              },
+                              "Expected": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "description": "Required private scalar. JSON numeric equality is exact without rounding; strings are ordinal. Encoded scalar is limited to 4096 UTF-8 bytes.",
+                                "maxLength": 4094
+                              }
+                            },
+                            "required": [
+                              "Pointer",
+                              "Expected"
+                            ],
+                            "additionalProperties": false,
+                            "patternProperties": {
+                              "^[pP][oO][iI][nN][tT][eE][rR]$(?![\\s\\S])": {
+                                "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Assertion/properties/Pointer"
+                              },
+                              "^[eE][xX][pP][eE][cC][tT][eE][dD]$(?![\\s\\S])": {
+                                "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Assertion/properties/Expected"
+                              }
+                            }
+                          },
+                          "OwnedBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "RunOwnerArgument": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ResultSource": {
+                            "type": "string",
+                            "enum": [
+                              "result",
+                              "text-content-json"
+                            ]
+                          },
+                          "VerifyRunOwnerPointer": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "OwnedIdentity": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "Output": {
+                                "type": "object",
+                                "properties": {
+                                  "CaseId": {
+                                    "type": "string"
+                                  },
+                                  "Pointer": {
+                                    "type": "string"
+                                  },
+                                  "Type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "string",
+                                      "integer",
+                                      "number",
+                                      "boolean"
+                                    ]
+                                  },
+                                  "UrlPathInteger": {
+                                    "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings/additionalProperties/properties/UrlPathInteger"
+                                  }
+                                },
+                                "required": [
+                                  "CaseId",
+                                  "Pointer",
+                                  "Type"
+                                ],
+                                "additionalProperties": false,
+                                "patternProperties": {
+                                  "^[cC][aA][sS][eE][iI][dD]$(?![\\s\\S])": {
+                                    "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/Output/properties/CaseId"
+                                  },
+                                  "^[pP][oO][iI][nN][tT][eE][rR]$(?![\\s\\S])": {
+                                    "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/Output/properties/Pointer"
+                                  },
+                                  "^[tT][yY][pP][eE]$(?![\\s\\S])": {
+                                    "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/Output/properties/Type"
+                                  },
+                                  "^[uU][rR][lL][pP][aA][tT][hH][iI][nN][tT][eE][gG][eE][rR]$(?![\\s\\S])": {
+                                    "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/Output/properties/UrlPathInteger"
+                                  }
+                                }
+                              },
+                              "ScopeArguments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "maxItems": 16,
+                                "description": "Operator-declared literal routing/scope argument names. Every owned read, update and cleanup must preserve their create-case values and bind the same declared output identity."
+                              }
+                            },
+                            "required": [
+                              "Output",
+                              "ScopeArguments"
+                            ],
+                            "additionalProperties": false,
+                            "patternProperties": {
+                              "^[oO][uU][tT][pP][uU][tT]$(?![\\s\\S])": {
+                                "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/Output"
+                              },
+                              "^[sS][cC][oO][pP][eE][aA][rR][gG][uU][mM][eE][nN][tT][sS]$(?![\\s\\S])": {
+                                "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity/properties/ScopeArguments"
+                              }
+                            }
+                          },
+                          "IdentityArgument": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "Id",
+                          "ToolName",
+                          "Arguments",
+                          "Operation"
+                        ],
+                        "additionalProperties": false,
+                        "patternProperties": {
+                          "^[iI][dD]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Id"
+                          },
+                          "^[tT][oO][oO][lL][nN][aA][mM][eE]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/ToolName"
+                          },
+                          "^[aA][rR][gG][uU][mM][eE][nN][tT][sS]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Arguments"
+                          },
+                          "^[dD][eE][pP][eE][nN][dD][sS][oO][nN]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/DependsOn"
+                          },
+                          "^[bB][iI][nN][dD][iI][nN][gG][sS]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Bindings"
+                          },
+                          "^[oO][pP][eE][rR][aA][tT][iI][oO][nN]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Operation"
+                          },
+                          "^[eE][xX][pP][eE][cC][tT][eE][dD][oO][uU][tT][cC][oO][mM][eE]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/ExpectedOutcome"
+                          },
+                          "^[aA][sS][sS][eE][rR][tT][iI][oO][nN]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/Assertion"
+                          },
+                          "^[oO][wW][nN][eE][dD][bB][yY]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedBy"
+                          },
+                          "^[rR][uU][nN][oO][wW][nN][eE][rR][aA][rR][gG][uU][mM][eE][nN][tT]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/RunOwnerArgument"
+                          },
+                          "^[rR][eE][sS][uU][lL][tT][sS][oO][uU][rR][cC][eE]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/ResultSource"
+                          },
+                          "^[vV][eE][rR][iI][fF][yY][rR][uU][nN][oO][wW][nN][eE][rR][pP][oO][iI][nN][tT][eE][rR]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/VerifyRunOwnerPointer"
+                          },
+                          "^[oO][wW][nN][eE][dD][iI][dD][eE][nN][tT][iI][tT][yY]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/OwnedIdentity"
+                          },
+                          "^[iI][dD][eE][nN][tT][iI][tT][yY][aA][rR][gG][uU][mM][eE][nN][tT]$(?![\\s\\S])": {
+                            "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases/items/properties/IdentityArgument"
+                          }
+                        }
+                      },
+                      "minItems": 1,
+                      "maxItems": 64
+                    }
+                  },
+                  "required": [
+                    "Revision",
+                    "RecoveryJournalPath",
+                    "Cases"
+                  ],
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^[rR][eE][vV][iI][sS][iI][oO][nN]$(?![\\s\\S])": {
+                      "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Revision"
+                    },
+                    "^[rR][eE][cC][oO][vV][eE][rR][yY][jJ][oO][uU][rR][nN][aA][lL][pP][aA][tT][hH]$(?![\\s\\S])": {
+                      "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/RecoveryJournalPath"
+                    },
+                    "^[cC][aA][sS][eE][sS]$(?![\\s\\S])": {
+                      "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan/properties/Cases"
+                    }
+                  }
                 }
               },
               "additionalProperties": false,
@@ -680,6 +1068,9 @@
                 },
                 "^[cC][uU][sS][tT][oO][mM][sS][cC][eE][nN][aA][rR][iI][oO][sS]$(?![\\s\\S])": {
                   "$ref": "#/properties/validation/properties/categories/properties/tools/properties/CustomScenarios"
+                },
+                "^[aA][sS][sS][eE][sS][sS][mM][eE][nN][tT][pP][lL][aA][nN]$(?![\\s\\S])": {
+                  "$ref": "#/properties/validation/properties/categories/properties/tools/properties/AssessmentPlan"
                 }
               }
             },
@@ -933,12 +1324,12 @@
                   "minimum": 1,
                   "maximum": 3600,
                   "default": null,
-                  "description": "Null selects a count-based catalog probe; an explicit duration selects a bounded measured interval without calibration retries."
+                  "description": "Catalog: null selects a count-based probe, otherwise a measured interval without calibration retries. Read workload: required whole-workload deadline including discovery and warm-up."
                 },
                 "ResponseTimeThresholdMs": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Positive average catalog-response latency limit in milliseconds; equality passes. Enforced only for complete selected response-time measurements."
+                  "description": "Positive average response-latency limit in milliseconds for the selected catalog or read workload; equality passes. Incomplete samples cannot satisfy the limit."
                 },
                 "CustomScenarios": {
                   "type": "array",
@@ -946,19 +1337,34 @@
                     "type": "object",
                     "properties": {
                       "Name": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
                       },
                       "RequestCount": {
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
                       },
                       "ConcurrentUsers": {
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 128
+                      },
+                      "WarmupRequests": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000
                       },
                       "Target": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "description": "Exact name of a ToolTesting.CustomScenarios entry; its literal arguments and required scalar assertion are reused."
                       },
                       "Parameters": {
-                        "type": "object"
+                        "type": "object",
+                        "maxProperties": 0
                       }
                     },
                     "additionalProperties": false,
@@ -972,6 +1378,9 @@
                       "^[cC][oO][nN][cC][uU][rR][rR][eE][nN][tT][uU][sS][eE][rR][sS]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/ConcurrentUsers"
                       },
+                      "^[wW][aA][rR][mM][uU][pP][rR][eE][qQ][uU][eE][sS][tT][sS]$(?![\\s\\S])": {
+                        "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/WarmupRequests"
+                      },
                       "^[tT][aA][rR][gG][eE][tT]$(?![\\s\\S])": {
                         "$ref": "#/properties/validation/properties/categories/properties/performance/properties/CustomScenarios/items/properties/Target"
                       },
@@ -980,7 +1389,7 @@
                       }
                     }
                   },
-                  "maxItems": 0
+                  "maxItems": 1
                 }
               },
               "additionalProperties": false,

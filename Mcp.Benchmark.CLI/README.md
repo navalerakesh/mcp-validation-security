@@ -31,7 +31,7 @@ Transport support is intentionally command-specific: `validate` and `health-chec
 
 `validate --assurance comprehensive|inventory|ci|provider|native` selects the evidence-first assurance contract. The default is `comprehensive`, policy revision `2026-12-01.2`: execution requires explicit standard or elevated admission, pinned target-bound official conformance evidence, and the signed identity baseline described below. Missing prerequisites are rejected before target contact; missing required assessment evidence cannot earn a successful exit. Safe execution remains the default mode, so use `--assurance inventory` explicitly for discovery/static assessment. A dry run is planning only, not assessment acceptance. The owned same-target positive, failure and missing-prerequisite path is covered by the [local reference receipt](../docs/Resources/Acceptance/comprehensive-reference-local-receipt.json); this does not establish universal server or independent enterprise assurance.
 
-The unreleased `native` profile uses its own `1.0.0` selected-scope contract.
+Available since 3.3.0, the `native` profile uses its own `1.0.0` selected-scope contract.
 It requires Standard/Elevated admission but no official or identity-baseline
 input, and preserves full conformance/security/operations as separate outcomes.
 See [native scope, exclusions and exits](../docs/AssessmentIntegration.md#native-selected-scope-diagnostics).
@@ -39,6 +39,12 @@ See [native scope, exclusions and exits](../docs/AssessmentIntegration.md#native
 Default performance scope is client-observable catalog latency, concurrent requests and throughput, not an application workload SLA or capacity-limit guarantee. Target memory, buffer-overflow and resource-exhaustion qualification are explicit additional requirements (`testMemoryUsage`, `testBufferOverflow`, `testResourceExhaustion` default to false). Selecting them in a comprehensive request currently fails closed because the required operator-owned observer or isolated stress harness is unavailable. Generic load measurement never selects and invokes an advertised application tool.
 
 Performance load policy is explicit: omitted/null `LoadTestDurationSeconds` retains count-based catalog probing; an explicitly configured value from 1 through 3600 requests duration-based measurement. Duration mode does not restart calibration rounds or override request, concurrency, per-request, or whole-run limits. If cancellation or an exhausted request budget prevents the requested interval, retained observations do not earn completed-duration credit. Inspect the recorded measurement policy and actual duration rather than interpreting either mode as application throughput.
+
+The **3.3.1 candidate** additionally supports [one bounded read-operation workload](../docs/AssessmentIntegration.md#candidate-one-explicitly-admitted-read-workload).
+It references existing exact tool arguments and a required scalar assertion;
+warm-up is separate and the configured duration is a whole-workload deadline.
+Required incomplete work blocks the selected operator policy, without becoming
+a target violation. This is not available in published 3.3.0.
 
 `validate --conformance-results <wrapper.json>` imports pinned official conformance evidence through the Core importer contract. Provider assurance additionally requires `--provider-harness <manifest.json>`, `--provider-authorization-key <public-key.pem>`, and `--sign-attestation`; the P-256-signed authorization and prior-run harness, target, protocol revision, dry-run execution-plan digest, repeated receipts, and internally produced current run must all verify. Repeatable `--extension <id>` selections flow through the existing applicability resolver; they do not create extension-specific top-level commands. Core, security, operations, extensions, clients, and external conformance remain independent typed assessments.
 
@@ -90,7 +96,7 @@ The current comprehensive policy revision is `2026-12-01.2`. Its mandatory ident
 | Inspect all recorded detail | `--report-detail full` or offline `report` | Renders existing evidence; does not execute missing checks |
 | First assessment of a public target | `--assurance inventory --mode safe` | Discovery and static analysis; no active conformance, tool execution or load assurance |
 | Active checks on an owned test target | `--assurance ci --mode standard` | Admitted active checks and measurements; failures and unavailable evidence remain visible |
-| Attainable native selected-scope gate | `--assurance native --mode standard` | Unreleased non-certifying contract; mandatory native evidence and configured scope must be complete, without promoting independent assurance |
+| Attainable native selected-scope gate | `--assurance native --mode standard` | Available since 3.3.0; non-certifying contract; mandatory native evidence and configured scope must be complete, without promoting independent assurance |
 | Comprehensive assurance | `--assurance comprehensive --mode standard` plus the prerequisites below | Evaluates the selected required evidence; starting the run does not guarantee acceptance |
 
 Public endpoint availability, a PAT, or permission to call a read-only tool does not establish authorization for malformed requests, writes or load. Before active testing, agree on permitted methods/arguments, target data, credentials, request/concurrency limits and cleanup. Do not run an unrestricted active scan against Microsoft Learn, GitHub MCP or a production wrapper merely to eliminate skipped rows.
@@ -173,15 +179,27 @@ Supply positive arguments through the existing configuration record and `--confi
 }
 ```
 
-Arguments are not execution permission: Safe mode remains non-executing. Standard/elevated policy and all selected assurance prerequisites still apply. One positive scenario per tool is supported, with at most 64 scenarios, 64 JSON values and 16 nesting levels per argument object, 64 KiB serialized arguments per scenario and 1 MiB in aggregate. Values must be JSON-compatible. Unsupported or schema-invalid explicit inputs never fall back to synthetic arguments. Bounded conditional schemas and supported local references are evaluated against the original schema; regex-dependent, cyclic, external and ambiguous-resource evaluation remains unavailable.
+Arguments are not execution permission: Safe mode remains non-executing. Standard/elevated policy and all selected assurance prerequisites still apply. One positive scenario per tool is supported, with at most 64 scenarios, 64 JSON values and 16 nesting levels per argument object, 64 KiB serialized arguments per scenario and 1 MiB in aggregate. Values must be JSON-compatible. Unsupported or schema-invalid explicit inputs never fall back to synthetic arguments. Bounded conditional schemas and supported local references are evaluated against the original schema. The 3.3.1 candidate admits supplied arguments using default/explicit Draft 2020-12 and explicitly declared Draft-07, retaining each dialect's reference semantics. Supplied arguments can use `pattern` constraints bounded to 4096 characters, 25 ms per match, 4096 evaluations and a 100 ms aggregate matching budget. Unsupported dialects, mixed nested dialects, Draft-07 dependency/tuple applicators, `patternProperties`, cyclic/external references and ambiguous resources remain unavailable. Pattern support does not enable synthetic regex-based argument generation.
+
+Pattern evaluation admits a printable-ASCII subset for both patterns and the
+strings they evaluate. Ordinary groups/alternation, noncapturing groups,
+positive/negative lookahead, anchors, ordinary character classes/quantifiers
+and common character-class escapes are supported. Backreferences, numeric
+escapes, inline options, class subtraction/ambiguous closing brackets and other
+unsupported group/escape constructs are refused. Non-ASCII or control-character
+values under a pattern are **unsupported**, not evidence of a server violation.
+Unsupported evaluation aborts the whole schema check, including under `not`;
+it cannot become admission through a negated mismatch. Unpatterned strings
+retain their existing Unicode support. This avoids equating .NET and JavaScript
+Unicode regex semantics or broadening the advertised input language.
 
 Non-null `ExpectedResult`, `ExpectError: true`, unavailable/null `Parameters`, duplicate names, and combining custom inputs with `SpecificTools` are rejected. Custom performance scenarios remain unsupported. Positive success requires a completed, schema-valid, non-error response; protocol-valid errors do not satisfy a positive scenario. Unplanned client input requests remain incomplete.
 
-**Unreleased:** an explicit read-only tool scenario can add one `ResultAssertion`
+**Available since 3.3.0:** an explicit read-only tool scenario can add one `ResultAssertion`
 with a bounded JSON Pointer and typed expected scalar. This is separate from the
 unsupported legacy `ExpectedResult` pattern. It reuses the admitted positive
 call and records operator-policy evidence without changing protocol execution
-success. See the [saved assertion and CI baseline recipe](../docs/AssessmentIntegration.md#unreleased-one-saved-operator-result-assertion)
+success. See the [saved assertion and CI baseline recipe](../docs/AssessmentIntegration.md#one-saved-operator-result-assertion)
 for equality, privacy, incomplete outcomes and comparable recovery.
 
 > **Execution compatibility change:** A nonempty tool or prompt `CustomScenarios` list now selects only those exact operations and inputs. Other discovered operations remain in the catalog but are not invoked. Existing configurations that relied on generated invocations of other tools must explicitly opt into their intended scope rather than relying on that fallback.
@@ -258,6 +276,11 @@ mcpval discover --server https://example.test/mcp --access public --output-forma
 ```
 
 An unhealthy health result still has a typed result and exit `1`; it is not a command-runtime exception. Usage, missing authentication prerequisites, timeout, and runtime failures emit `mcpval.cli-error` on stderr, with no success envelope. Check the numeric exit and document identity rather than parsing human prose. Health and discovery are bounded probes, not assurance results or certification; target-provided fields remain untrusted data.
+
+GitHub Actions annotations use stderr, not the structured result stream.
+They remain enabled under the existing CI settings; step summaries still use
+`GITHUB_STEP_SUMMARY`. Machine consumers must parse the stdout envelope separately
+from diagnostic output.
 
 The default human presentation is unchanged. Discovery's existing `--format json|yaml|table` controls human-mode capability presentation, which may include headings and progress text. Use `--output-format json` for the clean machine envelope; it takes precedence over presentation formatting.
 

@@ -171,9 +171,12 @@ public class McpHttpClientCapabilitiesTests
     [Theory]
     [InlineData("{\"type\":\"object\",\"$ref\":\"#\"}")]
     [InlineData("{\"type\":\"object\",\"$ref\":\"https://example.test/external\"}")]
-    [InlineData("{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\",\"pattern\":\"(a+)+$\"}}}")]
+    [InlineData("{\"type\":\"object\",\"patternProperties\":{\"value\":{\"type\":\"string\"}}}")]
     [InlineData("{\"type\":\"object\",\"$defs\":{\"nested\":{\"$id\":\"https://example.test/nested\"}}}")]
     [InlineData("""{"type":"object","$defs":{"branch":{"properties":{"next":{"$ref":"#"}}}},"allOf":[{"$ref":"#/$defs/branch"},{"$ref":"#/$defs/branch"}]}""")]
+    [InlineData("""{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","dependencies":{"trigger":{"$ref":"#"}}}""")]
+    [InlineData("""{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"items":{"type":"array","items":[true],"additionalItems":{"$ref":"#"}}}}""")]
+    [InlineData("""{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"value":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"string"}}}""")]
     public void SuppliedArgumentInspection_ShouldRejectUnboundedOrAmbiguousEvaluation(string schemaJson)
     {
         using var schema = JsonDocument.Parse(schemaJson);

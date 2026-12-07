@@ -30,7 +30,7 @@ permissions:
 jobs:
   # Build, Test, and Scan
   build-and-test:
-    name: Build & Test
+    name: Build & Test (core)
     needs: windows-supervision
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -115,7 +115,7 @@ jobs:
         run: npm test
 
       - name: Test artifact and release admission contracts
-        run: node --test scripts/tests/publish-action-artifacts.test.mjs scripts/tests/release-admission.test.mjs
+        run: node --test scripts/tests/publish-action-artifacts.test.mjs scripts/tests/release-admission.test.mjs scripts/tests/verify-distribution-manifest.test.mjs
 
       - name: Build npm package
         working-directory: mcpval-mcp
@@ -213,28 +213,12 @@ jobs:
       - name: Performance regression budgets (Release)
         run: dotnet test Mcp.Benchmark.Tests/Mcp.Benchmark.Tests.csproj --configuration Release --filter 'FullyQualifiedName~ValidatorOverheadBudgetTests' --verbosity minimal
 
-      - name: Verdict mutation gate
-        env:
-          MUTATION_CONCURRENCY: '2'
-        run: scripts/validate-mutation.sh
-
       - name: Upload Test Results
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: test-results
           path: '**/test-results.trx'
-
-      - name: Upload Mutation Evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: always()
-        with:
-          name: mutation-evidence
-          path: |
-            Mcp.Benchmark.Tests/TestResults/stryker/reports/mutation-report.json
-            Mcp.Benchmark.Tests/TestResults/stryker/stryker.log
-          if-no-files-found: warn
-          retention-days: 7
 
       - name: Upload Audit Results
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -301,7 +285,7 @@ jobs:
 
       - name: Require discovered and passing native cases with no skips
         if: always()
-        run: ./scripts/verify-windows-supervision-results.ps1 -Path TestResults/windows-supervision/windows-supervision.trx
+        run: ./scripts/verify-windows-supervision-results.ps1 -Path TestResults/windows-supervision/windows-supervision.trx -RequireSavedAssessment
 
       - name: Test SDK wrapper with actual Windows CLI
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.wrapper.outcome == 'success' }}
@@ -372,10 +356,75 @@ jobs:
     permissions:
       contents: read
 
+  mutation:
+    name: Verdict Mutation
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mcpval-mcp/package-lock.json
+      - name: Prepare mutation dependencies
+        run: |
+          dotnet restore --locked-mode
+          npm ci --prefix mcpval-mcp
+          npm run build --prefix mcpval-mcp
+      - name: Verdict mutation gate
+        id: mutation
+        env:
+          MUTATION_CONCURRENCY: '2'
+        run: scripts/validate-mutation.sh
+      - name: Upload Mutation Evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ always() && steps.mutation.outcome != 'skipped' }}
+        with:
+          name: mutation-evidence
+          path: |
+            Mcp.Benchmark.Tests/TestResults/stryker/reports/mutation-report.json
+            Mcp.Benchmark.Tests/TestResults/stryker/stryker.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  qualification:
+    name: Build & Test
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality, mutation]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete qualification
+        env:
+          QUALIFICATION_RESULTS: ${{ toJson(needs) }}
+          QUALIFICATION_EVENT: ${{ github.event_name }}
+          QUALIFICATION_REF: ${{ github.ref }}
+        run: |
+          node --input-type=module <<'NODE'
+          const results = JSON.parse(process.env.QUALIFICATION_RESULTS);
+          const event = process.env.QUALIFICATION_EVENT;
+          if (!["pull_request", "push", "workflow_dispatch"].includes(event) ||
+              !process.env.QUALIFICATION_REF || Array.isArray(results) || !Object.keys(results).length)
+            throw new Error("Qualification context is missing or unsupported.");
+          const pullRequest = event === "pull_request";
+          for (const [job, evidence] of Object.entries(results)) {
+            const expected = (job === "mutation" && !pullRequest) ||
+              (job === "report-quality" && (pullRequest || process.env.QUALIFICATION_REF !== "refs/heads/main"))
+              ? "skipped" : "success";
+            if (evidence.result !== expected)
+              throw new Error(`${job} qualification was ${evidence.result}; required ${expected}.`);
+          }
+          console.log("All event-applicable build, security, package, smoke and mutation prerequisites passed.");
+          NODE
+
   release-reservation:
     name: Reserve Immutable Release Tag
-    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality, qualification]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -516,6 +565,9 @@ jobs:
             windows: false
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: mcpval-${{ matrix.rid }}
@@ -537,11 +589,24 @@ jobs:
             --version "${{ needs.build-and-test.outputs.version }}" \
             --standalone "$executable"
 
+      - name: Qualify saved recovery against uploaded standalone
+        shell: bash
+        working-directory: mcpval-mcp
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run build
+          installed_cli="$GITHUB_WORKSPACE/smoke/standalone/extracted/${{ matrix.executable }}"
+          if [[ "$RUNNER_OS" == Windows ]]; then installed_cli=$(cygpath -w "$installed_cli"); fi
+          MCPVAL_INTEGRATION_CLI="$installed_cli" node --import tsx --test \
+            --test-name-pattern='Actual CLI saved assessment durable boundary|Actual CLI rejects private endpoint|Actual CLI rejects unsafe private journal|Actual CLI read-operation workload|Actual CLI assesses explicit pattern|Actual HTTP workload admits' \
+            tests/cli-integration.test.ts
+
   # Publish only after version-bump or explicit retry admission on main.
   publish:
     name: Publish Release
     needs: [build-and-test, package, nuget-publish, npm-publish, docker-publish]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -562,6 +627,16 @@ jobs:
           pattern: mcpval-*
           path: release-assets
           merge-multiple: true
+
+      - name: Download Repository-Signed NuGet Evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: nuget-repository-signed-evidence
+          path: registry-evidence
+
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          global-json-file: global.json
 
       - name: Generate Release Tag
         id: tag
@@ -639,11 +714,20 @@ jobs:
         run: |
           release_checksums_sha256=$(sha256sum release-assets/SHA256SUMS.txt | awk '{print $1}')
           release_sbom_sha256=$(sha256sum release-assets/sbom-release-binaries.spdx.json | awk '{print $1}')
+          nuget_release_file="McpVal.$RELEASE_VERSION.nupkg"
+          npm_release_file="mcpval-localmcp-$RELEASE_VERSION.tgz"
+          nuget_release_sha256=$(sha256sum "release-assets/$nuget_release_file" | awk '{print $1}')
+          registry_version=$(printf '%s' "$RELEASE_VERSION" | tr '[:upper:]' '[:lower:]')
           jq -n \
             --arg version "$RELEASE_VERSION" \
             --arg channel "$RELEASE_CHANNEL" \
             --arg sourceRevision "$GITHUB_SHA" \
             --arg nugetSha256 "$NUGET_SHA256" \
+            --arg nugetReleaseSha256 "$nuget_release_sha256" \
+            --arg nugetReleaseFile "$nuget_release_file" \
+            --arg npmReleaseFile "$npm_release_file" \
+            --arg releaseUrl "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${RELEASE_VERSION}" \
+            --arg nugetRegistryUrl "https://api.nuget.org/v3-flatcontainer/mcpval/${registry_version}/mcpval.${registry_version}.nupkg" \
             --arg npmSha256 "$NPM_SHA256" \
             --arg containerDigest "$CONTAINER_DIGEST" \
             --arg releaseChecksumsSha256 "$release_checksums_sha256" \
@@ -655,13 +739,38 @@ jobs:
               channel: $channel,
               sourceRevision: $sourceRevision,
               channels: {
-                nuget: { package: "McpVal", sha256: $nugetSha256 },
-                npm: { package: "mcpval-localmcp", sha256: $npmSha256 },
+                nuget: {
+                  package: "McpVal", sha256: $nugetSha256,
+                  releaseArtifact: {
+                    source: "github-release", representation: "pre-publication",
+                    file: $nugetReleaseFile, url: ($releaseUrl + "/" + $nugetReleaseFile),
+                    checksumsFile: "mcpval.nuget.SHA256SUMS.txt", sha256: $nugetReleaseSha256
+                  },
+                  registryArtifact: {
+                    source: "nuget.org", representation: "repository-signed",
+                    url: $nugetRegistryUrl, sha256: $nugetSha256
+                  }
+                },
+                npm: {
+                  package: "mcpval-localmcp", sha256: $npmSha256,
+                  releaseArtifact: {
+                    source: "github-release", representation: "registry-identical",
+                    file: $npmReleaseFile, url: ($releaseUrl + "/" + $npmReleaseFile),
+                    checksumsFile: "mcpval.npm.SHA256SUMS.txt", sha256: $npmSha256
+                  }
+                },
                 container: { image: "ghcr.io/${{ github.repository }}", digest: $containerDigest },
                 releaseAssets: { checksumsFile: "SHA256SUMS.txt", checksumsSha256: $releaseChecksumsSha256 },
                 releaseSbom: { file: "sbom-release-binaries.spdx.json", sha256: $releaseSbomSha256 }
               }
             }' > release-assets/DISTRIBUTION-MANIFEST.json
+
+      - name: Verify Distribution Subject Records
+        shell: bash
+        run: |
+          node scripts/verify-distribution-manifest.mjs release-assets \
+            "registry-evidence/McpVal.${{ steps.tag.outputs.version }}.nupkg" \
+            "${{ steps.tag.outputs.version }}" "$GITHUB_SHA" "$GITHUB_REPOSITORY" --records-only
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -742,6 +851,16 @@ jobs:
               --output-signature "$artifact.sig" \
               --output-certificate "$artifact.pem"
           done
+
+      - name: Verify Distribution Signatures Before Publication
+        if: steps.existing-release.outputs.exists != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/verify-distribution-manifest.mjs release-assets \
+            "registry-evidence/McpVal.${{ steps.tag.outputs.version }}.nupkg" \
+            "${{ steps.tag.outputs.version }}" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
       - name: Publish Immutable Release Tag
         shell: bash
@@ -1102,7 +1221,7 @@ jobs:
   package-attest:
     name: "Attest Packages (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, nuget-package, npm-package, package-install-smoke]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1129,7 +1248,7 @@ jobs:
   nuget-publish:
     name: "Publish NuGet (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, package, standalone-artifact-smoke, docker-package, package-install-smoke, package-attest, nuget-package, npm-package]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: NuGet
     permissions:
@@ -1198,10 +1317,18 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/McpVal.${{ needs.build-and-test.outputs.version }}.nupkg
 
+      - name: Retain Repository-Signed NuGet Evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nuget-repository-signed-evidence
+          path: ${{ runner.temp }}/McpVal.${{ needs.build-and-test.outputs.version }}.nupkg
+          if-no-files-found: error
+          retention-days: 30
+
   npm-publish:
     name: "Publish npm (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, npm-package, package-install-smoke, package-attest]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: Npm
     permissions:
@@ -1272,7 +1399,7 @@ jobs:
   docker-publish:
     name: "Publish Container (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, docker-package, npm-publish]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: Ghcr
     permissions:

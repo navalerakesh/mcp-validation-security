@@ -273,6 +273,71 @@ public sealed class NativeAssessmentEvaluatorTests
     }
 
     [Theory]
+    [InlineData("native", "tool-input")]
+    [InlineData("comprehensive", "tool-name")]
+    [InlineData("native", "prompt-input")]
+    [InlineData("comprehensive", "resource")]
+    public void ExactSelection_ShouldExposeIncompatibleProbesBeforeExecution(string profile, string selection)
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = profile;
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        var categories = configuration.Validation.Categories;
+        const string canary = "private-selection-canary";
+        switch (selection)
+        {
+            case "tool-input":
+                categories.ToolTesting.CustomScenarios.Add(new() { ToolName = canary, Parameters = new() { ["secret"] = canary } });
+                break;
+            case "tool-name": categories.ToolTesting.SpecificTools.Add(canary); break;
+            case "prompt-input":
+                categories.PromptTesting.CustomScenarios.Add(new() { PromptName = canary, Arguments = new() { ["secret"] = canary } });
+                break;
+            case "resource": categories.ResourceTesting.SpecificResources.Add(canary); break;
+        }
+
+        var errors = ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true);
+        errors.Should().ContainSingle().Which.Should().Contain("Exact operation/input selection")
+            .And.Contain("--assurance inventory").And.Contain("errorHandling.testMalformedJson").And.NotContain(canary);
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true, planningOnly: true).Should().BeEmpty();
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true, planningOnly: true, describeExecutionRequirements: true)
+            .Should().Equal(errors);
+        categories.ProtocolCompliance.TestMessageFormat.Should().BeTrue();
+        categories.ErrorHandling.TestMalformedJson.Should().BeTrue();
+    }
+
+    [Fact]
+    public void NativeExactSelection_ShouldAdmitOnlyWhenConflictingProbesAreNotSelected()
+    {
+        var configuration = new McpValidatorConfiguration();
+        configuration.Assurance.Profile = "native";
+        configuration.Execution!.Mode = ExecutionMode.Standard;
+        var categories = configuration.Validation.Categories;
+        categories.ToolTesting.SpecificTools.Add("owned-read");
+        categories.SecurityTesting.TestInputValidation = false;
+        categories.ProtocolCompliance.TestMessageFormat = false;
+        categories.ProtocolCompliance.TestNotifications = false;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false)
+            .Should().ContainSingle().Which.Should().Contain("errorHandling.testMalformedJson");
+        categories.ErrorHandling.TestMalformedJson = false;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false).Should().BeEmpty();
+        categories.SecurityTesting.TestInputValidation = true;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false).Should().BeEmpty(
+            "identity-only selection does not itself prohibit input variations");
+        categories.ToolTesting.SpecificTools.Clear();
+        categories.ToolTesting.CustomScenarios.Add(new() { ToolName = "owned-read", Parameters = new() });
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false)
+            .Should().ContainSingle().Which.Should().Contain("security.testInputValidation");
+        categories.SecurityTesting.TestInputValidation = false;
+        configuration.Assurance.Profile = "comprehensive";
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, true)
+            .Should().Contain(error => error.Contains("cannot omit"));
+        configuration.Assurance.Profile = "inventory";
+        categories.ProtocolCompliance.TestMessageFormat = true;
+        ComprehensiveAssessmentRequirements.GetPreflightErrors(configuration, false).Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("complete", "completed without observed failures")]
     [InlineData("admission", "requires explicit Standard or Elevated")]
     [InlineData("failure", "found issues")]

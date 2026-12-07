@@ -277,10 +277,16 @@ public class IndividualToolResult
     /// </summary>
     public bool MetadataValid { get; set; } = false;
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? MetadataInspected { get; set; }
+
     /// <summary>
     /// Gets or sets whether tool execution was successful.
     /// </summary>
     public bool ExecutionSuccessful { get; set; } = false;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ToolCallObservationCounts? RecordedCalls { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ValidationCoverageDeclaration? ResultAssertion { get; set; }
@@ -368,6 +374,15 @@ public class IndividualToolResult
     /// Gets or sets consent, human-control, audit, and data-boundary evidence for this tool.
     /// </summary>
     public List<AiSafetyControlEvidence> AiSafetyControlEvidence { get; set; } = new();
+}
+
+public sealed class ToolCallObservationCounts
+{
+    public int Dispatched { get; set; }
+    public int CompletedSuccessfully { get; set; }
+    public int CompletedWithApplicationError { get; set; }
+    public int TimingSampleCount { get; set; }
+    public int OtherOrUnconfirmed => Dispatched - CompletedSuccessfully - CompletedWithApplicationError;
 }
 
 public sealed class McpAppToolMetadata
@@ -566,11 +581,19 @@ public class ToolCapability
     /// </summary>
     public Dictionary<string, object>? InputSchema { get; set; }
 
+    public Dictionary<string, object>? OutputSchema { get; set; }
+    public Dictionary<string, object>? Annotations { get; set; }
+    public Dictionary<string, DiscoveryMetadataDisposition> MetadataAvailability { get; set; } = new();
+
     /// <summary>
     /// Gets or sets whether the tool supports streaming.
     /// </summary>
     public bool SupportsStreaming { get; set; } = false;
 }
+
+/// <summary>Describes retained discovery data, not schema validity or execution permission.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DiscoveryMetadataDisposition>))]
+public enum DiscoveryMetadataDisposition { Missing, Observed, InvalidShape, Withheld }
 
 /// <summary>
 /// Represents capability information for a resource.

@@ -9,6 +9,7 @@ using Mcp.Benchmark.Core.Services;
 
 using Mcp.Benchmark.Infrastructure.Strategies.Scoring;
 using Mcp.Benchmark.Infrastructure.Utilities;
+using Mcp.Compliance.Spec;
 
 namespace Mcp.Benchmark.Infrastructure.Validators;
 
@@ -16,21 +17,26 @@ namespace Mcp.Benchmark.Infrastructure.Validators;
 /// Performance validator implementation for MCP server load testing and performance benchmarking.
 /// Measures server performance under various load conditions and identifies bottlenecks.
 /// </summary>
-public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerformanceValidator
+public partial class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerformanceValidator
 {
     private readonly IMcpHttpClient _httpClient;
     private readonly IScoringStrategy<PerformanceTestResult> _scoringStrategy;
     private readonly TimeProvider _timeProvider;
+    private readonly ISchemaRegistry _schemaRegistry;
+    private readonly ISchemaValidator _schemaValidator;
 
     /// <summary>
     /// Initializes a new instance of the PerformanceValidator class.
     /// </summary>
-    public PerformanceValidator(ILogger<PerformanceValidator> logger, IMcpHttpClient httpClient, TimeProvider? timeProvider = null)
+    public PerformanceValidator(ILogger<PerformanceValidator> logger, IMcpHttpClient httpClient, TimeProvider? timeProvider = null,
+        ISchemaRegistry? schemaRegistry = null, ISchemaValidator? schemaValidator = null)
         : base(logger)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _scoringStrategy = new PerformanceScoringStrategy();
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _schemaRegistry = schemaRegistry ?? new EmbeddedSchemaRegistry();
+        _schemaValidator = schemaValidator ?? new JsonSchemaValidator();
     }
 
     /// <summary>
@@ -40,6 +46,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
     {
         ArgumentNullException.ThrowIfNull(config);
         config.ValidateSupportedWorkload();
+        if (config.HasReadWorkload)
+            throw new ArgumentException("Use PerformReadWorkloadAsync with the referenced exact tool inputs.");
         return await ExecuteValidationAsync<PerformanceTestResult>(serverConfig, "Load Testing", async (result, ct) =>
         {
             if (!config.HasCatalogWork)
@@ -430,7 +438,9 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
         return (double)rateLimitedRequests / totalRequests >= 0.2;
     }
 
-    private async Task<LoadProbeRound> ExecuteLoadProbeRoundAsync(McpServerConfig serverConfig, int concurrentConnections, int requestLimit, CancellationToken ct, TimeSpan? requestedDuration = null)
+    private async Task<LoadProbeRound> ExecuteLoadProbeRoundAsync(McpServerConfig serverConfig, int concurrentConnections, int requestLimit,
+        CancellationToken ct, TimeSpan? requestedDuration = null, Func<CancellationToken, Task<JsonRpcResponse>>? send = null,
+        Func<JsonRpcResponse, TestStatus>? assess = null, Func<bool>? deadlineExpired = null)
     {
         var successfulRequests = 0;
         var failedRequests = 0;
@@ -467,6 +477,11 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                         if (ct.IsCancellationRequested)
                             interruption = "cancelled-or-timed-out";
                         if (interruption != null) return;
+                        if (deadlineExpired?.Invoke() == true)
+                        {
+                            interruption = "workload-deadline-reached";
+                            return;
+                        }
                         if (durationSource?.IsCancellationRequested == true ||
                             requestedDuration is { } duration && _timeProvider.GetElapsedTime(started) >= duration)
                             return;
@@ -481,7 +496,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                     }
                     try
                     {
-                        var response = await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, requestToken);
+                        var response = send != null ? await send(requestToken) :
+                            await _httpClient.CallAsync(serverConfig.Endpoint!, ValidationConstants.Methods.ToolsList, null, serverConfig.Authentication, requestToken);
 
                         // Preserve sub-millisecond timing while excluding validator queueing.
                         var elapsed = response.ElapsedMs;
@@ -490,7 +506,7 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                         var outcome = response.StatusCode > 0 && !response.IsSuccess &&
                             !AuthenticationChallengeInterpreter.Inspect(response).RequiresAuthentication
                             ? TestStatus.Failed
-                            : ContentExecutionEvidence.Assess(response, serverConfig.ProtocolVersion, "tools");
+                            : assess != null ? assess(response) : ContentExecutionEvidence.Assess(response, serverConfig.ProtocolVersion, "tools");
                         if (rpcError && outcome != TestStatus.AuthRequired) outcome = TestStatus.Failed;
 
                         lock (responseTimes)
@@ -524,7 +540,8 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                                     transientFailures++;
                             }
                             else
-                                interruption ??= outcome == TestStatus.AuthRequired ? "authentication-required" : "catalog-incomplete";
+                                interruption ??= outcome == TestStatus.AuthRequired ? "authentication-required" :
+                                    assess != null ? "read-operation-incomplete" : "catalog-incomplete";
                         }
                     }
                     catch (Exception ex) when (ValidationReliability.IsPolicyBlockedException(ex))
@@ -553,7 +570,7 @@ public class PerformanceValidator : BaseValidator<PerformanceValidator>, IPerfor
                     }
                     catch (Exception exception)
                     {
-                        Logger.LogError("Local catalog measurement failure ({ExceptionType}); response details are not retained.", exception.GetType().Name);
+                        Logger.LogError("Local load measurement failure ({ExceptionType}); response details are not retained.", exception.GetType().Name);
                         lock (responseTimes)
                         {
                             frameworkFailure = true;

@@ -183,7 +183,7 @@
         <Subject>prompt:get</Subject>
         <Summary>Server reflected untrusted prompt content without sanitization.</Summary>
         <ApplicabilityReason />
-        <Source revision="2026-12-02.2">
+        <Source revision="2026-12-05.1">
           <Uri />
           <Sha256 />
         </Source>

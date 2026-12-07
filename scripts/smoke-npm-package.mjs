@@ -76,7 +76,7 @@ try {
           MCPVAL_INTEGRATION_CLI: resolve(installedCli),
           MCPVAL_INTEGRATION_SERVER: executable,
         },
-        timeout: 180_000,
+        timeout: 300_000,
         maxBuffer: 2 * 1024 * 1024,
       });
     process.stdout.write(stdout);

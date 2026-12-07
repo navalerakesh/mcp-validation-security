@@ -11,6 +11,92 @@ namespace Mcp.Benchmark.Infrastructure.Http;
 /// </summary>
 internal static class McpAuthenticationHelper
 {
+    internal static Func<System.Text.Json.JsonElement, bool> CreatePrivateValueRetentionGuard(McpServerConfig server)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var contextAvailable = Capture();
+        return value =>
+        {
+            if (!contextAvailable || !Capture()) return false;
+            return Inspect(value);
+        };
+
+        bool Inspect(System.Text.Json.JsonElement value) => value.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.Object => value.EnumerateObject().All(property =>
+                SafeText(property.Name) && Inspect(property.Value)),
+            System.Text.Json.JsonValueKind.Array => value.EnumerateArray().All(Inspect),
+            System.Text.Json.JsonValueKind.String => SafeText(value.GetString()!),
+            _ => SafeText(value.GetRawText())
+        };
+
+        bool SafeText(string text) => !known.Any(secret => text.Contains(secret, StringComparison.Ordinal));
+
+        bool CaptureHeader(string name, string value)
+        {
+            Add(value);
+            if (name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!name.Equals("Cookie", StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (var component in value.Split(';'))
+            {
+                var part = component.Trim(' ', '\t');
+                var separator = part.IndexOf('=');
+                if (separator <= 0 || part.AsSpan(0, separator).ContainsAnyExcept(
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~".AsSpan()))
+                    return false;
+                var rawValue = part[(separator + 1)..];
+                var payload = rawValue;
+                if (rawValue.StartsWith('"'))
+                {
+                    if (rawValue.Length < 2 || !rawValue.EndsWith('"')) return false;
+                    payload = rawValue[1..^1];
+                }
+                // RFC 6265 cookie-octet excludes quotes, separators, escapes and whitespace.
+                if (payload.Any(character => character is not ('!' or >= '#' and <= '+' or >= '-' and <= ':' or
+                    >= '<' and <= '[' or >= ']' and <= '~')))
+                    return false;
+                Add(rawValue);
+                Add(payload);
+            }
+            return true;
+        }
+
+        bool Capture()
+        {
+            if (server.HasRedactedEndpointComponents()) return false;
+            var authentication = server.Authentication;
+            var token = ResolveToken(authentication);
+            var configuredCredential = !string.IsNullOrWhiteSpace(token) || !string.IsNullOrEmpty(authentication?.Password);
+            Add(token);
+            Add(authentication?.Password);
+            var redacted = server.CloneWithoutSecrets();
+            foreach (var header in server.Headers)
+                if (redacted.Headers.GetValueOrDefault(header.Key) != header.Value)
+                { if (!CaptureHeader(header.Key, header.Value)) return false; configuredCredential |= !string.IsNullOrEmpty(header.Value); }
+            foreach (var variable in server.Environment)
+                if (redacted.Environment.GetValueOrDefault(variable.Key) != variable.Value) Add(variable.Value);
+            if (authentication != null)
+                foreach (var header in authentication.CustomHeaders)
+                    if (redacted.Authentication?.CustomHeaders.GetValueOrDefault(header.Key) != header.Value)
+                    { if (!CaptureHeader(header.Key, header.Value)) return false; configuredCredential |= !string.IsNullOrEmpty(header.Value); }
+            if (authentication?.TokenRef != null && string.IsNullOrWhiteSpace(token)) return false;
+            return authentication == null ||
+                !(authentication.Required || authentication.AllowInteractive ||
+                  !string.IsNullOrWhiteSpace(authentication.Type) && !authentication.Type.Equals("none", StringComparison.OrdinalIgnoreCase)) ||
+                configuredCredential;
+        }
+
+        void Add(string? value)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            known.Add(value);
+            var normalized = NormalizeBearerToken(value);
+            if (normalized.Length > 0) known.Add(normalized);
+            if (AuthenticationHeaderValue.TryParse(value, out var header) && !string.IsNullOrEmpty(header.Parameter))
+                known.Add(header.Parameter);
+        }
+    }
+
     public static bool IsRuntimeProtocolHeader(string name) =>
         string.Equals(name, McpSpecConstants.ProtocolVersionHeader, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(name, McpSpecConstants.MethodHeader, StringComparison.OrdinalIgnoreCase) ||

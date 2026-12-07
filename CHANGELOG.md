@@ -6,6 +6,94 @@ The format is based on Keep a Changelog, and this project follows semantic versi
 
 ## Unreleased
 
+## 3.3.1 - 2026-12-06
+
+Release candidate. Publication requires successful qualification and protected
+deployment approvals; this heading does not claim publication.
+
+### Added
+
+- Add bounded saved assessment cases with explicit dependencies, typed bindings,
+  run-owned writes, ownership/cleanup verification and private recovery journals.
+  Cancellation stops new dispatch; uncertain effects remain visible without
+  automatic replay. Journals use restricted Unix permissions or Windows ACLs.
+- Add one bounded, explicitly selected read-operation workload using existing
+  tool inputs and required scalar assertions. Keep serial warm-up separate from
+  measured closed-loop latency/throughput, retain failed, unconfirmed and
+  unstarted work, and enforce the operator's inclusive latency limit.
+  A versioned required scenario preserves missing evidence across interruption;
+  catalog calibration cannot turn an incomplete selected workload into advice.
+  Owned fixture controls cover success, threshold breach, RPC failure,
+  success-shaped wrong results, deadline expiry and non-read-only refusal.
+
+### Fixed
+
+- Run PR mutation only after successful core, security, packaging and smoke
+  qualification. Keep `Build & Test` as the final required aggregate check so
+  an upstream failure or skipped mutation cannot bypass merge admission.
+- Build the wrapper in clean standalone-smoke checkouts and explicitly provision
+  the owned nested wrapper's home/.NET runtime environment. Production STDIO
+  environment inheritance remains restricted.
+- Surface launcher output and the missing boundary on cancellation-smoke failure
+  rather than hiding startup failures behind generic polling timeouts.
+- Reset the Windows cancellation fixture's inherited ignore-Ctrl+C attribute
+  before launching the CLI, and exercise an explicitly ignored starting state
+  in native qualification. Production signal handling and cancellation
+  assertions remain unchanged.
+- Emit GitHub Actions annotations on stderr so structured stdout remains one
+  JSON result in CI. Annotations stay enabled; integration tests exercise the
+  GitHub Actions environment on every platform.
+- Admit exact operator arguments against bounded `pattern` constraints and
+  explicitly declared Draft-07 schemas, preserving the declared dialect.
+  Per-match and aggregate regex budgets fail closed without synthetic fallback.
+  Patterned values use a documented printable-ASCII syntax subset rather than
+  treating .NET/JavaScript Unicode regex semantics as interchangeable.
+- Apply policy-capped transport concurrency only during selected read workloads,
+  restore functional limits on completion/error/cancellation, and report the
+  effective limit separately from requested workers. STDIO remains serialized.
+- Preserve observed tool input/output schemas and annotations in JSON discovery
+  across modern, legacy and negotiated fallback routes. Distinguish absent,
+  invalid-shape and withheld metadata without exporting credential-bearing
+  objects or redacted executable placeholders. Reject ambiguous/unbounded JSON.
+- Inspect individual request-cookie credentials, including quoted and duplicate
+  values, before retaining metadata or bindings. Ambiguous cookie syntax makes
+  retention unavailable rather than relying on whole-header matching.
+- Strengthen hosted-mutation regression coverage for saved-plan admission,
+  workload failure attribution and calibration boundaries without changing the
+  mutation threshold or excluding production code.
+- Restructure saved-plan guards to avoid definite-assignment instrumentation
+  failures, and qualify array/scalar bindings, ownership/budget boundaries and residual outcomes.
+  Response windows inherit a host clock so deadline clipping and the 500 ms
+  shutdown limit can be tested deterministically without timing-dependent passes.
+- Preserve completed saved-workflow call observations independently of blocked
+  later cases, and retain metadata/disposition records for nonselected catalog
+  tools. Report actual call populations and timing availability separately from
+  required-case satisfaction and outstanding cleanup.
+- Explain saved-case output binding failures at the producing case without
+  disclosing private values. Keep created objects requiring recovery ahead of
+  equally severe dependent blockers, with readable case IDs and stable claim IDs.
+- Run the verdict mutation gate only on PRs, retaining failure evidence.
+  Main pushes and manual runs rely on protected PR qualification without
+  repeating mutation.
+- Correct the candidate saved-assessment guide's write admission and ownership
+  requirements, with an executable six-case fixture recipe and a failed-assertion
+  control that retains cleanup.
+- Make the HTML skip link transfer keyboard focus to the assessment decision,
+  including without JavaScript; subsequent tab navigation continues inside the
+  decision rather than restarting at the document navigation.
+- Correct native-assessment and saved-assertion guidance to identify support
+  shipped in 3.3.0 rather than describing it as unreleased.
+- Place the recorded security-assurance outcome and evidence population beside
+  diagnostic scores in HTML and Markdown. A high detail score no longer styles
+  incomplete security assurance as successful.
+- Retain dated protocol lifecycle guidance as non-applicable notes rather than
+  incomplete target conformance obligations. Real violations and missing evidence
+  remain blocking; a lifecycle notice earns no pass credit.
+- Reject native/comprehensive exact-operation selections that conflict with
+  enabled malformed-envelope or broad tool-input probes before target contact.
+  Dry-run plans retain actionable preparation diagnostics without changing
+  execution permissions or treating a planning exit as assessment success.
+
 ## 3.3.0 - 2026-12-02
 
 Release preparation. Publication follows successful merge qualification and

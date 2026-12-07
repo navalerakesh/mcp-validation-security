@@ -122,6 +122,9 @@ public static class AssuranceClaimProjector
                             ? revision
                             : "unknown")
                     },
+                    Applicability = outcome == AssuranceClaimOutcome.NotApplicable
+                        ? AssuranceApplicability.NotApplicable : AssuranceApplicability.Applicable,
+                    ApplicabilityReason = outcome == AssuranceClaimOutcome.NotApplicable ? finding.Summary : null,
                     Outcome = outcome,
                     Confidence = authority is AssuranceAuthority.OfficialSpecification
                         ? EvidenceConfidenceLevel.High
@@ -213,13 +216,21 @@ public static class AssuranceClaimProjector
                 foreach (var check in scenario.Checks)
                     unscoredExternalScopes.Add(OfficialConformanceContract.GetCheckEvidenceId(scenario.ScenarioId, check.Id, check.SourceIndex));
         }
+        var savedCases = (result.ToolValidation?.AssessmentCases ?? [])
+            .GroupBy(item => item.Scope, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
         foreach (var coverage in result.Evidence.Coverage)
         {
             var dimension = DimensionForLayer(coverage.LayerId, coverage.Lane);
+            var savedCase = coverage.LayerId == SavedAssessmentPlans.LayerId
+                ? savedCases.GetValueOrDefault(coverage.Scope) : null;
+            var readWorkload = coverage.LayerId == ReadOperationWorkloads.LayerId && result.PerformanceTesting?.ReadWorkload is { } measured &&
+                ReadOperationWorkloads.Scope(measured.Name, measured.ToolName) == coverage.Scope ? measured : null;
             claims.Add(new AssuranceClaim
             {
                 ClaimId = ValidationEvidenceIdBuilder.ForClaim("coverage", coverage.LayerId, coverage.Scope, coverage.Lane?.ToString()),
-                Subject = coverage.Scope,
+                Subject = readWorkload?.Name ?? (string.IsNullOrWhiteSpace(savedCase?.CaseId) ? coverage.Scope : savedCase.CaseId),
                 Dimension = dimension,
                 RequirementLevel = dimension == AssuranceDimension.ExternalConformance && unscoredExternalScopes.Contains(coverage.Scope)
                     ? AssuranceRequirementLevel.May : dimension switch
@@ -230,7 +241,9 @@ public static class AssuranceClaimProjector
                 },
                 Authority = AssuranceAuthority.ProviderPolicy,
                 Source = new AssuranceSourceReference { Revision = coverage.LayerId == OperatorResultAssertions.LayerId
-                    ? OperatorResultAssertions.Revision : AssuranceProfileCatalog.Revision },
+                    ? OperatorResultAssertions.Revision : coverage.LayerId == SavedAssessmentPlans.LayerId
+                        ? SavedAssessmentPlans.Revision : coverage.LayerId == ReadOperationWorkloads.LayerId
+                            ? ReadOperationWorkloads.Revision : AssuranceProfileCatalog.Revision },
                 Applicability = coverage.Status == ValidationCoverageStatus.NotApplicable
                     ? AssuranceApplicability.NotApplicable
                     : AssuranceApplicability.Applicable,
@@ -242,11 +255,28 @@ public static class AssuranceClaimProjector
                         .Concat(ConflictEvidenceIds(coverage, conflicts)).ToArray(),
                 Summary = coverage.Reason ?? $"Coverage outcome: {coverage.Outcome}.",
                 Remediation = coverage.LayerId == OperatorResultAssertions.LayerId
-                    ? OperatorResultAssertions.Remediation(coverage.Outcome) : null,
+                    ? OperatorResultAssertions.Remediation(coverage.Outcome) : coverage.LayerId == SavedAssessmentPlans.LayerId
+                        ? savedCase?.BindingFailure != null
+                            ? "Review the private result pointer, scalar type and approved URL identity. Separately approve identity/state verification before recovery; do not replay this report."
+                            : "Review the private recovery journal and original target configuration. Separately approve identity/state verification before any recovery mutation. Do not replay the public report."
+                        : coverage.LayerId == ReadOperationWorkloads.LayerId && coverage.Outcome != ValidationOutcome.Succeeded
+                            ? "Resolve the recorded workload prerequisite, interruption or failed objective, then approve a bounded rerun on the owned target. Keep the original expectation and budget when verifying a repair; changing the objective does not prove a fix."
+                            : null,
                 Metadata = coverage.LayerId == OperatorResultAssertions.LayerId
                     ? new(StringComparer.Ordinal) { ["layerId"] = OperatorResultAssertions.LayerId,
                         ["assertionRevision"] = OperatorResultAssertions.Revision }
-                    : new(StringComparer.Ordinal)
+                    : coverage.LayerId == SavedAssessmentPlans.LayerId
+                        ? new(StringComparer.Ordinal)
+                        {
+                            ["layerId"] = SavedAssessmentPlans.LayerId, ["planRevision"] = SavedAssessmentPlans.Revision,
+                            ["caseId"] = savedCase?.CaseId ?? "", ["effect"] = savedCase?.Effect ?? "not-recorded",
+                            ["outstandingCleanup"] = savedCase?.OutstandingCleanup.ToString() ?? "not-recorded",
+                            ["bindingFailure"] = savedCase?.BindingFailure?.ToString() ?? "not-recorded"
+                        }
+                        : coverage.LayerId == ReadOperationWorkloads.LayerId
+                            ? new(StringComparer.Ordinal) { ["layerId"] = ReadOperationWorkloads.LayerId,
+                                ["workloadRevision"] = ReadOperationWorkloads.Revision }
+                            : new(StringComparer.Ordinal)
             });
         }
     }
@@ -471,7 +501,7 @@ public static class AssuranceClaimProjector
         if (lane == EvaluationLane.ClientCompatibility) return AssuranceDimension.ClientCompatibility;
         if (lane == EvaluationLane.ExternalConformance) return AssuranceDimension.ExternalConformance;
         if (layerId.Contains("security", StringComparison.OrdinalIgnoreCase)) return AssuranceDimension.Security;
-        if (layerId == OperatorResultAssertions.LayerId ||
+        if (layerId == OperatorResultAssertions.LayerId || layerId == SavedAssessmentPlans.LayerId ||
             layerId.Contains("performance", StringComparison.OrdinalIgnoreCase) || layerId.Contains("error", StringComparison.OrdinalIgnoreCase))
             return AssuranceDimension.Operations;
         return AssuranceDimension.CoreProtocol;
@@ -538,6 +568,8 @@ public static class AssuranceClaimProjector
         if (authority == AssuranceAuthority.ProviderPolicy && finding.GateOverride == GateOutcome.Reject &&
             finding.ObservedOutcome == ValidationOutcome.Failed)
             return AssuranceClaimOutcome.Violated;
+        if (finding.ObservedOutcome == ValidationOutcome.NotApplicable && finding.GateOverride == GateOutcome.Note)
+            return AssuranceClaimOutcome.NotApplicable;
         if (authority is AssuranceAuthority.Heuristic or AssuranceAuthority.ProviderPolicy)
             return AssuranceClaimOutcome.ReviewRequired;
         return finding.ObservedOutcome switch

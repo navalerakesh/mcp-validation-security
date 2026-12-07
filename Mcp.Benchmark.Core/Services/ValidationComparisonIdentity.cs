@@ -9,10 +9,17 @@ public static class ValidationComparisonIdentity
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var execution = OperationPolicySnapshot.From(configuration.Execution ?? new ExecutionPolicy());
+        var categories = configuration.Validation.Categories;
+        if (categories.ToolTesting.AssessmentPlan != null)
+        {
+            categories = System.Text.Json.JsonSerializer.Deserialize<ValidationScenarios>(
+                System.Text.Json.JsonSerializer.Serialize(categories))!;
+            categories.ToolTesting.AssessmentPlan!.RecoveryJournalPath = string.Empty;
+        }
         return CanonicalJsonDigest.ComputeObject(new
         {
             Revision = "2026-12-01.1",
-            Categories = configuration.Validation.Categories,
+            Categories = categories,
             Extensions = configuration.Validation.Extensions.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             configuration.Server.Profile,
             configuration.Server.TimeoutMs,

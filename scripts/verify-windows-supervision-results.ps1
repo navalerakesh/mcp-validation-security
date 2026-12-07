@@ -1,10 +1,19 @@
 param(
     [string]$Path,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$RequireSavedAssessment
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+$journalCases = @(
+    'AssessmentJournal_AtomicallyProtectsPersistsAndReopensWithoutReplay',
+    'AssessmentJournal_RejectsSharedInheritedInaccessibleAndForeignOwnerProtection',
+    'AssessmentJournal_RejectsPrivateAndPublicJunctionAncestors',
+    'AssessmentJournal_RejectsNetworkDeviceStreamAndNormalizationAliases',
+    'AssessmentJournal_RejectsSubstDriveAliasesForPrivateAndPublicPaths'
+)
 
 function Read-BoundedTrx([string]$Text) {
     $settings = [Xml.XmlReaderSettings]::new()
@@ -20,7 +29,7 @@ function Read-BoundedTrx([string]$Text) {
     } finally { $reader.Dispose() }
 }
 
-function Assert-NativeResults([Xml.XmlDocument]$Document) {
+function Assert-NativeResults([Xml.XmlDocument]$Document, [bool]$RequireJournalCases = $false) {
     $namespaces = [Xml.XmlNamespaceManager]::new($Document.NameTable)
     $namespaces.AddNamespace('trx', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
     $summaries = $Document.SelectNodes('/trx:TestRun/trx:ResultSummary', $namespaces)
@@ -46,6 +55,7 @@ function Assert-NativeResults([Xml.XmlDocument]$Document) {
     $results = $Document.SelectNodes('/trx:TestRun/trx:Results/trx:UnitTestResult', $namespaces)
     if ($results.Count -ne $counts.total) { throw 'TRX result rows disagree with total discovery.' }
     $identities = [Collections.Generic.HashSet[string]]::new()
+    $testNames = [Collections.Generic.HashSet[string]]::new()
     foreach ($result in $results) {
         if ($result.GetAttribute('outcome') -ne 'Passed' -or
             -not $result.GetAttribute('testName').StartsWith('Mcp.Benchmark.Tests.Integration.WindowsSupervisorNativeTests.')) {
@@ -53,6 +63,14 @@ function Assert-NativeResults([Xml.XmlDocument]$Document) {
         }
         $identity = $result.GetAttribute('testId')
         if (-not $identity -or -not $identities.Add($identity)) { throw 'Missing or duplicate test identity.' }
+        $null = $testNames.Add($result.GetAttribute('testName'))
+    }
+    if ($RequireJournalCases) {
+        foreach ($case in $journalCases) {
+            if (-not $testNames.Contains("Mcp.Benchmark.Tests.Integration.WindowsSupervisorNativeTests.$case")) {
+                throw "Required saved-assessment journal case was not executed: $case."
+            }
+        }
     }
     return $counts.total
 }
@@ -81,12 +99,21 @@ if ($SelfTest) {
         try { $null = Assert-NativeResults (Read-BoundedTrx $candidate) } catch { $rejected = $true }
         if (-not $rejected) { throw "Verifier accepted invalid evidence: $candidate" }
     }
-    Write-Output "TRX verifier self-test: 1 valid and $($invalid.Count) invalid cases passed."
+    $missingRejected = $false
+    try { $null = Assert-NativeResults (Read-BoundedTrx $valid) $true } catch { $missingRejected = $true }
+    if (-not $missingRejected) { throw 'Unrelated passing native results cannot replace journal qualification.' }
+    $rows = for ($index = 0; $index -lt $journalCases.Count; $index++) {
+        "<UnitTestResult testId=`"journal-$index`" testName=`"Mcp.Benchmark.Tests.Integration.WindowsSupervisorNativeTests.$($journalCases[$index])`" outcome=`"Passed`" />"
+    }
+    $journalTrx = '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' +
+        ($rows -join '') + "</Results><ResultSummary outcome=`"Completed`"><Counters total=`"$($journalCases.Count)`" executed=`"$($journalCases.Count)`" passed=`"$($journalCases.Count)`" failed=`"0`" notExecuted=`"0`" error=`"0`" /></ResultSummary></TestRun>"
+    if ((Assert-NativeResults (Read-BoundedTrx $journalTrx) $true) -ne $journalCases.Count) { throw 'Complete journal evidence was rejected.' }
+    Write-Output "TRX verifier self-test: 2 valid and $($invalid.Count + 1) invalid cases passed."
     return
 }
 
 if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Required native TRX evidence is missing.' }
 $file = Get-Item -LiteralPath $Path
 if ($file.Length -le 0 -or $file.Length -gt 8MB) { throw 'TRX size is outside its evidence budget.' }
-$total = Assert-NativeResults (Read-BoundedTrx ([IO.File]::ReadAllText($file.FullName)))
+$total = Assert-NativeResults (Read-BoundedTrx ([IO.File]::ReadAllText($file.FullName))) ([bool]$RequireSavedAssessment)
 Write-Output "Windows native qualification: discovered=$total passed=$total failed=0 skipped=0."
