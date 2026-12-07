@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$LaunchFile)
+param([Parameter(Mandatory)][string]$LaunchFile, [switch]$IgnoreInheritedCtrlC)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -20,13 +20,18 @@ public static class AssessmentConsoleFixture
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetConsoleCtrlHandler(ControlHandler handler, bool add);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GenerateConsoleCtrlEvent(uint control, uint group);
 
-    public static int Run(string executable, string[] arguments, string workingDirectory, string cancelFile, string outputFile)
+    public static int Run(string executable, string[] arguments, string workingDirectory, string cancelFile, string outputFile, bool ignoreInheritedCtrlC)
     {
         FreeConsole();
-        if (!AllocConsole() || !SetConsoleCtrlHandler(IgnoreForFixture, true))
+        if (!AllocConsole())
             throw new InvalidOperationException("Cannot isolate the native cancellation console.");
         try
         {
+            if (ignoreInheritedCtrlC && !SetConsoleCtrlHandler(null, true))
+                throw new InvalidOperationException("Cannot establish the inherited ignore-Ctrl+C test condition.");
+            // A non-null handler does not clear the ignore-Ctrl+C attribute inherited from a shell.
+            if (!SetConsoleCtrlHandler(null, false) || !SetConsoleCtrlHandler(IgnoreForFixture, true))
+                throw new InvalidOperationException("Cannot enable native Ctrl+C processing for the owned CLI.");
             var start = new ProcessStartInfo(executable) {
                 UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = workingDirectory,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
@@ -75,4 +80,4 @@ public static class AssessmentConsoleFixture
 '@
 $launch = Get-Content -LiteralPath $LaunchFile -Raw | ConvertFrom-Json
 exit [AssessmentConsoleFixture]::Run($launch.executable, [string[]]$launch.arguments,
-    $launch.workingDirectory, $launch.cancelFile, $launch.outputFile)
+    $launch.workingDirectory, $launch.cancelFile, $launch.outputFile, [bool]$IgnoreInheritedCtrlC)

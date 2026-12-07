@@ -36,6 +36,10 @@ deployment approvals; this heading does not claim publication.
   environment inheritance remains restricted.
 - Surface launcher output and the missing boundary on cancellation-smoke failure
   rather than hiding startup failures behind generic polling timeouts.
+- Reset the Windows cancellation fixture's inherited ignore-Ctrl+C attribute
+  before launching the CLI, and exercise an explicitly ignored starting state
+  in native qualification. Production signal handling and cancellation
+  assertions remain unchanged.
 - Emit GitHub Actions annotations on stderr so structured stdout remains one
   JSON result in CI. Annotations stay enabled; integration tests exercise the
   GitHub Actions environment on every platform.

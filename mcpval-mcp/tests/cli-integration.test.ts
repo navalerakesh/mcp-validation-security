@@ -621,8 +621,10 @@ test("Actual CLI rejects unsafe private journal storage before contact", { timeo
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const variant of ["complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const) {
-  test(`Actual CLI saved assessment durable boundary: ${variant}`, { timeout: 60_000 }, async () => {
+for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const)
+  .flatMap(variant => (process.platform === "win32" && variant === "before-dispatch" ? [false, true] : [false])
+    .map(ignoreInheritedCtrlC => ({ variant, ignoreInheritedCtrlC })))) {
+  test(`Actual CLI saved assessment durable boundary: ${variant}${ignoreInheritedCtrlC ? " (inherited Ctrl+C ignored)" : ""}`, { timeout: 60_000 }, async () => {
     const cli = process.env.MCPVAL_INTEGRATION_CLI;
     assert.ok(cli, "A freshly built actual CLI is required.");
     const parent = resolve(packageRoot, "../.artifacts/assessment-integration");
@@ -700,7 +702,8 @@ for (const variant of ["complete", "failed-verification", "wrong-run-owner", "id
       const child = nativeCancellation
         ? spawn("pwsh.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-File",
           resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/windows-assessment-console.ps1"),
-          "-LaunchFile", launchFile], { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] })
+          "-LaunchFile", launchFile, ...(ignoreInheritedCtrlC ? ["-IgnoreInheritedCtrlC"] : [])],
+          { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] })
         : spawn(cli, args, { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] });
       child.stdout.on("data", value => { stdout += String(value); });
       child.stderr.on("data", value => { stdout += String(value); });
@@ -720,7 +723,11 @@ for (const variant of ["complete", "failed-verification", "wrong-run-owner", "id
             return false;
           });
         } catch (error) {
-          throw new Error(`Saved assessment ${variant}: ${name} was not reached; launcher exit=${child.exitCode}, signal=${child.signalCode}.\n${stdout}`,
+          const nativeOutput = nativeCancellation ? await readFile(consoleOutput, "utf8").catch(outputError => {
+            if ((outputError as NodeJS.ErrnoException).code === "ENOENT") return "[Native console output file was not created.]";
+            throw outputError;
+          }) : "";
+          throw new Error(`Saved assessment ${variant}: ${name} was not reached; launcher exit=${child.exitCode}, signal=${child.signalCode}.\n${stdout}${nativeOutput}`,
             { cause: error });
         }
       }
