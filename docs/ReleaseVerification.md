@@ -1,6 +1,18 @@
 # Release Verification
 
-The required **Build & Test** job waits for Windows native supervision and SDK/CLI integration qualification before starting its expensive build/mutation work. A failed Windows prerequisite explicitly fails Build & Test rather than leaving a skipped check that could be mistaken for merge readiness.
+The stable required **Build & Test** check aggregates the qualification jobs.
+The core build waits for Windows supervision; PR mutation waits until ordinary
+tests, CodeQL, packaging and every standalone/clean-install smoke matrix pass.
+A smoke failure therefore prevents mutation from starting. The final required
+check rejects unexpected skipped, cancelled or failed prerequisites rather than
+mistaking a skipped mutation job for merge readiness.
+
+PR package artifacts are unpublished candidates scoped to their workflow run.
+A mutation failure neither reserves a tag nor consumes the candidate version;
+fixes can reuse that unpublished version. Publication requires main-branch
+release admission and successful final qualification. Publication jobs explicitly
+check their direct prerequisites so main's intentional mutation skip does not
+propagate into a skipped release, while failures and cancellations still block it.
 
 Every published artifact must identify the same exact version from `Directory.Build.props` and originate from the same tested commit.
 

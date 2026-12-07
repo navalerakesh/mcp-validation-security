@@ -13,7 +13,10 @@ const publicationJobs = ["release-reservation", "publish", "package-attest", "nu
 const admissionStep = workflow.jobs["build-and-test"].steps.find(step => step.id === "release-admission");
 
 function admitted(expression, context) {
-  return expression.split(" && ").every(term => {
+  return expression.replace(/^\$\{\{\s*|\s*\}\}$/g, "").split(" && ").every(term => {
+    if (term === "!cancelled()") return !context.cancelled;
+    const status = /^!contains\(needs\.\*\.result, '(failure|cancelled|skipped)'\)$/.exec(term);
+    if (status) return !context.results.includes(status[1]);
     const match = /^(github\.ref|needs\.build-and-test\.outputs\.publish) == ('[^']*')$/.exec(term);
     assert.ok(match, `Unreviewed release-admission expression: ${term}`);
     const expected = match[2].slice(1, -1);
@@ -39,17 +42,73 @@ test("manual runs default to qualification without publication", () => {
 
 test("mutation qualifies only PRs, not main pushes or manual runs", () => {
   const build = workflow.jobs["build-and-test"];
-  const mutation = build.steps.filter(step => step.run === "scripts/validate-mutation.sh");
+  assert.ok(!build.steps.some(step => step.run === "scripts/validate-mutation.sh"));
+  const mutationJob = workflow.jobs.mutation;
+  const mutation = Object.values(workflow.jobs).flatMap(job => job.steps ?? [])
+    .filter(step => step.run === "scripts/validate-mutation.sh");
   assert.equal(mutation.length, 1, "Keep one authoritative mutation gate");
   assert.equal(mutation[0].id, "mutation");
-  assert.equal(mutation[0].if,
-    "github.event_name == 'pull_request'");
+  assert.equal(mutationJob.if, "github.event_name == 'pull_request'",
+    "Default success() must prevent mutation after any failed/skipped prerequisite");
   assert.ok(!mutation[0]["continue-on-error"], "Mutation failures must fail the required Build & Test job");
+  assert.ok(!mutationJob["continue-on-error"]);
   assert.ok(!build["continue-on-error"]);
-  const upload = build.steps.find(step => step.with?.name === "mutation-evidence");
+  const upload = mutationJob.steps.find(step => step.with?.name === "mutation-evidence");
   assert.equal(upload.if, "${{ always() && steps.mutation.outcome != 'skipped' }}",
     "Keep failure evidence without requesting nonexistent evidence when mutation is skipped");
 });
+
+test("expensive mutation follows package and smoke qualification, with one stable final required check", () => {
+  for (const prerequisite of ["build-and-test", "windows-supervision", "security-analysis", "package",
+    "standalone-artifact-smoke", "docker-package", "package-install-smoke", "nuget-package", "npm-package"]) {
+    assert.ok(workflow.jobs.mutation.needs.includes(prerequisite), `Mutation must wait for ${prerequisite}`);
+    assert.ok(workflow.jobs.qualification.needs.includes(prerequisite), `Required check must include ${prerequisite}`);
+    assert.ok(!dependsOn(prerequisite, "mutation"), `${prerequisite} must not wait for mutation`);
+  }
+  assert.deepEqual(Object.entries(workflow.jobs).filter(([, job]) => job.name === "Build & Test")
+    .map(([id]) => id), ["qualification"]);
+  assert.ok(workflow.jobs.qualification.needs.includes("mutation"));
+  assert.ok(workflow.jobs["release-reservation"].needs.includes("qualification"));
+  assert.equal(workflow.jobs.qualification.if, "${{ !cancelled() }}");
+  assert.ok(!workflow.jobs.qualification["continue-on-error"]);
+  const standalone = workflow.jobs["standalone-artifact-smoke"].steps.find(step =>
+    step.name === "Qualify saved recovery against uploaded standalone").run;
+  assert.ok(standalone.includes("npm ci --ignore-scripts"));
+  assert.ok(standalone.indexOf("npm run build") > standalone.indexOf("npm ci --ignore-scripts"));
+  assert.ok(standalone.indexOf("npm run build") < standalone.indexOf("node --import tsx --test"),
+    "A clean checkout must build the wrapper before the nested-wrapper standalone test.");
+});
+
+for (const [event, ref] of [
+  ["pull_request", "refs/pull/111/merge"], ["push", "refs/heads/main"],
+  ["workflow_dispatch", "refs/heads/main"], ["workflow_dispatch", "refs/heads/feature"],
+]) {
+  test(`final required check enforces every event-applicable prerequisite: ${event}/${ref}`, () => {
+    const gate = workflow.jobs.qualification;
+    const step = gate.steps.find(item => item.name === "Require complete qualification");
+    assert.equal(step.env.QUALIFICATION_RESULTS, "${{ toJson(needs) }}");
+    assert.equal(step.env.QUALIFICATION_EVENT, "${{ github.event_name }}");
+    assert.equal(step.env.QUALIFICATION_REF, "${{ github.ref }}");
+    const results = Object.fromEntries(gate.needs.map(job => [job, { result:
+      (job === "mutation" && event !== "pull_request") ||
+      (job === "report-quality" && (event === "pull_request" || ref !== "refs/heads/main"))
+        ? "skipped" : "success" }]));
+    const check = value => spawnSync("bash", ["-c", step.run], { encoding: "utf8", env: {
+      ...process.env, QUALIFICATION_RESULTS: JSON.stringify(value), QUALIFICATION_EVENT: event, QUALIFICATION_REF: ref,
+    } });
+    const success = check(results);
+    assert.equal(success.status, 0, success.stderr);
+    assert.notEqual(check({}).status, 0, "Absent evidence cannot pass");
+    for (const [job, evidence] of Object.entries(results)) {
+      for (const outcome of ["failure", "cancelled", "skipped"]) {
+        if (outcome === evidence.result) continue;
+        const rejected = check({ ...results, [job]: { result: outcome } });
+        assert.notEqual(rejected.status, 0, `${job}/${outcome} must block qualification`);
+        assert.ok(rejected.stderr.includes(job), "Name the failed prerequisite");
+      }
+    }
+  });
+}
 
 for (const [event, ref, publish, version, expected, invalidBefore] of [
   ["push", "refs/heads/main", "", "3.3.0", true],
@@ -106,11 +165,32 @@ for (const [event, ref, publish, version, expected, invalidBefore] of [
     }
     assert.equal(result.status, 0, result.stderr);
     assert.equal(recorded, `publish=${expected}`);
-    const context = { "github.ref": ref, "needs.build-and-test.outputs.publish": String(expected) };
+    const context = { "github.ref": ref, "needs.build-and-test.outputs.publish": String(expected),
+      cancelled: false, results: ["success"] };
     for (const name of publicationJobs)
       assert.equal(admitted(workflow.jobs[name].if, context), expected, name);
   });
+
 }
+
+test("publication guards tolerate skipped ancestors but reject any unsuccessful direct prerequisite", () => {
+    for (const name of publicationJobs) {
+      const job = workflow.jobs[name];
+      assert.ok(job.if.includes("!cancelled()"),
+        `${name} needs an explicit status function because mutation is a skipped ancestor on main`);
+      const context = { "github.ref": "refs/heads/main", "needs.build-and-test.outputs.publish": "true",
+        cancelled: false, results: job.needs.map(() => "success") };
+      assert.equal(admitted(job.if, context), true, `${name} must allow qualified main publication`);
+      assert.equal(admitted(job.if, { ...context, cancelled: true }), false, name);
+      for (const [index, prerequisite] of job.needs.entries()) {
+        for (const result of ["failure", "cancelled", "skipped"]) {
+          const results = [...context.results];
+          results[index] = result;
+          assert.equal(admitted(job.if, { ...context, results }), false, `${name}/${prerequisite}/${result}`);
+        }
+      }
+    }
+});
 
 test("publication admission does not remove qualification or protected environments", () => {
   assert.equal(workflow.jobs["build-and-test"].outputs.publish, "${{ steps.release-admission.outputs.publish }}");

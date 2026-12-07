@@ -99,7 +99,7 @@ if grep -Fq "github.event_name == 'push'" <<< "$install_smoke_job"; then
   echo "Cross-platform package install smoke must run on pull requests." >&2
   exit 1
 fi
-release_admission_guard="if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'"
+release_admission_guard="if: \${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}"
 grep -Fq 'scripts/tests/release-admission.test.mjs' .github/workflows/ci.yml || {
   echo "Build qualification must execute the release admission contract tests." >&2
   exit 1

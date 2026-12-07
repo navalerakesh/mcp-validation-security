@@ -219,12 +219,16 @@ test("Actual CLI assesses explicit pattern-bearing wrapper tools without removin
   try {
     const fixture = [process.execPath, resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers/mcp-fixture-compliant.cjs")]
       .map(value => JSON.stringify(value)).join(" ");
-    const wrapper = [process.execPath, process.env.MCPVAL_INTEGRATION_SERVER ?? resolve(packageRoot, "dist/index.js")]
+    const wrapperEntry = process.env.MCPVAL_INTEGRATION_SERVER ?? resolve(packageRoot, "dist/index.js");
+    await access(wrapperEntry);
+    const wrapper = [process.execPath, wrapperEntry]
       .map(value => JSON.stringify(value)).join(" ");
+    const nestedRuntime = Object.fromEntries(Object.entries(runtimeEnvironment())
+      .filter(([name]) => name === "HOME" || name === "USERPROFILE" || name.startsWith("DOTNET_")));
     const base = ownedAssertionConfiguration(1);
     const configuration = {
       ...base,
-      server: { environment: { MCPVAL_CLI_PATH: cli, MCPVAL_ENABLE_LOCAL_EXECUTION: "true" } },
+      server: { environment: { ...nestedRuntime, MCPVAL_CLI_PATH: cli, MCPVAL_ENABLE_LOCAL_EXECUTION: "true" } },
       execution: { ...base.execution, mode: "elevated", confirmElevatedRisk: true, timeoutSeconds: 30 },
       validation: { categories: { ...base.validation.categories,
         tools: { testParameterValidation: false, customScenarios: [

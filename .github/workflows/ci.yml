@@ -30,7 +30,7 @@ permissions:
 jobs:
   # Build, Test, and Scan
   build-and-test:
-    name: Build & Test
+    name: Build & Test (core)
     needs: windows-supervision
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -213,30 +213,12 @@ jobs:
       - name: Performance regression budgets (Release)
         run: dotnet test Mcp.Benchmark.Tests/Mcp.Benchmark.Tests.csproj --configuration Release --filter 'FullyQualifiedName~ValidatorOverheadBudgetTests' --verbosity minimal
 
-      - name: Verdict mutation gate
-        id: mutation
-        if: github.event_name == 'pull_request'
-        env:
-          MUTATION_CONCURRENCY: '2'
-        run: scripts/validate-mutation.sh
-
       - name: Upload Test Results
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: test-results
           path: '**/test-results.trx'
-
-      - name: Upload Mutation Evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: ${{ always() && steps.mutation.outcome != 'skipped' }}
-        with:
-          name: mutation-evidence
-          path: |
-            Mcp.Benchmark.Tests/TestResults/stryker/reports/mutation-report.json
-            Mcp.Benchmark.Tests/TestResults/stryker/stryker.log
-          if-no-files-found: warn
-          retention-days: 7
 
       - name: Upload Audit Results
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -374,10 +356,75 @@ jobs:
     permissions:
       contents: read
 
+  mutation:
+    name: Verdict Mutation
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mcpval-mcp/package-lock.json
+      - name: Prepare mutation dependencies
+        run: |
+          dotnet restore --locked-mode
+          npm ci --prefix mcpval-mcp
+          npm run build --prefix mcpval-mcp
+      - name: Verdict mutation gate
+        id: mutation
+        env:
+          MUTATION_CONCURRENCY: '2'
+        run: scripts/validate-mutation.sh
+      - name: Upload Mutation Evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ always() && steps.mutation.outcome != 'skipped' }}
+        with:
+          name: mutation-evidence
+          path: |
+            Mcp.Benchmark.Tests/TestResults/stryker/reports/mutation-report.json
+            Mcp.Benchmark.Tests/TestResults/stryker/stryker.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  qualification:
+    name: Build & Test
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality, mutation]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete qualification
+        env:
+          QUALIFICATION_RESULTS: ${{ toJson(needs) }}
+          QUALIFICATION_EVENT: ${{ github.event_name }}
+          QUALIFICATION_REF: ${{ github.ref }}
+        run: |
+          node --input-type=module <<'NODE'
+          const results = JSON.parse(process.env.QUALIFICATION_RESULTS);
+          const event = process.env.QUALIFICATION_EVENT;
+          if (!["pull_request", "push", "workflow_dispatch"].includes(event) ||
+              !process.env.QUALIFICATION_REF || Array.isArray(results) || !Object.keys(results).length)
+            throw new Error("Qualification context is missing or unsupported.");
+          const pullRequest = event === "pull_request";
+          for (const [job, evidence] of Object.entries(results)) {
+            const expected = (job === "mutation" && !pullRequest) ||
+              (job === "report-quality" && (pullRequest || process.env.QUALIFICATION_REF !== "refs/heads/main"))
+              ? "skipped" : "success";
+            if (evidence.result !== expected)
+              throw new Error(`${job} qualification was ${evidence.result}; required ${expected}.`);
+          }
+          console.log("All event-applicable build, security, package, smoke and mutation prerequisites passed.");
+          NODE
+
   release-reservation:
     name: Reserve Immutable Release Tag
-    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality, qualification]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -548,6 +595,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts
+          npm run build
           installed_cli="$GITHUB_WORKSPACE/smoke/standalone/extracted/${{ matrix.executable }}"
           if [[ "$RUNNER_OS" == Windows ]]; then installed_cli=$(cygpath -w "$installed_cli"); fi
           MCPVAL_INTEGRATION_CLI="$installed_cli" node --import tsx --test \
@@ -558,7 +606,7 @@ jobs:
   publish:
     name: Publish Release
     needs: [build-and-test, package, nuget-publish, npm-publish, docker-publish]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1173,7 +1221,7 @@ jobs:
   package-attest:
     name: "Attest Packages (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, nuget-package, npm-package, package-install-smoke]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1200,7 +1248,7 @@ jobs:
   nuget-publish:
     name: "Publish NuGet (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, package, standalone-artifact-smoke, docker-package, package-install-smoke, package-attest, nuget-package, npm-package]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: NuGet
     permissions:
@@ -1280,7 +1328,7 @@ jobs:
   npm-publish:
     name: "Publish npm (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, npm-package, package-install-smoke, package-attest]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: Npm
     permissions:
@@ -1351,7 +1399,7 @@ jobs:
   docker-publish:
     name: "Publish Container (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, docker-package, npm-publish]
-    if: github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true'
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment: Ghcr
     permissions:

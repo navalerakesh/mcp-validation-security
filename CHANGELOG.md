@@ -28,6 +28,12 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Run PR mutation only after successful core, security, packaging and smoke
+  qualification. Keep `Build & Test` as the final required aggregate check so
+  an upstream failure or skipped mutation cannot bypass merge admission.
+- Build the wrapper in clean standalone-smoke checkouts and explicitly provision
+  the owned nested wrapper's home/.NET runtime environment. Production STDIO
+  environment inheritance remains restricted.
 - Emit GitHub Actions annotations on stderr so structured stdout remains one
   JSON result in CI. Annotations stay enabled; integration tests exercise the
   GitHub Actions environment on every platform.
