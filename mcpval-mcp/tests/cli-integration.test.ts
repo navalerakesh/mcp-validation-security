@@ -712,13 +712,25 @@ for (const variant of ["complete", "failed-verification", "wrong-run-owner", "id
         try { return (await readFile(audit, "utf8")).trim().split("\n").filter(Boolean).map(line => record(JSON.parse(line))); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
       }
+      async function waitForCancellationBoundary(name: string, reached: () => Promise<boolean>): Promise<void> {
+        try {
+          await waitFor(async () => {
+            if (await reached()) return true;
+            assert.ok(child.exitCode === null && child.signalCode === null, "CLI launcher exited before the boundary.");
+            return false;
+          });
+        } catch (error) {
+          throw new Error(`Saved assessment ${variant}: ${name} was not reached; launcher exit=${child.exitCode}, signal=${child.signalCode}.\n${stdout}`,
+            { cause: error });
+        }
+      }
       if (cancelled) {
-        await waitFor(async () => (await auditEntries()).some(entry => variant === "before-dispatch"
+        await waitForCancellationBoundary("target audit marker", async () => (await auditEntries()).some(entry => variant === "before-dispatch"
           ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")));
         callsAtCancellation = (await auditEntries()).map(entry => JSON.stringify(entry));
         if (nativeCancellation) await writeFile(cancelFile, "native Ctrl+C requested");
         else assert.equal(child.kill("SIGINT"), true);
-        await waitFor(async () => (await readFile(journal, "utf8")).includes('"kind":"cancelled"'));
+        await waitForCancellationBoundary("durable cancellation record", async () => (await readFile(journal, "utf8")).includes('"kind":"cancelled"'));
         if (variant === "in-flight" || variant === "before-cleanup") {
           await writeFile(audit + ".release", "release owned in-flight response");
         }

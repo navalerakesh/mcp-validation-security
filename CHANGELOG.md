@@ -34,6 +34,8 @@ deployment approvals; this heading does not claim publication.
 - Build the wrapper in clean standalone-smoke checkouts and explicitly provision
   the owned nested wrapper's home/.NET runtime environment. Production STDIO
   environment inheritance remains restricted.
+- Surface launcher output and the missing boundary on cancellation-smoke failure
+  rather than hiding startup failures behind generic polling timeouts.
 - Emit GitHub Actions annotations on stderr so structured stdout remains one
   JSON result in CI. Annotations stay enabled; integration tests exercise the
   GitHub Actions environment on every platform.
