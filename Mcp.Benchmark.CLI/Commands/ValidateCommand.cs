@@ -590,7 +590,7 @@ public class ValidateCommand
             // Persist Markdown report if requested
             if (!string.IsNullOrWhiteSpace(explicitOutputDirectory))
             {
-                using var artifactPersistence = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                using var artifactPersistence = new CancellationTokenSource(ValidationShutdownPolicy.ArtifactPersistenceTimeout);
                 try
                 {
                     artifactPaths = await SaveValidationResultsAsync(
@@ -688,7 +688,7 @@ public class ValidateCommand
                 collectionExecutionPlan.ConformanceCollection!.RecommendedExitCode = Environment.ExitCode;
                 try
                 {
-                    using var persistence = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    using var persistence = new CancellationTokenSource(ValidationShutdownPolicy.ArtifactPersistenceTimeout);
                     await PersistCollectionFailureAsync(collectionExecutionPlan, persistence.Token);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException)

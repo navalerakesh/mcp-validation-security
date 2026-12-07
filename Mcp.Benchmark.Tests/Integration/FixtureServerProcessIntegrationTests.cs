@@ -19,6 +19,55 @@ namespace Mcp.Benchmark.Tests.Integration;
 public class FixtureServerProcessIntegrationTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CliCancellation_WithSlowTerminalOutput_ShouldPersistOrEnforceShutdownDeadline(bool blockOutput)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"mcpval-cancellation-output-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var marker = Path.Combine(root, "output-delay");
+        var packageRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "mcpval-mcp"));
+        var start = new System.Diagnostics.ProcessStartInfo("node")
+        {
+            WorkingDirectory = packageRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in new[] { "--import", "tsx", "--test",
+            "--test-name-pattern=durable boundary: uncertain$", "tests/cli-integration.test.ts" })
+            start.ArgumentList.Add(argument);
+        start.Environment["MCPVAL_INTEGRATION_CLI"] = Path.Combine(AppContext.BaseDirectory,
+            OperatingSystem.IsWindows() ? "mcpval.exe" : "mcpval");
+        start.Environment["DOTNET_STARTUP_HOOKS"] = typeof(StartupHook).Assembly.Location;
+        start.Environment["MCPVAL_TEST_CANCELLATION_OUTPUT_MARKER"] = marker;
+        start.Environment["MCPVAL_TEST_CANCELLATION_OUTPUT_BLOCK"] = blockOutput ? "true" : "false";
+        using var process = System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            await process.WaitForExitAsync(timeout.Token);
+            var diagnostic = await stdout + await stderr;
+            File.Exists(marker).Should().BeTrue("the controlled post-cancellation delay must execute: {0}", diagnostic);
+            (await File.ReadAllTextAsync(marker)).Should().Be(blockOutput ? "started" : "completed", diagnostic);
+            process.ExitCode.Should().Be(blockOutput ? 1 : 0, diagnostic);
+            if (blockOutput)
+                diagnostic.Should().Contain("130 !== 124", "a permanently blocked terminal must hit the bounded host deadline");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("rpc")]
     [InlineData("raw")]
     [InlineData("probe")]

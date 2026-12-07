@@ -747,7 +747,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
       const auditAfter = await auditEntries();
       const calls = auditAfter.filter(entry => entry.call).map(entry => entry.call);
       if (cancelled) {
-        assert.notEqual(exit, 0, stdout);
+        assert.equal(exit, 124, `Cancellation must complete evidence persistence, not force process termination.\n${stdout}`);
         assert.deepEqual(auditAfter.map(entry => JSON.stringify(entry)), callsAtCancellation,
           "Explicit cancellation must dispatch zero new calls, including verification and cleanup.");
       } else if (variant === "complete" || variant === "application-error" || variant === "secret-unrelated") assert.equal(exit, 0, stdout);

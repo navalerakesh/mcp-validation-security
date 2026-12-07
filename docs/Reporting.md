@@ -45,6 +45,15 @@ A validation run with `--output <directory>` writes:
 
 Artifacts are committed together beneath a per-run `mcp-validation-*` subdirectory. Use returned paths rather than assuming a flat output directory; `.pending-*` staging directories are not completed bundles.
 
+On cooperative cancellation, validation stops new target calls and attempts to
+persist the interrupted result and complete report bundle before returning exit
+124. The validation command host uses a 35-second termination window after requesting cancellation,
+including the existing 30-second artifact-persistence budget and time for response
+drain and terminal processing. This is not additional probe time. A forced kill,
+an outer supervisor's shorter deadline, blocked output or a persistence failure
+can still prevent publication; a nonzero process exit alone is not proof that
+reports were saved.
+
 | Artifact | Purpose |
 | --- | --- |
 | `*-result.json` | Canonical typed evidence, claims, independent assessments, policy decision, and certificate eligibility |
