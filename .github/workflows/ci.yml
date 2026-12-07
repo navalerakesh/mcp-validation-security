@@ -424,7 +424,15 @@ jobs:
   release-reservation:
     name: Reserve Immutable Release Tag
     needs: [build-and-test, windows-supervision, security-analysis, package, standalone-artifact-smoke, docker-package, package-install-smoke, nuget-package, npm-package, report-quality, qualification]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    # Job-level needs.* includes indirect ancestors, including intentionally skipped mutation on main.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.windows-supervision.result == 'success' &&
+          needs.security-analysis.result == 'success' && needs.package.result == 'success' &&
+          needs.standalone-artifact-smoke.result == 'success' && needs.docker-package.result == 'success' &&
+          needs.package-install-smoke.result == 'success' && needs.nuget-package.result == 'success' &&
+          needs.npm-package.result == 'success' && needs.report-quality.result == 'success' &&
+          needs.qualification.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -606,7 +614,11 @@ jobs:
   publish:
     name: Publish Release
     needs: [build-and-test, package, nuget-publish, npm-publish, docker-publish]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.package.result == 'success' &&
+          needs.nuget-publish.result == 'success' && needs.npm-publish.result == 'success' &&
+          needs.docker-publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1221,7 +1233,11 @@ jobs:
   package-attest:
     name: "Attest Packages (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, nuget-package, npm-package, package-install-smoke]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.release-reservation.result == 'success' &&
+          needs.nuget-package.result == 'success' && needs.npm-package.result == 'success' &&
+          needs.package-install-smoke.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1248,7 +1264,13 @@ jobs:
   nuget-publish:
     name: "Publish NuGet (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, package, standalone-artifact-smoke, docker-package, package-install-smoke, package-attest, nuget-package, npm-package]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.release-reservation.result == 'success' &&
+          needs.package.result == 'success' && needs.standalone-artifact-smoke.result == 'success' &&
+          needs.docker-package.result == 'success' && needs.package-install-smoke.result == 'success' &&
+          needs.package-attest.result == 'success' && needs.nuget-package.result == 'success' &&
+          needs.npm-package.result == 'success' }}
     runs-on: ubuntu-latest
     environment: NuGet
     permissions:
@@ -1328,7 +1350,11 @@ jobs:
   npm-publish:
     name: "Publish npm (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, npm-package, package-install-smoke, package-attest]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.release-reservation.result == 'success' &&
+          needs.npm-package.result == 'success' && needs.package-install-smoke.result == 'success' &&
+          needs.package-attest.result == 'success' }}
     runs-on: ubuntu-latest
     environment: Npm
     permissions:
@@ -1399,7 +1425,10 @@ jobs:
   docker-publish:
     name: "Publish Container (v${{ needs.build-and-test.outputs.version }})"
     needs: [build-and-test, release-reservation, docker-package, npm-publish]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&
+          needs.build-and-test.result == 'success' && needs.release-reservation.result == 'success' &&
+          needs.docker-package.result == 'success' && needs.npm-publish.result == 'success' }}
     runs-on: ubuntu-latest
     environment: Ghcr
     permissions:

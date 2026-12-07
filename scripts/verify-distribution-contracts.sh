@@ -99,7 +99,7 @@ if grep -Fq "github.event_name == 'push'" <<< "$install_smoke_job"; then
   echo "Cross-platform package install smoke must run on pull requests." >&2
   exit 1
 fi
-release_admission_guard="if: \${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' }}"
+release_admission_guard="\${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-test.outputs.publish == 'true' &&"
 grep -Fq 'scripts/tests/release-admission.test.mjs' .github/workflows/ci.yml || {
   echo "Build qualification must execute the release admission contract tests." >&2
   exit 1
@@ -115,6 +115,17 @@ assert_release_admission_guard() {
     echo "$job_name requires shared version-bump or manual publication admission on refs/heads/main." >&2
     exit 1
   }
+  if grep -Fq 'contains(needs.*.result' <<< "$job_block"; then
+    echo "$job_name must check named prerequisites, not intentionally skipped indirect ancestors." >&2
+    exit 1
+  fi
+  local prerequisite
+  for prerequisite in $(sed -n 's/^    needs: \[\(.*\)\]/\1/p' <<< "$job_block" | tr -d '\r' | tr ',' ' '); do
+    grep -Fq "needs.$prerequisite.result == 'success'" <<< "$job_block" || {
+      echo "$job_name must require success from $prerequisite." >&2
+      exit 1
+    }
+  done
 }
 
 release_reservation_job=$(sed -n '/^  release-reservation:/,/^  package:/p' .github/workflows/ci.yml)
