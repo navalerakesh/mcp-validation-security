@@ -12,6 +12,15 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 
 public sealed class SavedAssessmentPlanTests
 {
+    [Fact]
+    public void ArgumentOnlyCaptureCannotSilentlyDiscardAnAdmittedSavedPlan()
+    {
+        var configuration = OwnedConfiguration();
+        SavedAssessmentPlans.Capture(configuration).Should().HaveCount(4);
+        FluentActions.Invoking(() => ToolScenarioInputs.CapturePositiveScenarios(configuration))
+            .Should().Throw<ArgumentException>().WithMessage("*cannot discard a saved assessment plan*");
+    }
+
     [Theory]
     [InlineData("session=\"unterminated")]
     [InlineData("session=secret; broken")]

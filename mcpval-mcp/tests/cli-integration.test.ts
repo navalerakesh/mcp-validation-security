@@ -236,9 +236,11 @@ test("Actual CLI assesses explicit pattern-bearing wrapper tools without removin
     };
     const path = join(root, "config.json");
     await writeFile(path, JSON.stringify(configuration), { mode: 0o600 });
-    const { stdout } = await promisify(execFile)(cli, ["validate", "--server", wrapper, "--config", path,
+    const { stdout, stderr } = await promisify(execFile)(cli, ["validate", "--server", wrapper, "--config", path,
       "--protocol-era", "legacy", "--mcpspec", "2025-11-25", "--output", join(root, "reports"), "--output-format", "json"],
-    { cwd: root, timeout: 45_000, maxBuffer: 8 * 1024 * 1024 });
+    { cwd: root, timeout: 45_000, maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, GITHUB_ACTIONS: "true", MCPVAL_GITHUB_ANNOTATIONS: "true", MCPVAL_GITHUB_SUMMARY: "false" } });
+    assert.match(stderr, /^::(?:notice|warning|error) /m, "Annotations must remain available on the diagnostic stream.");
     const result = record(record(JSON.parse(stdout)).result);
     const tools = record(record(result.measurements).toolValidation).toolResults;
     assert.ok(Array.isArray(tools));
@@ -306,10 +308,12 @@ test("Actual HTTP workload admits policy-capped target overlap, not only concurr
     };
     const path = join(root, "config.json");
     await writeFile(path, JSON.stringify(configuration), { mode: 0o600 });
-    const { stdout } = await promisify(execFile)(cli, ["validate", "--server", `http://127.0.0.1:${address.port}/mcp`,
+    const { stdout, stderr } = await promisify(execFile)(cli, ["validate", "--server", `http://127.0.0.1:${address.port}/mcp`,
       "--config", path, "--access", "public", "--protocol-era", "modern", "--mcpspec", "2026-07-28",
       "--output-format", "json", "--output", join(root, "reports")],
-    { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 });
+    { timeout: 20_000, maxBuffer: 4 * 1024 * 1024,
+      env: { ...process.env, GITHUB_ACTIONS: "true", MCPVAL_GITHUB_ANNOTATIONS: "true", MCPVAL_GITHUB_SUMMARY: "false" } });
+    assert.match(stderr, /^::(?:notice|warning|error) /m, "CI diagnostics must not precede the JSON result on stdout.");
     const performance = record(record(record(record(JSON.parse(stdout)).result).measurements).performanceTesting);
     assert.equal(coordinationExpired, false, "Target requests must overlap before the fixture deadline releases them.");
     assert.equal(calls, 8, "One functional read, one warm-up and six measured reads.");

@@ -14,6 +14,23 @@ public sealed class SyntheticToolClientInputsTests
     private readonly JsonSchemaValidator _validator = new();
 
     [Theory]
+    [InlineData("separate-selection")]
+    [InlineData("missing-arguments")]
+    [InlineData("null-string-value")]
+    public void PromptCaptureRejectsAmbiguousSelectionOrUnavailableStringArguments(string invalid)
+    {
+        var configuration = new PromptTestingConfig
+        {
+            CustomScenarios = [new() { PromptName = "owned-prompt", Arguments = new() { ["input"] = "private-input" } }]
+        };
+        if (invalid == "separate-selection") configuration.SpecificPrompts = ["owned-prompt"];
+        if (invalid == "missing-arguments") configuration.CustomScenarios[0].Arguments = null!;
+        if (invalid == "null-string-value") configuration.CustomScenarios[0].Arguments = new() { ["input"] = null! };
+        FluentActions.Invoking(() => ToolScenarioInputs.CapturePromptScenarios(configuration))
+            .Should().Throw<ArgumentException>().Which.Message.Should().NotBeNullOrWhiteSpace().And.NotContain("private-input");
+    }
+
+    [Theory]
     [InlineData("rounds", 8, true)]
     [InlineData("rounds", 9, false)]
     [InlineData("inputs", 8, true)]

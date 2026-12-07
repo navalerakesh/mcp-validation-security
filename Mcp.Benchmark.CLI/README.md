@@ -277,6 +277,11 @@ mcpval discover --server https://example.test/mcp --access public --output-forma
 
 An unhealthy health result still has a typed result and exit `1`; it is not a command-runtime exception. Usage, missing authentication prerequisites, timeout, and runtime failures emit `mcpval.cli-error` on stderr, with no success envelope. Check the numeric exit and document identity rather than parsing human prose. Health and discovery are bounded probes, not assurance results or certification; target-provided fields remain untrusted data.
 
+GitHub Actions annotations use stderr, not the structured result stream.
+They remain enabled under the existing CI settings; step summaries still use
+`GITHUB_STEP_SUMMARY`. Machine consumers must parse the stdout envelope separately
+from diagnostic output.
+
 The default human presentation is unchanged. Discovery's existing `--format json|yaml|table` controls human-mode capability presentation, which may include headings and progress text. Use `--output-format json` for the clean machine envelope; it takes precedence over presentation formatting.
 
 ## Local Development

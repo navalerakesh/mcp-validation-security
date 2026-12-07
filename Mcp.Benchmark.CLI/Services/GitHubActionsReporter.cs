@@ -373,7 +373,7 @@ public sealed class GitHubActionsReporter : IGitHubActionsReporter
 
     private static void WriteAnnotation(GitHubActionsAnnotation annotation)
     {
-        Console.WriteLine($"::{annotation.Level} title={EscapeProperty(annotation.Title)}::{EscapeMessage(annotation.Message)}");
+        Console.Error.WriteLine($"::{annotation.Level} title={EscapeProperty(annotation.Title)}::{EscapeMessage(annotation.Message)}");
     }
 
     private static string EscapeProperty(string value)

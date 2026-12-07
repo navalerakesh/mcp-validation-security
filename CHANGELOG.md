@@ -28,6 +28,9 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Emit GitHub Actions annotations on stderr so structured stdout remains one
+  JSON result in CI. Annotations stay enabled; integration tests exercise the
+  GitHub Actions environment on every platform.
 - Admit exact operator arguments against bounded `pattern` constraints and
   explicitly declared Draft-07 schemas, preserving the declared dialect.
   Per-match and aggregate regex budgets fail closed without synthetic fallback.

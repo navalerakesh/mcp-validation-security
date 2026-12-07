@@ -11,6 +11,24 @@ namespace Mcp.Benchmark.Tests.Unit.Services;
 public sealed class ValidationEvidenceIdBuilderTests
 {
     [Fact]
+    public void ConflictingAttackObservationsKeepDistinctIdentityAcrossCanonicalReplay()
+    {
+        var observations = new[] { ValidationOutcome.Succeeded, ValidationOutcome.Failed }
+            .Select(outcome => new AttackSimulationResult
+            {
+                AttackVector = "owned-control", Description = "Observed control decision",
+                Outcome = outcome, AttackSuccessful = outcome == ValidationOutcome.Failed,
+                DefenseSuccessful = outcome == ValidationOutcome.Succeeded
+            }).ToList();
+        var result = new ValidationResult { SecurityTesting = new() { AttackSimulations = observations } };
+        var ids = observations.Select(ValidationEvidenceIdBuilder.ForAttackSimulation).ToArray();
+        ids.Should().OnlyHaveUniqueItems().And.OnlyContain(id => !string.IsNullOrWhiteSpace(id));
+        var replay = JsonSerializer.Deserialize<ValidationResult>(JsonSerializer.Serialize(result.CloneWithoutSecrets()))!;
+        replay.SecurityTesting!.AttackSimulations.Select(ValidationEvidenceIdBuilder.ForAttackSimulation)
+            .Should().Equal(ids);
+    }
+
+    [Fact]
     public void CanonicalReplayAndSarif_ShouldResolveEvidenceIdsAfterTransientAssessmentDataIsRemoved()
     {
         var probe = new ProbeContext
