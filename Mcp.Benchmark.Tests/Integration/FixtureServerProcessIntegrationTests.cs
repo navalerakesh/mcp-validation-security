@@ -19,9 +19,10 @@ namespace Mcp.Benchmark.Tests.Integration;
 public class FixtureServerProcessIntegrationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CliCancellation_WithSlowTerminalOutput_ShouldPersistOrEnforceShutdownDeadline(bool blockOutput)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CliCancellation_WithSlowTerminalOutput_ShouldPersistOrEnforceShutdownDeadline(bool blockOutput, bool slowStartup)
     {
         var root = Path.Combine(Path.GetTempPath(), $"mcpval-cancellation-output-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -42,6 +43,7 @@ public class FixtureServerProcessIntegrationTests
         start.Environment["DOTNET_STARTUP_HOOKS"] = typeof(StartupHook).Assembly.Location;
         start.Environment["MCPVAL_TEST_CANCELLATION_OUTPUT_MARKER"] = marker;
         start.Environment["MCPVAL_TEST_CANCELLATION_OUTPUT_BLOCK"] = blockOutput ? "true" : "false";
+        start.Environment["MCPVAL_TEST_SLOW_STARTUP"] = slowStartup ? "true" : "false";
         using var process = System.Diagnostics.Process.Start(start)!;
         try
         {
@@ -50,6 +52,11 @@ public class FixtureServerProcessIntegrationTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await process.WaitForExitAsync(timeout.Token);
             var diagnostic = await stdout + await stderr;
+            if (slowStartup)
+            {
+                File.Exists(marker + ".startup").Should().BeTrue(diagnostic);
+                (await File.ReadAllTextAsync(marker + ".startup")).Should().Be("completed", diagnostic);
+            }
             File.Exists(marker).Should().BeTrue("the controlled post-cancellation delay must execute: {0}", diagnostic);
             (await File.ReadAllTextAsync(marker)).Should().Be(blockOutput ? "started" : "completed", diagnostic);
             process.ExitCode.Should().Be(blockOutput ? 1 : 0, diagnostic);

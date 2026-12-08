@@ -14,6 +14,12 @@ internal static class StartupHook
         if (marker == null || !Environment.GetCommandLineArgs().Contains("validate", StringComparer.Ordinal))
             return;
 
+        if (Environment.GetEnvironmentVariable("MCPVAL_TEST_SLOW_STARTUP") == "true")
+        {
+            Thread.Sleep(11000);
+            File.WriteAllText(marker + ".startup", "completed");
+        }
+
         _signal = PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
         {
             context.Cancel = true;

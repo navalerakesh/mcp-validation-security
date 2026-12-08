@@ -58,8 +58,7 @@ async function assertSafeMethodAudit(path: string): Promise<unknown[]> {
   return observed;
 }
 
-async function waitFor(check: () => Promise<boolean>, signal?: AbortSignal): Promise<void> {
-  const deadline = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]);
+async function waitFor(check: () => Promise<boolean>, deadline: AbortSignal = AbortSignal.timeout(10_000)): Promise<void> {
   while (!(await check())) await delay(20, undefined, { signal: deadline });
 }
 
@@ -733,14 +732,14 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
         try { return (await readFile(audit, "utf8")).trim().split("\n").filter(Boolean).map(line => record(JSON.parse(line))); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
       }
-      async function waitForCancellationBoundary(name: string, reached: () => Promise<boolean>): Promise<void> {
+      async function waitForCancellationBoundary(name: string, reached: () => Promise<boolean>, deadline?: AbortSignal): Promise<void> {
         try {
           await waitFor(async () => {
             if (await reached()) return true;
             if (spawnError) throw spawnError;
             assert.ok(child.exitCode === null && child.signalCode === null, "CLI launcher exited before the boundary.");
             return false;
-          });
+          }, deadline);
         } catch (error) {
           const nativeOutput = nativeCancellation ? await readFile(consoleOutput, "utf8").catch(outputError => {
             if ((outputError as NodeJS.ErrnoException).code === "ENOENT") return "[Native console output file was not created.]";
@@ -752,7 +751,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
       }
       if (cancelled) {
         await waitForCancellationBoundary("target audit marker", async () => (await auditEntries()).some(entry => variant === "before-dispatch"
-          ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")));
+          ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")), t.signal);
         callsAtCancellation = (await auditEntries()).map(entry => JSON.stringify(entry));
         if (nativeCancellation) await writeFile(cancelFile, "native Ctrl+C requested");
         else assert.equal(child.kill("SIGINT"), true);
@@ -1521,7 +1520,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     await waitFor(async () => {
       const methods = (await readFile(audit, "utf8")).trim().split("\n").slice(observed.length);
       return methods.some(line => record(JSON.parse(line)).method === "tools/list");
-    }, operationSignal);
+    }, AbortSignal.any([AbortSignal.timeout(10_000), operationSignal]));
     const wrapperPid = transport.pid;
     if (termination === "request-cancellation") cancel.abort();
     else if (process.platform === "win32") await transport.close();

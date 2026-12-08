@@ -124,8 +124,8 @@ public class JsonSchemaValidatorTests
     public void UnsupportedRegexSemanticsNeverBroadenTheAdvertisedLanguage(string pattern, string value, bool admitted)
     {
         var schema = System.Text.Json.JsonSerializer.SerializeToNode(new { type = "string", pattern })!;
-        _validator.ValidateWithBoundedPatterns(System.Text.Json.Nodes.JsonValue.Create(value), schema)
-            .IsValid.Should().Be(admitted);
+        var result = _validator.ValidateWithBoundedPatterns(System.Text.Json.Nodes.JsonValue.Create(value), schema);
+        result.IsValid.Should().Be(admitted, "bounded evaluation reported: {0}", string.Join("; ", result.Errors));
     }
 
     [Fact]
