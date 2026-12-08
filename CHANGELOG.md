@@ -28,6 +28,14 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Allow validation shutdown to finish its existing bounded artifact persistence
+  before the command host forces termination. A 35-second validation shutdown
+  ceiling includes the unchanged 30-second artifact budget; target dispatch still
+  stops immediately and response drain remains bounded. Cancellation smoke now
+  requires exit 124 rather than accepting a forced signal exit without reports.
+- Check named publication prerequisites instead of GitHub's transitive
+  `needs.*.result` wildcard so intentionally skipped main-branch mutation cannot
+  suppress a qualified version-bump release or authorized publication retry.
 - Run PR mutation only after successful core, security, packaging and smoke
   qualification. Keep `Build & Test` as the final required aggregate check so
   an upstream failure or skipped mutation cannot bypass merge admission.

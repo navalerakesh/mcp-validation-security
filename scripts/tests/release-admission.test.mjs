@@ -13,15 +13,28 @@ const publicationJobs = ["release-reservation", "publish", "package-attest", "nu
 const admissionStep = workflow.jobs["build-and-test"].steps.find(step => step.id === "release-admission");
 
 function admitted(expression, context) {
-  return expression.replace(/^\$\{\{\s*|\s*\}\}$/g, "").split(" && ").every(term => {
+  return expression.replace(/^\$\{\{\s*|\s*\}\}$/g, "").trim().split(/\s*&&\s*/).every(term => {
     if (term === "!cancelled()") return !context.cancelled;
     const status = /^!contains\(needs\.\*\.result, '(failure|cancelled|skipped)'\)$/.exec(term);
-    if (status) return !context.results.includes(status[1]);
+    // Job-level wildcards include indirect needs, unlike the runner's step context.
+    if (status) return !Object.values(context.needs).includes(status[1]);
+    const prerequisite = /^needs\.([\w-]+)\.result == 'success'$/.exec(term);
+    if (prerequisite) return context.needs[prerequisite[1]] === "success";
     const match = /^(github\.ref|needs\.build-and-test\.outputs\.publish) == ('[^']*')$/.exec(term);
     assert.ok(match, `Unreviewed release-admission expression: ${term}`);
     const expected = match[2].slice(1, -1);
     return context[match[1]] === expected;
   });
+}
+
+function prerequisiteResults(job, visited = {}) {
+  const needs = workflow.jobs[job].needs;
+  for (const dependency of Array.isArray(needs) ? needs : needs ? [needs] : []) {
+    if (Object.hasOwn(visited, dependency)) continue;
+    visited[dependency] = dependency === "mutation" ? "skipped" : "success";
+    prerequisiteResults(dependency, visited);
+  }
+  return visited;
 }
 
 function dependsOn(job, prerequisite, visited = new Set()) {
@@ -166,27 +179,27 @@ for (const [event, ref, publish, version, expected, invalidBefore] of [
     assert.equal(result.status, 0, result.stderr);
     assert.equal(recorded, `publish=${expected}`);
     const context = { "github.ref": ref, "needs.build-and-test.outputs.publish": String(expected),
-      cancelled: false, results: ["success"] };
+      cancelled: false };
     for (const name of publicationJobs)
-      assert.equal(admitted(workflow.jobs[name].if, context), expected, name);
+      assert.equal(admitted(workflow.jobs[name].if, { ...context, needs: prerequisiteResults(name) }), expected, name);
   });
 
 }
 
-test("publication guards tolerate skipped ancestors but reject any unsuccessful direct prerequisite", () => {
+test("publication guards admit main with skipped mutation ancestors but reject every unsuccessful direct prerequisite", () => {
     for (const name of publicationJobs) {
       const job = workflow.jobs[name];
       assert.ok(job.if.includes("!cancelled()"),
         `${name} needs an explicit status function because mutation is a skipped ancestor on main`);
       const context = { "github.ref": "refs/heads/main", "needs.build-and-test.outputs.publish": "true",
-        cancelled: false, results: job.needs.map(() => "success") };
+        cancelled: false, needs: prerequisiteResults(name) };
+      assert.equal(context.needs.mutation, "skipped", `${name} must exercise the real main-run ancestor state`);
       assert.equal(admitted(job.if, context), true, `${name} must allow qualified main publication`);
       assert.equal(admitted(job.if, { ...context, cancelled: true }), false, name);
-      for (const [index, prerequisite] of job.needs.entries()) {
-        for (const result of ["failure", "cancelled", "skipped"]) {
-          const results = [...context.results];
-          results[index] = result;
-          assert.equal(admitted(job.if, { ...context, results }), false, `${name}/${prerequisite}/${result}`);
+      for (const prerequisite of job.needs) {
+        for (const result of ["failure", "cancelled", "skipped", "", undefined]) {
+          const needs = { ...context.needs, [prerequisite]: result };
+          assert.equal(admitted(job.if, { ...context, needs }), false, `${name}/${prerequisite}/${result}`);
         }
       }
     }

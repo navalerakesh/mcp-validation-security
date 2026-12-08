@@ -121,7 +121,9 @@ internal class Program
                     retryable: false);
                 return 64;
             }
-            return await parseResult.InvokeAsync();
+            return await parseResult.InvokeAsync(parseResult.CommandResult.Command.Name == "validate"
+                ? new InvocationConfiguration { ProcessTerminationTimeout = ValidationShutdownPolicy.ProcessTerminationTimeout }
+                : null);
         }
         catch (CliExceptionBase cliEx)
         {

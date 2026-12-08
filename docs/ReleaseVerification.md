@@ -7,12 +7,29 @@ A smoke failure therefore prevents mutation from starting. The final required
 check rejects unexpected skipped, cancelled or failed prerequisites rather than
 mistaking a skipped mutation job for merge readiness.
 
+Cancellation qualification requires exit 124 and the complete atomic report
+bundle, not merely a nonzero exit. A real-process control delays terminal output
+after cancellation to verify that artifact persistence survives beyond the
+command library's default two-second termination window. A blocked-output
+control verifies that the validation host still terminates within its bounded
+shutdown window instead of hanging indefinitely.
+
 PR package artifacts are unpublished candidates scoped to their workflow run.
 A mutation failure neither reserves a tag nor consumes the candidate version;
 fixes can reuse that unpublished version. Publication requires main-branch
 release admission and successful final qualification. Publication jobs explicitly
 check their direct prerequisites so main's intentional mutation skip does not
 propagate into a skipped release, while failures and cancellations still block it.
+These checks name each direct prerequisite explicitly: GitHub's job-level
+`needs.*.result` wildcard also includes indirect ancestors, unlike the step
+context, and would incorrectly reject main's intentionally skipped mutation.
+
+When a same-version workflow repair is merged after qualification but before
+publication, retain the unpublished version. The same-version main push performs
+qualification only. After that succeeds, an authorized operator can dispatch
+**Build & Release** on `main` with `publish: true` to qualify and publish the
+candidate without rerunning mutation. Rerunning the old workflow run does not
+apply the repaired workflow.
 
 Every published artifact must identify the same exact version from `Directory.Build.props` and originate from the same tested commit.
 
