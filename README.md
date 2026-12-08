@@ -3,11 +3,10 @@
 ## MCP Validator (`mcpval`)
 
 [![CI](https://github.com/navalerakesh/mcp-validation-security/actions/workflows/ci.yml/badge.svg)](https://github.com/navalerakesh/mcp-validation-security/blob/main/.github/workflows/ci.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/navalerakesh/mcp-validation-security/badge)](https://securityscorecards.dev/viewer/?uri=github.com/navalerakesh/mcp-validation-security)
-[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![NuGet](https://img.shields.io/nuget/v/McpVal?label=nuget&logo=nuget)](https://www.nuget.org/packages/McpVal)
-[![npm](https://img.shields.io/npm/v/mcpval-localmcp?label=npm&logo=npm)](https://www.npmjs.com/package/mcpval-localmcp)
+
+[OpenSSF Scorecard](https://securityscorecards.dev/viewer/?uri=github.com/navalerakesh/mcp-validation-security) |
+[.NET 8](https://dotnet.microsoft.com/) | [License: MIT](LICENSE) |
+[NuGet](https://www.nuget.org/packages/McpVal) | [npm](https://www.npmjs.com/package/mcpval-localmcp)
 
 > Assess an MCP server's protocol conformance, security posture, AI-facing risks and operational readiness using recorded evidence. MCP Validator produces separate assessments and shareable artifacts; missing evidence is not a pass, and an assessment is not a guarantee that a server is safe.
 
