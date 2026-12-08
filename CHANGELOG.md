@@ -28,6 +28,9 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Wait for owned integration-test processes and their streams to close before
+  removing assessment workspaces. Keep teardown errors separate from the
+  original failure and use bounded retries for transient Windows file locks.
 - Allow validation shutdown to finish its existing bounded artifact persistence
   before the command host forces termination. A 35-second validation shutdown
   ceiling includes the unchanged 30-second artifact budget; target dispatch still
