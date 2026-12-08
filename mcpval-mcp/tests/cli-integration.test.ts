@@ -518,7 +518,7 @@ function savedAssessmentConfiguration(journal: string) {
   });
   const base = ownedAssertionConfiguration(1);
   return {
-    ...base, execution: { ...base.execution, mode: "elevated", confirmElevatedRisk: true },
+    ...base, execution: { ...base.execution, mode: "elevated", confirmElevatedRisk: true, timeoutSeconds: 30 },
     validation: { categories: { ...base.validation.categories,
       protocol: { testJsonRpcCompliance: false, testMessageFormat: false, testNotifications: false },
       prompts: { testPromptExecution: false },
@@ -621,7 +621,7 @@ test("Actual CLI rejects unsafe private journal storage before contact", { timeo
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const)
+for (const { variant, ignoreInheritedCtrlC } of (["complete", "delayed-complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const)
   .flatMap(variant => (process.platform === "win32" && variant === "before-dispatch" ? [false, true] : [false])
     .map(ignoreInheritedCtrlC => ({ variant, ignoreInheritedCtrlC })))) {
   test(`Actual CLI saved assessment durable boundary: ${variant}${ignoreInheritedCtrlC ? " (inherited Ctrl+C ignored)" : ""}`, { timeout: 60_000 }, async t => {
@@ -769,7 +769,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
         assert.equal(exit, 124, `Cancellation must complete evidence persistence, not force process termination.\n${stdout}`);
         assert.deepEqual(auditAfter.map(entry => JSON.stringify(entry)), callsAtCancellation,
           "Explicit cancellation must dispatch zero new calls, including verification and cleanup.");
-      } else if (variant === "complete" || variant === "application-error" || variant === "secret-unrelated") assert.equal(exit, 0, stdout);
+      } else if (variant === "complete" || variant === "delayed-complete" || variant === "application-error" || variant === "secret-unrelated") assert.equal(exit, 0, stdout);
       else assert.notEqual(exit, 0, stdout);
       const bundles = await readdir(output);
       assert.equal(bundles.length, 1, stdout);
@@ -790,7 +790,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
       const records = privateBytes.trim().split("\n").map(line => record(JSON.parse(line)));
       await assertPrivateAssessmentJournal(journal);
       assert.ok(records.some(item => item.kind === "run-terminal"));
-      if (["complete", "failed-verification", "application-error", "rpc-error", "secret-unrelated"].includes(variant)) {
+      if (["complete", "delayed-complete", "failed-verification", "application-error", "rpc-error", "secret-unrelated"].includes(variant)) {
         assert.deepEqual(calls, ["create", "read-1", "update", "read-2", "cleanup", "read-3"]);
         assert.ok(auditAfter.filter(entry => entry.call && entry.call !== "create").every(entry =>
           entry.issue_number === 731947283601 && entry.owner === "approved-owner" && entry.repo === "approved-repository"),
@@ -799,7 +799,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
         assert.equal(evidence[0].outstandingCleanup, false);
         assert.equal(evidence[3].outcome, variant === "failed-verification" ? "failed" :
           variant === "rpc-error" ? "inconclusive" : "succeeded");
-        if (variant === "complete") {
+        if (variant === "complete" || variant === "delayed-complete") {
           const tools = record(record(result.measurements).toolValidation);
           assert.equal(tools.status, "passed");
           assert.equal(tools.toolsDiscovered, 2);

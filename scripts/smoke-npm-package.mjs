@@ -76,7 +76,8 @@ try {
           MCPVAL_INTEGRATION_CLI: resolve(installedCli),
           MCPVAL_INTEGRATION_SERVER: executable,
         },
-        timeout: 300_000,
+        // The entire serial suite needs more time than any one bounded test case.
+        timeout: 15 * 60_000,
         maxBuffer: 2 * 1024 * 1024,
       });
     process.stdout.write(stdout);

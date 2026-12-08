@@ -46,6 +46,7 @@ profile => {
     const label = args.method === "get" ? `read-${++reads}` : args.method;
     audit({ call: label, issue_number: args.issue_number, owner: args.owner, repo: args.repo });
     if (args.owner !== "approved-owner" || args.repo !== "approved-repository") throw new Error("Fixture rejected changed authority.");
+    if (variant === "delayed-complete") pause(2000);
     let state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
     if (args.method === "create") {
       if (state) throw new Error("Fixture refuses duplicate create.");
