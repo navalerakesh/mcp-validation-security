@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
@@ -57,8 +58,7 @@ async function assertSafeMethodAudit(path: string): Promise<unknown[]> {
   return observed;
 }
 
-async function waitFor(check: () => Promise<boolean>, signal?: AbortSignal): Promise<void> {
-  const deadline = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]);
+async function waitFor(check: () => Promise<boolean>, deadline: AbortSignal = AbortSignal.timeout(10_000)): Promise<void> {
   while (!(await check())) await delay(20, undefined, { signal: deadline });
 }
 
@@ -624,13 +624,18 @@ test("Actual CLI rejects unsafe private journal storage before contact", { timeo
 for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verification", "wrong-run-owner", "identity-switch", "invalid-binding", "catalog-with-binding-failure", "url-wrong-origin", "url-wrong-prefix", "url-encoded", "url-overflow", "secret-unrelated", "secret-binding", "malformed-text", "application-error", "rpc-error", "update-rpc-error", "budget", "timeout", "before-dispatch", "in-flight", "uncertain", "before-cleanup"] as const)
   .flatMap(variant => (process.platform === "win32" && variant === "before-dispatch" ? [false, true] : [false])
     .map(ignoreInheritedCtrlC => ({ variant, ignoreInheritedCtrlC })))) {
-  test(`Actual CLI saved assessment durable boundary: ${variant}${ignoreInheritedCtrlC ? " (inherited Ctrl+C ignored)" : ""}`, { timeout: 60_000 }, async () => {
+  test(`Actual CLI saved assessment durable boundary: ${variant}${ignoreInheritedCtrlC ? " (inherited Ctrl+C ignored)" : ""}`, { timeout: 60_000 }, async t => {
     const cli = process.env.MCPVAL_INTEGRATION_CLI;
     assert.ok(cli, "A freshly built actual CLI is required.");
     const parent = resolve(packageRoot, "../.artifacts/assessment-integration");
     await mkdir(parent, { recursive: true, mode: 0o700 });
     const root = await mkdtemp(join(parent, "owned-"));
-    try {
+    let closeOwnedProcess: (() => Promise<void>) | undefined;
+    t.after(async () => {
+      await closeOwnedProcess?.();
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    });
+    {
       const privateDirectory = join(root, "private");
       await createPrivateAssessmentDirectory(privateDirectory);
       const journal = join(privateDirectory, "recovery.jsonl");
@@ -707,21 +712,34 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
         : spawn(cli, args, { cwd: root, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"] });
       child.stdout.on("data", value => { stdout += String(value); });
       child.stderr.on("data", value => { stdout += String(value); });
-      const ended = new Promise<number | null>((resolveExit, reject) => {
-        child.once("error", reject); child.once("exit", resolveExit);
+      let childClosed = false;
+      let spawnError: Error | undefined;
+      const ended = new Promise<number | null>(resolveExit => {
+        child.once("error", error => { spawnError = error; });
+        child.once("close", code => { childClosed = true; resolveExit(code); });
       });
+      closeOwnedProcess = async () => {
+        if (childClosed) return;
+        if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+          if (nativeCancellation) await writeFile(cancelFile, "cancel owned process during failed-test cleanup");
+          else if (!child.kill("SIGINT")) throw new Error("Could not cancel the owned CLI during test cleanup.");
+        }
+        if (!childClosed)
+          await once(child, "close", { signal: AbortSignal.timeout(40_000) });
+      };
       let callsAtCancellation: string[] = [];
       async function auditEntries() {
         try { return (await readFile(audit, "utf8")).trim().split("\n").filter(Boolean).map(line => record(JSON.parse(line))); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
       }
-      async function waitForCancellationBoundary(name: string, reached: () => Promise<boolean>): Promise<void> {
+      async function waitForCancellationBoundary(name: string, reached: () => Promise<boolean>, deadline?: AbortSignal): Promise<void> {
         try {
           await waitFor(async () => {
             if (await reached()) return true;
+            if (spawnError) throw spawnError;
             assert.ok(child.exitCode === null && child.signalCode === null, "CLI launcher exited before the boundary.");
             return false;
-          });
+          }, deadline);
         } catch (error) {
           const nativeOutput = nativeCancellation ? await readFile(consoleOutput, "utf8").catch(outputError => {
             if ((outputError as NodeJS.ErrnoException).code === "ENOENT") return "[Native console output file was not created.]";
@@ -733,7 +751,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
       }
       if (cancelled) {
         await waitForCancellationBoundary("target audit marker", async () => (await auditEntries()).some(entry => variant === "before-dispatch"
-          ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")));
+          ? entry.method === "tools/list" : entry.call === (variant === "before-cleanup" ? "read-2" : "create")), t.signal);
         callsAtCancellation = (await auditEntries()).map(entry => JSON.stringify(entry));
         if (nativeCancellation) await writeFile(cancelFile, "native Ctrl+C requested");
         else assert.equal(child.kill("SIGINT"), true);
@@ -743,6 +761,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
         }
       }
       const exit = await ended;
+      if (spawnError) throw spawnError;
       if (nativeCancellation) stdout += await readFile(consoleOutput, "utf8");
       const auditAfter = await auditEntries();
       const calls = auditAfter.filter(entry => entry.call).map(entry => entry.call);
@@ -876,7 +895,7 @@ for (const { variant, ignoreInheritedCtrlC } of (["complete", "failed-verificati
       await assert.rejects(promisify(execFile)(cli, args, { cwd: root, env: childEnvironment, timeout: 15_000, maxBuffer: 1024 * 1024 }));
       assert.equal(await readFile(audit, "utf8"), restartAudit, "Restart must not replay or clean up from an existing journal.");
       assert.equal(await readFile(journal, "utf8"), privateBytes, "Restart must preserve original durable recovery material.");
-    } finally { await rm(root, { recursive: true, force: true }); }
+    }
   });
 }
 
@@ -1501,7 +1520,7 @@ test(`SDK wrapper actual CLI and owned fixture: ${termination}${canonicalTemp ? 
     await waitFor(async () => {
       const methods = (await readFile(audit, "utf8")).trim().split("\n").slice(observed.length);
       return methods.some(line => record(JSON.parse(line)).method === "tools/list");
-    }, operationSignal);
+    }, AbortSignal.any([AbortSignal.timeout(10_000), operationSignal]));
     const wrapperPid = transport.pid;
     if (termination === "request-cancellation") cancel.abort();
     else if (process.platform === "win32") await transport.close();

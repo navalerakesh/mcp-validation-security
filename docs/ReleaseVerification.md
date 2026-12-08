@@ -14,6 +14,16 @@ command library's default two-second termination window. A blocked-output
 control verifies that the validation host still terminates within its bounded
 shutdown window instead of hanging indefinitely.
 
+The saved-assessment integration tests await process and stream closure before
+removing their owned workspaces. Failed-test teardown requests cancellation and
+waits for closure; transient filesystem cleanup errors have bounded retries.
+Cleanup cannot replace the original test diagnostic or turn a failed assertion
+into a pass. These controls do not change production deadlines or release gates.
+The initial target-audit wait shares the existing 60-second test deadline so
+launcher startup is not misclassified as a cancellation failure. The separate
+post-cancellation journal wait remains ten seconds. A controlled delayed-start
+case verifies readiness is observed before cancellation is requested.
+
 PR package artifacts are unpublished candidates scoped to their workflow run.
 A mutation failure neither reserves a tag nor consumes the candidate version;
 fixes can reuse that unpublished version. Publication requires main-branch
