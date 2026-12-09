@@ -28,6 +28,10 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Validate workload-deadline smoke against recorded attempts and incomplete
+  evidence instead of assuming one measurement always starts within a second
+  on every runner. Preserve the one-second deadline and verify pre-dispatch
+  expiry with a deterministic clock.
 - Separate multi-operation functional smoke budgets from single-operation
   assertions and whole-suite limits. Keep dedicated timeout and cancellation
   controls unchanged while allowing bounded macOS package qualification to
