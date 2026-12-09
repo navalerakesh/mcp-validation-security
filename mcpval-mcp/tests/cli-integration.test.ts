@@ -409,10 +409,11 @@ function ownedAssertionConfiguration(expected: string | number) {
   };
 }
 
-for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline", "not-read-only"] as const) {
+for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline", "deadline-before-measurement", "not-read-only"] as const) {
   test(`Actual CLI read-operation workload: ${variant}`, { timeout: 60_000 }, async () => {
     const cli = process.env.MCPVAL_INTEGRATION_CLI;
     assert.ok(cli, "A freshly built CLI is required.");
+    const deadlineCase = variant === "deadline" || variant === "deadline-before-measurement";
     const evidence = process.env.MCPVAL_READ_WORKLOAD_EVIDENCE_DIRECTORY;
     if (evidence) await mkdir(evidence, { recursive: true });
     const root = await mkdtemp(join(evidence ?? tmpdir(), `mcpval-read-${variant}-`));
@@ -420,17 +421,18 @@ for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline",
       for (const file of ["mcp-fixture-assertion.cjs", "mcp-fixture-runtime.cjs"])
         await copyFile(resolve(packageRoot, "../Mcp.Benchmark.Tests/Fixtures/Servers", file), join(root, file));
       const audit = join(root, "methods.jsonl"), state = join(root, "state.json");
-      await writeFile(state, JSON.stringify({ mode: "complete", value: 42, delayMs: 30,
+      await writeFile(state, JSON.stringify({ mode: "complete", value: 42,
+        delayMs: variant === "deadline-before-measurement" ? 1000 : 30,
         readOnly: variant !== "not-read-only",
         ...(variant === "fault" ? { failAfter: 2 } : {}),
         ...(variant === "wrong-result" ? { wrongAfter: 2 } : {}),
-        ...(variant === "deadline" ? { holdAfter: 2 } : {}),
+        ...(deadlineCase ? { holdAfter: 2 } : {}),
       }));
       const base = ownedAssertionConfiguration(42);
       const configuration = { ...base, validation: { categories: { ...base.validation.categories,
         protocol: { testJsonRpcCompliance: false, testMessageFormat: false, testNotifications: false },
         performance: { ...base.validation.categories.performance,
-          loadTestDurationSeconds: variant === "deadline" ? 1 : 10,
+          loadTestDurationSeconds: deadlineCase ? 1 : 10,
           responseTimeThresholdMs: variant === "threshold" ? 1 : 10000,
           customScenarios: [{ name: "owned-counter-read", target: "get_counter", requestCount: 3, warmupRequests: 1, concurrentUsers: 1 }],
         },
@@ -463,20 +465,41 @@ for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline",
       const workload = record(performance.readWorkload), load = record(performance.loadTesting);
       assert.equal(workload.model, "closed-loop");
       assert.equal(workload.toolName, "get_counter");
-      assert.equal(record(workload.warmup).successfulRequests, variant === "not-read-only" ? 0 : 1);
-      assert.equal(load.totalRequests, variant === "not-read-only" ? 0 : variant === "deadline" ? 1 : 3);
-      assert.equal(load.successfulRequests, ["fault", "wrong-result", "deadline", "not-read-only"].includes(variant) ? 0 : 3);
+      const warmup = record(workload.warmup);
+      let measuredRequests = variant === "not-read-only" ? 0 : 3;
+      let startedWarmups = variant === "not-read-only" ? 0 : 1;
+      let completedWarmups = startedWarmups;
+      if (deadlineCase) {
+        assert.equal(performance.status, "inconclusive");
+        assert.equal(performance.measurementDisposition, "timedOut");
+        assert.equal(workload.deadlineSeconds, 1);
+        assert.ok(load.totalRequests === 0 || load.totalRequests === 1,
+          "The first measured call is held; expiry may prevent it from starting but must prevent subsequent calls.");
+        assert.ok(warmup.totalRequests === 0 || warmup.totalRequests === 1);
+        assert.ok(warmup.successfulRequests === 0 || warmup.successfulRequests === 1);
+        measuredRequests = load.totalRequests;
+        if (variant === "deadline-before-measurement") assert.equal(measuredRequests, 0);
+        startedWarmups = warmup.totalRequests;
+        completedWarmups = warmup.successfulRequests;
+        assert.ok(completedWarmups <= startedWarmups);
+        assert.equal(warmup.failedRequests, 0);
+        if (measuredRequests > 0) assert.equal(completedWarmups, 1);
+      } else {
+        assert.equal(warmup.successfulRequests, completedWarmups);
+      }
+      assert.equal(load.totalRequests, measuredRequests);
+      assert.equal(load.successfulRequests, deadlineCase || ["fault", "wrong-result", "not-read-only"].includes(variant) ? 0 : 3);
       assert.equal(load.failedRequests, variant === "fault" || variant === "wrong-result" ? 3 : 0);
       assert.equal(workload.assertionFailures, variant === "wrong-result" ? 3 : 0);
-      assert.equal(workload.unconfirmedMeasurements, variant === "deadline" ? 1 : 0);
-      assert.equal(workload.unstartedMeasurements, variant === "not-read-only" ? 3 : variant === "deadline" ? 2 : 0);
+      assert.equal(workload.unconfirmedMeasurements, deadlineCase ? measuredRequests : 0);
+      assert.equal(workload.unstartedMeasurements, 3 - measuredRequests);
       const claims = record(result.assurance).claims;
       assert.ok(Array.isArray(claims));
       const workloadClaim = claims.map(record).find(claim =>
         record(claim.metadata).layerId === "performance-read-workload");
       assert.ok(workloadClaim);
       assert.equal(workloadClaim.outcome, variant === "pass" ? "satisfied" :
-        variant === "deadline" || variant === "not-read-only" ? "incomplete" : "violated");
+        deadlineCase || variant === "not-read-only" ? "incomplete" : "violated");
       assert.equal(record(result.policyDecision).passed, variant === "pass");
       for (const suffix of ["results.junit.xml", "results.sarif.json"]) {
         const name = files.find(file => file.endsWith(suffix));
@@ -486,8 +509,15 @@ for (const variant of ["pass", "threshold", "fault", "wrong-result", "deadline",
             `${suffix} must retain the workload claim identity within its diagnostic role.`);
       }
       const observed = (await readFile(audit, "utf8")).trim().split("\n").map(line => record(JSON.parse(line)).method);
-      assert.equal(observed.filter(method => method === "tools/call").length, variant === "not-read-only" ? 0 : variant === "deadline" ? 3 : 5,
-        "The target must observe exactly the functional call, warm-up, and bounded measurements, with no replay.");
+      const observedCalls = observed.filter(method => method === "tools/call").length;
+      if (deadlineCase) {
+        assert.ok(observedCalls >= 1 + completedWarmups &&
+          observedCalls <= 1 + startedWarmups + measuredRequests,
+          "Target-side calls must agree with completed warm-up and bounded attempted work; no extra calls after expiry.");
+      } else {
+        assert.equal(observedCalls, variant === "not-read-only" ? 0 : 5,
+          "The target must observe exactly the functional call, warm-up, and bounded measurements, with no replay.");
+      }
       for (const name of [htmlName, markdownName]) {
         const text = await readFile(join(bundle, name), "utf8");
         assert.match(text, /Read-operation workload/);

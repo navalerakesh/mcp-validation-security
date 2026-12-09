@@ -38,6 +38,15 @@ cap could terminate a healthy run before its final test on hosted macOS.
 These are test-harness budgets, not changes to production timeout defaults or
 permission to retry failed assertions.
 
+The one-second workload-deadline smoke does not assume that a hosted runner can
+start a measured request before expiry. It requires timed-out/incomplete
+evidence, no successful measurements, conserved unstarted/unconfirmed counts,
+and target-side calls bounded by the recorded attempts. Deterministic
+clock-controlled tests cover expiry during discovery, after warm-up and after
+the first measured call. An actual-CLI slow-warm-up control also requires zero
+measured requests with incomplete evidence. Neither a skipped request nor
+warm-up earns pass credit.
+
 PR package artifacts are unpublished candidates scoped to their workflow run.
 A mutation failure neither reserves a tag nor consumes the candidate version;
 fixes can reuse that unpublished version. Publication requires main-branch

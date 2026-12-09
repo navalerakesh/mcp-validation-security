@@ -239,6 +239,34 @@ public class PerformanceValidatorIntegrationTests
     }
 
     [Fact]
+    public async Task ReadWorkload_DeadlineAfterWarmupRetainsAllMeasurementsAsUnstarted()
+    {
+        var clock = new LoadClock();
+        var validator = new PerformanceValidator(Mock.Of<ILogger<PerformanceValidator>>(), _httpClient.Object, clock);
+        var (performance, tools) = ReadWorkloadConfiguration();
+        var calls = 0;
+        _httpClient.Setup(client => client.CallAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(),
+            It.IsAny<AuthenticationConfig>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string method, object _, AuthenticationConfig _, CancellationToken _) =>
+            {
+                if (method == ValidationConstants.Methods.ToolsList)
+                    return new JsonRpcResponse { StatusCode = 200, IsSuccess = true, RawJson = ReadCatalog };
+                calls++;
+                clock.Advance(TimeSpan.FromSeconds(11), fireTimers: false);
+                return ReadReply();
+            });
+        var measured = await validator.PerformReadWorkloadAsync(
+            new() { Endpoint = "https://owned.invalid/mcp", ProtocolVersion = "2025-11-25" }, performance, tools);
+        measured.MeasurementDisposition.Should().Be(PerformanceMeasurementDisposition.TimedOut);
+        measured.Status.Should().Be(TestStatus.Inconclusive);
+        measured.ReadWorkload!.Warmup.SuccessfulRequests.Should().Be(1);
+        measured.ReadWorkload.UnstartedMeasurements.Should().Be(3);
+        measured.ReadWorkload.UnconfirmedMeasurements.Should().Be(0);
+        measured.LoadTesting.TotalRequests.Should().Be(0);
+        calls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ReadWorkload_ElapsedDeadlineStopsNewAttemptsEvenBeforeTheTimerCallback()
     {
         var clock = new LoadClock();
