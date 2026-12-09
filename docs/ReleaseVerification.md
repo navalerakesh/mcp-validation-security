@@ -24,6 +24,20 @@ launcher startup is not misclassified as a cancellation failure. The separate
 post-cancellation journal wait remains ten seconds. A controlled delayed-start
 case verifies readiness is observed before cancellation is requested.
 
+Saved-workflow functional fixtures use a 30-second execution budget within the
+existing 60-second test deadline, instead of inheriting the ten-second budget
+for a single operator assertion. A six-operation delayed-success control
+exceeds that old budget and still requires complete ownership, verification,
+cleanup and report evidence. The dedicated timeout case retains its one-second
+execution limit and must still fail with no further dispatch.
+
+Packed-install qualification runs the complete serial SDK suite under a
+15-minute outer limit. Individual test deadlines, cancellation checks, output
+bounds and failure handling remain enforced. The previous five-minute aggregate
+cap could terminate a healthy run before its final test on hosted macOS.
+These are test-harness budgets, not changes to production timeout defaults or
+permission to retry failed assertions.
+
 PR package artifacts are unpublished candidates scoped to their workflow run.
 A mutation failure neither reserves a tag nor consumes the candidate version;
 fixes can reuse that unpublished version. Publication requires main-branch

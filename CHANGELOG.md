@@ -28,6 +28,10 @@ deployment approvals; this heading does not claim publication.
 
 ### Fixed
 
+- Separate multi-operation functional smoke budgets from single-operation
+  assertions and whole-suite limits. Keep dedicated timeout and cancellation
+  controls unchanged while allowing bounded macOS package qualification to
+  finish all required checks.
 - Wait for owned integration-test processes and their streams to close before
   removing assessment workspaces. Keep teardown errors separate from the
   original failure and use bounded retries for transient Windows file locks.
